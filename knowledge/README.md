@@ -1,8 +1,13 @@
 # Project knowledge
 
-This folder preserves durable, approved decisions and rationale. Product scope and behavior proposals live in `docs/`; implementation behavior should be described there only after it is verified.
+This directory records durable approved decisions and their rationale. Product requirements and proposed behavior live in [`docs/`](../docs/README.md). Describe behavior as implemented only after verifying the implementation.
 
-Before adding a note, check whether the information already belongs in a canonical product or architecture document. Record decision status, context, rationale, consequences, and the approval source. Keep unresolved proposals clearly marked and do not treat conversation exploration as approval.
+Check the canonical product or architecture document before adding a note. Link to that source rather than duplicating it. Clearly label approval status and preserve open proposals as proposals.
 
-Use the `/project-knowledge` skill to retrieve, capture, or reconcile project knowledge.
+Use the `/project-knowledge` skill to retrieve, record, or reconcile decisions.
+
+## Approved decisions
+
+- [Supabase Free and two-account access](decisions/supabase-free-two-account-access.md)
+- [MVP product decisions](decisions/mvp-product-decisions.md)
 
