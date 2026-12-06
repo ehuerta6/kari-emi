@@ -1,13 +1,15 @@
 # Kari + Emi
 
-Espacio privado para guardar planes, experiencias, reseñas y gustos compartidos entre dos personas.
+A private shared space for two people to keep plans, experiences, reviews, and preferences together.
 
-## Estado
+## Status
 
-Fase de diseño. Este repositorio contiene el concepto del MVP; todavía no incluye código de la aplicación.
+Design phase. This repository contains the MVP specification and technical design; it does not yet contain application code.
 
-## Diseño
+## Documentation
 
-- [Concepto y diseño del sistema](docs/system-design.md)
-- [Guía de conocimiento del proyecto](knowledge/README.md)
+- [Product specification](docs/product-spec.md)
+- [Technical architecture](docs/technical-architecture.md)
+- [Documentation index](docs/README.md)
+- [Project knowledge](knowledge/README.md)
 
