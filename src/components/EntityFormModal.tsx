@@ -1,0 +1,78 @@
+import React from 'react';
+import type { ContentType } from '../types/domain';
+import { Modal } from './modals/Modal';
+import { EventForm } from './modals/EventForm';
+import { ReviewForm } from './modals/ReviewForm';
+import { PreferenceForm } from './modals/PreferenceForm';
+import { WishlistForm } from './modals/WishlistForm';
+import { SubjectForm } from './modals/SubjectForm';
+import type { EditorState } from './modals/types';
+
+export type { EditorState } from './modals/types';
+export { TagsManagerModal } from './modals/TagsManagerModal';
+
+interface EntityFormModalProps {
+  editor: EditorState;
+  onClose: () => void;
+}
+
+const MODAL_TITLES: Record<ContentType, { create: string; edit: string }> = {
+  event: { create: 'New event', edit: 'Edit event' },
+  review: { create: 'New review', edit: 'Edit review' },
+  preference: { create: 'New preference', edit: 'Edit preference' },
+  wishlist: { create: 'New wishlist item', edit: 'Edit wishlist item' },
+  subject: { create: 'New place or thing', edit: 'Edit place or thing' },
+};
+
+export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClose }) => {
+  const isEditing = Boolean(editor.existing);
+  const title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
+
+  return (
+    <Modal title={title} titleId="entity-modal-title" onClose={onClose}>
+      {editor.kind === 'event' && (
+        <EventForm
+          existing={editor.existing}
+          defaultStatus={editor.defaultStatus}
+          defaultPlaceId={editor.defaultPlaceId}
+          defaultTitle={editor.defaultTitle}
+          onClose={onClose}
+        />
+      )}
+      {editor.kind === 'review' && (
+        <ReviewForm
+          existing={editor.existing}
+          defaultAuthorId={editor.defaultAuthorId}
+          defaultSubjectId={editor.defaultSubjectId}
+          defaultSubjectName={editor.defaultSubjectName}
+          defaultEventId={editor.defaultEventId}
+          onClose={onClose}
+        />
+      )}
+      {editor.kind === 'preference' && (
+        <PreferenceForm
+          existing={editor.existing}
+          defaultPersonId={editor.defaultPersonId}
+          defaultSubjectId={editor.defaultSubjectId}
+          onClose={onClose}
+        />
+      )}
+      {editor.kind === 'wishlist' && (
+        <WishlistForm
+          existing={editor.existing}
+          defaultRecipientId={editor.defaultRecipientId}
+          onClose={onClose}
+        />
+      )}
+      {editor.kind === 'subject' && (
+        <SubjectForm
+          existing={editor.existing}
+          defaultKind={editor.defaultKind}
+          defaultParentPlaceId={editor.defaultParentPlaceId}
+          defaultName={editor.defaultName}
+          onClose={onClose}
+        />
+      )}
+    </Modal>
+  );
+};
