@@ -97,6 +97,53 @@ export function getEntityPhotoPath(
   return `${entityType}/${entityId}/${photoId}.${getExtension(file)}`;
 }
 
+export async function discardProfileAvatarFile(storagePath: string): Promise<void> {
+  try {
+    await supabase?.storage.from(PHOTO_BUCKET).remove([storagePath]);
+  } catch {
+    // Cleanup should not obscure the profile save error.
+  }
+}
+
+export async function uploadProfileAvatarFile(
+  memberId: string,
+  file: File
+): Promise<{ storagePath: string; url: string } | { error: string }> {
+  const validationError = validatePhotoFile(file);
+  if (validationError) return { error: validationError };
+
+  if (supabase) {
+    const storagePath = `avatar/${memberId}/${crypto.randomUUID()}.${getExtension(file)}`;
+    const bucket = supabase.storage.from(PHOTO_BUCKET);
+    try {
+      const { error: uploadError } = await bucket.upload(storagePath, file, {
+        contentType: file.type,
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (!uploadError) {
+        const { data, error } = await bucket.createSignedUrl(storagePath, 3600);
+        if (!error && data?.signedUrl) return { storagePath, url: data.signedUrl };
+      }
+    } catch {
+      // The upload may have finished before the connection dropped.
+    }
+    void discardProfileAvatarFile(storagePath);
+    return { error: 'Could not save your photo. Check your connection and try again.' };
+  }
+
+  if (isLocalDemoMode) {
+    try {
+      const url = await compressDemoPhotoToDataUrl(file);
+      return { storagePath: url, url };
+    } catch {
+      return { error: 'Could not read that image file.' };
+    }
+  }
+
+  return { error: 'Photo storage is not configured.' };
+}
+
 export async function uploadEntityPhotoFile(
   storagePath: string,
   file: File

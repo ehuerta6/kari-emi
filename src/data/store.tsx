@@ -25,11 +25,14 @@ import {
   MAX_ENTITY_PHOTOS,
   createSignedPhotoUrlMap,
   cleanupPendingPhotoDeletions,
+  discardProfileAvatarFile,
   getEntityPhotoPath,
   uploadEntityPhotoFile,
+  uploadProfileAvatarFile,
   validatePhotoFile,
 } from '../lib/storage';
 import { getTodayLocalDate } from '../utils/dates';
+import type { OutingSaveInput } from '../utils/outingFlow';
 import { INITIAL_MOCK_DATA } from './mockData';
 import { createSessionLoadScope } from './sessionLoadScope';
 import { applyTagChange } from './tagChanges';
@@ -133,7 +136,18 @@ export interface StoreContextValue {
   quickLogin: (memberId: MemberId) => void;
   logout: () => Promise<void>;
   switchMember: (memberId: MemberId) => void;
-  updateProfile: (memberId: MemberId, patch: { name: string; shortBio: string }) => Promise<boolean>;
+  updateProfile: (
+    memberId: MemberId,
+    patch: {
+      name: string;
+      shortBio?: string;
+      birthday?: string;
+      phoneNumber?: string;
+      avatarFile?: File | null;
+      accentColor?: string;
+      bannerColor?: string;
+    }
+  ) => Promise<{ ok: true } | { ok: false; error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
   resetDemoData: () => void;
 
@@ -141,6 +155,8 @@ export interface StoreContextValue {
   createEvent: (
     input: Omit<EventRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
   ) => Promise<EventRecord | null>;
+  saveOuting: (input: OutingSaveInput) =>
+    Promise<'saved' | 'rejected' | 'unknown'>;
   updateEvent: (
     id: string,
     patch: Partial<Omit<EventRecord, 'id' | 'createdBy' | 'createdAt'>>
@@ -262,7 +278,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       placeLocationsRes,
       entityPhotosRes,
     ] = await Promise.all([
-      supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
+      supabase
+        .from('members')
+        .select('id, auth_user_id, name, email, short_bio, birthday, phone_number, avatar_url, accent_color, banner_style'),
       supabase.from('tags').select('id, name').order('name'),
       supabase.from('subjects').select('*').order('updated_at', { ascending: false }),
       supabase.from('events').select('*').order('date', { ascending: false, nullsFirst: false }),
@@ -284,12 +302,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ]);
 
     if (!isCurrent()) return false;
+    let memberRows: DbMemberRow[];
     if (membersRes.error) {
-      setSyncError('Could not verify your account. Try signing in again.');
-      return false;
+      const errCode = (membersRes.error as { code?: string } | null)?.code;
+      if (errCode === '42703') {
+        const fallback = await supabase
+          .from('members')
+          .select('id, auth_user_id, name, email, short_bio');
+        if (!isCurrent()) return false;
+        if (fallback.error) {
+          setSyncError('Could not verify your account. Try signing in again.');
+          return false;
+        }
+        memberRows = (fallback.data ?? []) as DbMemberRow[];
+      } else {
+        setSyncError('Could not verify your account. Try signing in again.');
+        return false;
+      }
+    } else {
+      memberRows = (membersRes.data ?? []) as DbMemberRow[];
     }
-
-    const memberRows = (membersRes.data ?? []) as DbMemberRow[];
     const matched = memberRows.find((m) => m.auth_user_id === authUserId);
     if (!matched || (matched.id !== 'kari' && matched.id !== 'emi')) {
       setSyncError('This is a private space for Kari and Emi only.');
@@ -333,9 +365,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       photosComplete && entityPhotosRes.data
         ? (entityPhotosRes.data as DbEntityPhotoRow[])
         : [];
-    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap(
-      photoRows.map((p) => p.storage_path)
-    );
+    const avatarPaths = memberRows
+      .map((m) => m.avatar_url)
+      .filter((p): p is string => Boolean(p && p.startsWith('avatar/')));
+    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap([
+      ...photoRows.map((p) => p.storage_path),
+      ...avatarPaths,
+    ]);
     if (!isCurrent()) return false;
     if (photoQueryFailed || signedUrlFailed) {
       setSyncError('Could not load photos. Some images may be temporarily unavailable.');
@@ -353,7 +389,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
       return {
-        profiles: mapMemberProfiles(memberRows),
+        profiles: mapMemberProfiles(memberRows, signedUrlMap),
         taxonomies: mapTaxonomies(
           (taxonomiesRes.data as DbTaxonomyRow[] | null) ?? null,
           Boolean(taxonomiesRes.error)
@@ -661,38 +697,69 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProfile: StoreContextValue['updateProfile'] = async (memberId, patch) => {
+    if (memberId !== currentUserId) return { ok: false };
+
+    const isCurrent = sessionLoads.capture();
+    let avatar: { storagePath: string; url: string } | null | undefined;
+    if (patch.avatarFile) {
+      const upload = await uploadProfileAvatarFile(memberId, patch.avatarFile);
+      if ('error' in upload) return { ok: false, error: upload.error };
+      avatar = upload;
+    } else if (patch.avatarFile === null) {
+      avatar = null;
+    }
+    if (!isCurrent()) return { ok: false };
+
+    const dbPatch: Record<string, unknown> = {
+      name: patch.name,
+    };
+    if (patch.shortBio !== undefined) dbPatch.short_bio = patch.shortBio;
+    if (patch.birthday !== undefined) dbPatch.birthday = patch.birthday || null;
+    if (patch.phoneNumber !== undefined) dbPatch.phone_number = patch.phoneNumber || null;
+    if (avatar !== undefined) dbPatch.avatar_url = avatar?.storagePath ?? null;
+    if (patch.accentColor !== undefined) dbPatch.accent_color = patch.accentColor;
+    if (patch.bannerColor !== undefined) dbPatch.banner_style = patch.bannerColor;
+
     if (
       supabase &&
       !(await writeRemote(
         supabase
           .from('members')
-          .update({ name: patch.name, short_bio: patch.shortBio })
+          .update(dbPatch)
           .eq('id', memberId)
           .select('id')
           .maybeSingle(),
         true
       ))
     ) {
-      return false;
+      if (avatar && isCurrent()) void discardProfileAvatarFile(avatar.storagePath);
+      return { ok: false };
     }
+    if (supabase && avatar !== undefined) void cleanupPendingPhotoDeletions();
     setData((prev) => {
       const currentProfiles = {
         kari: { ...MEMBERS.kari, ...(prev.profiles?.kari ?? {}) },
         emi: { ...MEMBERS.emi, ...(prev.profiles?.emi ?? {}) },
       };
+      const prevProfile = currentProfiles[memberId];
       return {
         ...prev,
         profiles: {
           ...currentProfiles,
           [memberId]: {
-            ...currentProfiles[memberId],
+            ...prevProfile,
             name: patch.name,
-            shortBio: patch.shortBio,
+            ...(patch.shortBio !== undefined ? { shortBio: patch.shortBio } : {}),
+            ...(patch.birthday !== undefined ? { birthday: patch.birthday || undefined } : {}),
+            ...(patch.phoneNumber !== undefined ? { phoneNumber: patch.phoneNumber || undefined } : {}),
+            ...(avatar !== undefined ? { avatarUrl: avatar?.url, avatarPath: avatar?.storagePath } : {}),
+            ...(patch.accentColor !== undefined ? { accentColor: patch.accentColor } : {}),
+            ...(patch.bannerColor !== undefined ? { bannerColor: patch.bannerColor } : {}),
           },
         },
       };
     });
-    return true;
+    return { ok: true };
   };
 
   const requestPasswordReset: StoreContextValue['requestPasswordReset'] = async (email) => {
@@ -792,6 +859,82 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return next;
   };
 
+  const saveOuting: StoreContextValue['saveOuting'] = async ({ eventId, event, subject, reviews }) => {
+    const who = currentUserId;
+    if (!who) return 'rejected';
+    if (supabase) {
+      const isCurrent = sessionLoads.capture();
+      try {
+        const result = await supabase.rpc('save_outing', {
+          outing_id: eventId,
+          outing_fields: event ? {
+            title: event.title,
+            status: 'done',
+            date: event.date,
+            starts_at: event.startsAt ?? null,
+            place_id: event.placeId ?? null,
+            subject_id: event.subjectId ?? null,
+            subject_name: event.subjectName ?? null,
+            notes: event.notes ?? null,
+          } : null,
+          outing_tags: event?.tagIds ?? null,
+          outing_subject: subject ? {
+            id: subject.id,
+            name: subject.name,
+            kind: subject.kind,
+            parent_place_id: subject.parentPlaceId ?? null,
+            tmdb_id: subject.tmdbId ?? null,
+            tmdb_media_type: subject.tmdbMediaType ?? null,
+            release_year: subject.releaseYear ?? null,
+            poster_path: subject.posterPath ?? null,
+          } : null,
+          outing_reviews: reviews.map((review) => ({
+            id: review.id,
+            author_id: review.authorId,
+            subject_id: review.subjectId ?? null,
+            subject_name: review.subjectName,
+            rating: review.rating ?? null,
+            text: review.text ?? null,
+            date: review.date,
+            tag_ids: review.tagIds,
+          })),
+        });
+        if (!isCurrent()) return 'unknown';
+        if (result.error) {
+          // A disconnected client can lose the response after the transaction commits.
+          const rejected = result.status >= 400 && result.status < 500 && result.status !== 408;
+          return rejected ? 'rejected' : 'unknown';
+        }
+        remoteSnapshots.invalidate();
+      } catch {
+        return 'unknown';
+      }
+    } else if (!isLocalDemoMode) {
+      return 'rejected';
+    }
+
+    const now = new Date().toISOString();
+    const audit = { createdBy: who, updatedBy: who, createdAt: now, updatedAt: now };
+    setData((prev) => {
+      const nextEvents = event && !prev.events.some((entry) => entry.id === eventId)
+        ? [{ ...audit, ...event, id: eventId, status: 'done' as const }, ...prev.events]
+        : prev.events;
+      const newReviews = reviews
+        .filter((review) => !prev.reviews.some((entry) => entry.id === review.id))
+        .map((review) => ({ ...audit, ...review }));
+      const nextSubjects = prev.subjects.map((entry) =>
+        event?.subjectId === entry.id && entry.tryStatus === 'want_to_try'
+          ? { ...entry, tryStatus: 'tried' as const, updatedBy: who, updatedAt: now }
+          : entry
+      );
+      if (subject && !nextSubjects.some((entry) => entry.id === subject.id)) {
+        nextSubjects.unshift({ ...audit, ...subject, tryStatus: 'tried', tagIds: [] });
+      }
+      return { ...prev, events: nextEvents, reviews: [...newReviews, ...prev.reviews], subjects: nextSubjects };
+    });
+    return 'saved';
+  };
+
   const updateEvent: StoreContextValue['updateEvent'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
@@ -801,6 +944,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if ('date' in patch) dbPatch.date = patch.date ?? null;
     if ('startsAt' in patch) dbPatch.starts_at = patch.startsAt ?? null;
     if ('placeId' in patch) dbPatch.place_id = patch.placeId ?? null;
+    if ('subjectId' in patch) dbPatch.subject_id = patch.subjectId ?? null;
+    if ('subjectName' in patch) dbPatch.subject_name = patch.subjectName ?? null;
     if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
     if (!(await saveRemoteCard('event', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
@@ -930,7 +1075,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subjects: prev.subjects
         .filter((s) => s.id !== id)
         .map((s) => (s.parentPlaceId === id ? { ...s, parentPlaceId: undefined } : s)),
-      events: prev.events.map((e) => (e.placeId === id ? { ...e, placeId: undefined } : e)),
+      events: prev.events.map((event) =>
+        event.placeId === id || event.subjectId === id
+          ? {
+              ...event,
+              placeId: event.placeId === id ? undefined : event.placeId,
+              subjectId: event.subjectId === id ? undefined : event.subjectId,
+            }
+          : event
+      ),
       reviews: prev.reviews.map((r) => (r.subjectId === id ? { ...r, subjectId: undefined } : r)),
       preferences: prev.preferences.map((p) =>
         p.subjectId === id ? { ...p, subjectId: undefined } : p
@@ -1533,6 +1686,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         requestPasswordReset,
         resetDemoData,
         createEvent,
+        saveOuting,
         updateEvent,
         toggleEventStatus,
         deleteEvent,

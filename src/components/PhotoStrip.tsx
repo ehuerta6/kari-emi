@@ -240,3 +240,88 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
     </div>
   );
 };
+
+interface PendingPhotoPickerProps {
+  files: File[];
+  onChange: (nextFiles: File[]) => void;
+  disabled?: boolean;
+  maxFiles?: number;
+}
+
+export const PendingPhotoPicker: React.FC<PendingPhotoPickerProps> = ({
+  files,
+  onChange,
+  disabled = false,
+  maxFiles = MAX_ENTITY_PHOTOS,
+}) => {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [previews, setPreviews] = useState<Array<{ file: File; url: string }>>([]);
+
+  useEffect(() => {
+    const next = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setPreviews(next);
+    return () => {
+      for (const item of next) URL.revokeObjectURL(item.url);
+    };
+  }, [files]);
+
+  const handleSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+    const remaining = Math.max(0, maxFiles - files.length);
+    if (remaining === 0) return;
+    onChange([...files, ...picked.slice(0, remaining)]);
+  };
+
+  return (
+    <div className="photo-strip-wrap compact">
+      <div className="photo-strip">
+        {previews.map((item, idx) => (
+          <div key={`${item.file.name}-${idx}`} className="photo-thumb">
+            <img
+              src={item.url}
+              alt={item.file.name}
+              className="w-full h-full object-cover block"
+            />
+            <button
+              type="button"
+              className="photo-thumb-remove"
+              aria-label={`Remove ${item.file.name}`}
+              disabled={disabled}
+              onClick={() => onChange(files.filter((_, i) => i !== idx))}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        ))}
+
+        {files.length < maxFiles && (
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              multiple
+              className="sr-only"
+              onChange={handleSelect}
+            />
+            <button
+              type="button"
+              className="photo-upload-btn"
+              disabled={disabled}
+              onClick={() => inputRef.current?.click()}
+            >
+              <Camera size={14} />
+              <span>
+                {files.length === 0
+                  ? 'Add photo'
+                  : `${files.length}/${maxFiles}`}
+              </span>
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

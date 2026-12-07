@@ -1,6 +1,8 @@
 import React from 'react';
-import { Bookmark, Check, Dices, MapPin, Plus, RotateCcw } from 'lucide-react';
-import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord, TryStatus } from '../types/domain';
+import { Bookmark, Check, Dices, MapPin, Plus, RotateCcw, Star } from 'lucide-react';
+import { useStore } from '../data/store';
+import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
+import { computeSubjectRatingSummary, getCompletedVisitCounts, type PlaceSortMode } from '../utils/catalogSort';
 import { getLocationHref } from '../utils/links';
 import { getPlaceLocations } from '../utils/subjects';
 import { ContentCard } from '../components/ContentCard';
@@ -22,6 +24,8 @@ interface PlacesViewProps {
   triedCount: number;
   tryFilter: PlaceTryFilter;
   onTryFilterChange: (next: PlaceTryFilter) => void;
+  sortMode: PlaceSortMode;
+  onSortModeChange: (next: PlaceSortMode) => void;
   allReviews: ReviewRecord[];
   allSubjects: SubjectRecord[];
   allEvents: EventRecord[];
@@ -35,7 +39,6 @@ interface PlacesViewProps {
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteSubject: (id: string) => Promise<boolean>;
-  onToggleTryStatus: (subject: SubjectRecord, nextStatus: TryStatus) => Promise<void>;
   onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
 }
@@ -47,6 +50,8 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   triedCount,
   tryFilter,
   onTryFilterChange,
+  sortMode,
+  onSortModeChange,
   allReviews,
   allSubjects,
   allEvents,
@@ -60,10 +65,12 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   onOpenEditor,
   onRequestDelete,
   onDeleteSubject,
-  onToggleTryStatus,
   onOpenDatePicker,
   toolbar,
 }) => {
+  const { profiles } = useStore();
+  const visitCounts = getCompletedVisitCounts(allEvents);
+
   return (
     <div key="places" className="tab-panel-enter">
       <div className="compact-page-bar">
@@ -92,41 +99,62 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 mb-2.5" role="group" aria-label="Filter places by status">
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'all' ? 'active' : ''}`}
-          onClick={() => onTryFilterChange('all')}
+      {/* Unified filter + sort bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter places by status">
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'all' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'all'}
+            onClick={() => onTryFilterChange('all')}
+          >
+            All ({allPlacesCount})
+          </button>
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'want_to_try' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'want_to_try'}
+            onClick={() => onTryFilterChange('want_to_try')}
+          >
+            Want to try ({wantToTryCount})
+          </button>
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'tried' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'tried'}
+            onClick={() => onTryFilterChange('tried')}
+          >
+            Visited ({triedCount})
+          </button>
+        </div>
+
+        <select
+          className="select compact-select"
+          aria-label="Sort places"
+          value={sortMode}
+          onChange={(e) => onSortModeChange(e.target.value as PlaceSortMode)}
         >
-          All ({allPlacesCount})
-        </button>
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'want_to_try' ? 'active' : ''}`}
-          onClick={() => onTryFilterChange('want_to_try')}
-        >
-          Want to try ({wantToTryCount})
-        </button>
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'tried' ? 'active' : ''}`}
-          onClick={() => onTryFilterChange('tried')}
-        >
-          Visited ({triedCount})
-        </button>
+          <option value="recent">Recently updated</option>
+          <option value="highest_rated">Highest individual rating</option>
+          <option value="most_visited">Most visited</option>
+          <option value="az">A–Z</option>
+        </select>
       </div>
 
       {toolbar}
 
       {places.length === 0 ? (
         <div className="empty-state" aria-live="polite">
+          <div className="empty-state-icon" aria-hidden="true">
+            <MapPin size={18} />
+          </div>
           <h3>{hasActiveFilters ? 'No matching places' : 'No places saved yet'}</h3>
           <p>
             {searchQuery.trim()
-              ? `No places matched “${searchQuery.trim()}”.`
+              ? `Nothing matched “${searchQuery.trim()}”.`
               : tryFilter === 'want_to_try'
-                ? 'No places on your want-to-try list yet. Save a new spot and mark it as Want to try!'
-                : 'Save your favorite cafes, restaurants, and hangouts with their map links and menu items.'}
+                ? 'No spots on your want-to-try list yet.'
+                : 'Save cafes, restaurants, and favorite spots with map links and menu items.'}
           </p>
           <div className="empty-state-actions">
             {hasActiveFilters && (
@@ -159,9 +187,9 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
       ) : (
         <div className="card-grid">
           {places.map((place) => {
-            const reviewCount = allReviews.filter((r) => r.subjectId === place.id).length;
+            const summary = computeSubjectRatingSummary(place.id, allReviews);
             const menuCount = allSubjects.filter((m) => m.parentPlaceId === place.id).length;
-            const visitCount = allEvents.filter((e) => e.placeId === place.id).length;
+            const visitCount = visitCounts.get(place.id) ?? 0;
             const placeLocations = getPlaceLocations(place);
             const isWantToTry = place.tryStatus === 'want_to_try';
             const statsParts: string[] = [];
@@ -171,8 +199,8 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
             if (menuCount > 0) {
               statsParts.push(`${menuCount} ${menuCount === 1 ? 'menu item' : 'menu items'}`);
             }
-            if (reviewCount > 0) {
-              statsParts.push(`${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}`);
+            if (summary.reviewCount > 0) {
+              statsParts.push(`${summary.reviewCount} ${summary.reviewCount === 1 ? 'review' : 'reviews'}`);
             }
             if (visitCount > 0) {
               statsParts.push(`${visitCount} ${visitCount === 1 ? 'visit' : 'visits'}`);
@@ -192,26 +220,37 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
                   onRequestDelete({
                     title: place.name,
                     typeLabel: 'Place',
-                    detailMessage:
-                      'Existing reviews will keep this place name as visible text, and only the reusable link will be removed.',
+                    detailMessage: 'Existing reviews keep the place name as text.',
                     onConfirm: () => onDeleteSubject(place.id),
                   })
                 }
               >
-                {isWantToTry && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="want-to-try-badge">
-                      <Bookmark size={11} />
-                      Want to try
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => void onToggleTryStatus(place, 'tried')}
-                    >
-                      <Check size={12} />
-                      Mark visited
-                    </button>
+                {(isWantToTry || summary.kariRating !== undefined || summary.emiRating !== undefined) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isWantToTry && (
+                      <span className="want-to-try-badge">
+                        <Bookmark size={11} />
+                        Want to try
+                      </span>
+                    )}
+                    {(['kari', 'emi'] as const).map((memberId) => {
+                      const score = memberId === 'kari' ? summary.kariRating : summary.emiRating;
+                      if (score === undefined) return null;
+                      return (
+                        <span className="movie-rating-pill" key={memberId}>
+                          <span className={`sbs-avatar-dot ${memberId} !w-4 !h-4 !text-[0.6rem]`} aria-hidden="true">
+                            {profiles[memberId].name.charAt(0).toUpperCase()}
+                          </span>
+                          <span className="sr-only">{profiles[memberId].name} rated </span>
+                          {score}★
+                        </span>
+                      );
+                    })}
+                    {summary.consensus && (
+                      <span className={`sbs-consensus-pill ${summary.consensus.tone}`}>
+                        {summary.consensus.label}
+                      </span>
+                    )}
                   </div>
                 )}
                 {place.notes && <p>{place.notes}</p>}
@@ -251,6 +290,35 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
                 {statsParts.length > 0 && (
                   <div className="compact-row-meta-line">{statsParts.join(' · ')}</div>
                 )}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      onOpenEditor({
+                        kind: 'review',
+                        defaultSubjectId: place.id,
+                        defaultSubjectName: place.name,
+                      })
+                    }
+                  >
+                    <Star size={12} />
+                    {summary.reviewCount > 0 ? 'Add review' : 'Review'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() =>
+                      onOpenEditor({
+                        kind: 'outing',
+                        defaultSubjectId: place.id,
+                      })
+                    }
+                  >
+                    <Check size={12} />
+                    Log visit
+                  </button>
+                </div>
               </ContentCard>
             );
           })}

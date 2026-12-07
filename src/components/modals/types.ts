@@ -10,6 +10,14 @@ import type {
 
 export type EditorState =
   | {
+      kind: 'outing';
+      existingEvent?: EventRecord;
+      defaultSubjectId?: string;
+      defaultSubjectName?: string;
+      defaultPlaceId?: string;
+      defaultTitle?: string;
+    }
+  | {
       kind: 'event';
       existing?: EventRecord;
       defaultStatus?: 'pending' | 'done';

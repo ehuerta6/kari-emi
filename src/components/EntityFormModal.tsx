@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { ContentType } from '../types/domain';
 import { useStore } from '../data/store';
 import { Modal } from './modals/Modal';
 import { EventForm } from './modals/EventForm';
+import { OutingLogForm } from './modals/OutingLogForm';
 import { ReviewForm } from './modals/ReviewForm';
 import { PreferenceForm } from './modals/PreferenceForm';
 import { WishlistForm } from './modals/WishlistForm';
@@ -32,20 +33,47 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   onClose,
 }) => {
   const { getSubjectTypeLabel } = useStore();
-  const isEditing = Boolean(editor.existing);
+  const [savingOuting, setSavingOuting] = useState(false);
 
-  let title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
-  if (editor.kind === 'event' && !isEditing) {
-    title = editor.defaultStatus === 'done' ? 'Log past event' : 'New plan or idea';
-  }
-  if (editor.kind === 'subject' && editor.lockKind) {
-    const kindSlug = editor.existing?.kind ?? editor.defaultKind ?? 'place';
-    const label = getSubjectTypeLabel(kindSlug).toLowerCase();
-    title = isEditing ? `Edit ${label}` : `New ${label}`;
+  let title = 'Log memory';
+  let maxWidth = 530;
+
+  if (editor.kind === 'outing') {
+    title = editor.existingEvent ? `Add reviews — ${editor.existingEvent.title}` : 'Log memory';
+    maxWidth = 600;
+  } else {
+    const isEditing = Boolean(editor.existing);
+    title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
+    if (editor.kind === 'event' && !isEditing) {
+      title = editor.defaultStatus === 'done' ? 'Log memory' : 'New plan';
+    }
+    if (editor.kind === 'subject' && editor.lockKind) {
+      const kindSlug = editor.existing?.kind ?? editor.defaultKind ?? 'place';
+      const label = getSubjectTypeLabel(kindSlug).toLowerCase();
+      title = isEditing ? `Edit ${label}` : `New ${label}`;
+    }
   }
 
   return (
-    <Modal title={title} titleId="entity-modal-title" onClose={onClose}>
+    <Modal
+      title={title}
+      titleId="entity-modal-title"
+      maxWidth={maxWidth}
+      onClose={onClose}
+      dismissDisabled={savingOuting}
+    >
+      {editor.kind === 'outing' && (
+        <OutingLogForm
+          key={editor.existingEvent?.id ?? editor.defaultSubjectId ?? editor.defaultPlaceId ?? 'new-memory'}
+          existingEvent={editor.existingEvent}
+          defaultSubjectId={editor.defaultSubjectId}
+          defaultSubjectName={editor.defaultSubjectName}
+          defaultPlaceId={editor.defaultPlaceId}
+          defaultTitle={editor.defaultTitle}
+          onClose={onClose}
+          onSavingChange={setSavingOuting}
+        />
+      )}
       {editor.kind === 'event' && (
         <EventForm
           key={editor.existing?.id ?? 'new-event'}

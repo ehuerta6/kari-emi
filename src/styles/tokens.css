@@ -39,6 +39,39 @@
   --animate-tab-enter: tabEnter 0.18s ease-out;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #14181e;
+  --color-bg-soft: #1d232c;
+  --color-surface: #1b2129;
+  --color-surface-tint: #232b36;
+  --color-surface-hover: #2a3340;
+
+  --color-border: #313b49;
+  --color-border-strong: #435063;
+
+  --color-ink: #edf1f6;
+  --color-ink-secondary: #b6c0ce;
+  --color-ink-muted: #8b97a8;
+
+  --color-blue: #7aa7d1;
+  --color-blue-hover: #90b9df;
+  --color-blue-soft: rgba(122, 167, 209, 0.16);
+  --color-blue-border: rgba(122, 167, 209, 0.36);
+
+  --color-brown: #cfa284;
+  --color-brown-hover: #dfb69b;
+  --color-brown-soft: rgba(207, 162, 132, 0.16);
+  --color-brown-border: rgba(207, 162, 132, 0.36);
+
+  --color-danger: #e27872;
+  --color-danger-hover: #ee8f8a;
+  --color-danger-soft: rgba(226, 120, 114, 0.16);
+
+  --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
 @keyframes tabEnter {
   from {
     opacity: 0;

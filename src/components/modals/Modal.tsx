@@ -7,6 +7,7 @@ const FOCUSABLE_SELECTOR = [
   'input:not([disabled]):not([type="hidden"])',
   'select:not([disabled])',
   'textarea:not([disabled])',
+  'summary:not([tabindex="-1"])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
@@ -14,6 +15,7 @@ interface ModalProps {
   title: string;
   titleId: string;
   maxWidth?: number;
+  dismissDisabled?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -22,15 +24,19 @@ export const Modal: React.FC<ModalProps> = ({
   title,
   titleId,
   maxWidth = 530,
+  dismissDisabled = false,
   onClose,
   children,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const closeRef = useRef(onClose);
+  const dismiss = () => {
+    if (!dismissDisabled) onClose();
+  };
+  const closeRef = useRef(dismiss);
 
   useEffect(() => {
-    closeRef.current = onClose;
-  }, [onClose]);
+    closeRef.current = dismiss;
+  });
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -52,7 +58,8 @@ export const Modal: React.FC<ModalProps> = ({
       }
 
       if (e.key === 'Tab' && panel) {
-        const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+          .filter((element) => !element.matches(':disabled') && element.getClientRects().length > 0);
         if (focusables.length === 0) {
           e.preventDefault();
           panel.focus();
@@ -87,7 +94,7 @@ export const Modal: React.FC<ModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      onClick={onClose}
+      onClick={dismiss}
     >
       <div
         ref={panelRef}
@@ -100,7 +107,7 @@ export const Modal: React.FC<ModalProps> = ({
           <h2 id={titleId} className="modal-title">
             {title}
           </h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={dismiss} aria-label="Close" disabled={dismissDisabled}>
             <X size={18} />
           </button>
         </div>

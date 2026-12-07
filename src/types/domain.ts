@@ -5,6 +5,16 @@ export interface MemberProfile {
   name: string;
   email: string;
   shortBio: string;
+  birthday?: string;
+  phoneNumber?: string;
+  /** Resolved display URL (signed URL or data URL) for custom avatar photo */
+  avatarUrl?: string;
+  /** Raw storage path or data URL persisted in members.avatar_url */
+  avatarPath?: string;
+  /** Custom hex personal accent color (#rrggbb) */
+  accentColor?: string;
+  /** Custom hex profile card banner color (#rrggbb) */
+  bannerColor?: string;
 }
 
 export type ContentType = 'event' | 'review' | 'preference' | 'wishlist' | 'subject';
@@ -70,6 +80,9 @@ export interface EventRecord extends BaseCard {
   startsAt?: string;
   /** Optional link to a reusable Subject (typically kind === 'place') */
   placeId?: string;
+  /** Optional featured item, independent of where the outing took place. */
+  subjectId?: string;
+  subjectName?: string;
   notes?: string;
   /** Up to 3 photos attached to this event */
   photos?: PhotoRecord[];
@@ -163,13 +176,17 @@ export const MEMBERS: Record<MemberId, MemberProfile> = {
     id: 'kari',
     name: 'Kari',
     email: 'kari@kariemi.app',
-    shortBio: 'Iced matcha, indie films, and slow Sunday afternoons.',
+    shortBio: '',
+    accentColor: '#80614c',
+    bannerColor: '#e4d3c3',
   },
   emi: {
     id: 'emi',
     name: 'Emi',
     email: 'emi@kariemi.app',
-    shortBio: 'Late-night tacos, quiet coffee shops, and board games.',
+    shortBio: '',
+    accentColor: '#46698a',
+    bannerColor: '#cadbea',
   },
 };
 

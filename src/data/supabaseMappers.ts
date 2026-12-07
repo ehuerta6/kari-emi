@@ -27,6 +27,11 @@ export interface DbMemberRow {
   name: string;
   email: string;
   short_bio: string | null;
+  birthday?: string | null;
+  phone_number?: string | null;
+  avatar_url?: string | null;
+  accent_color?: string | null;
+  banner_style?: string | null;
 }
 
 export interface DbTaxonomyRow {
@@ -84,6 +89,8 @@ export interface DbEventRow {
   date: string | null;
   starts_at: string | null;
   place_id: string | null;
+  subject_id?: string | null;
+  subject_name?: string | null;
   notes: string | null;
   created_by: string;
   updated_by: string;
@@ -137,7 +144,10 @@ export interface DbWishlistRow {
   updated_at: string;
 }
 
-export function mapMemberProfiles(rows: DbMemberRow[]): Record<MemberId, MemberProfile> {
+export function mapMemberProfiles(
+  rows: DbMemberRow[],
+  signedAvatarUrlMap?: Map<string, string>
+): Record<MemberId, MemberProfile> {
   const remoteProfiles: Record<MemberId, MemberProfile> = {
     kari: { ...MEMBERS.kari },
     emi: { ...MEMBERS.emi },
@@ -145,11 +155,24 @@ export function mapMemberProfiles(rows: DbMemberRow[]): Record<MemberId, MemberP
   for (const row of rows) {
     if (row.id === 'kari' || row.id === 'emi') {
       const memberId: MemberId = row.id;
+      const rawAvatar = row.avatar_url ?? undefined;
+      const resolvedAvatarUrl = rawAvatar
+        ? rawAvatar.startsWith('avatar/')
+          ? signedAvatarUrlMap?.get(rawAvatar)
+          : rawAvatar
+        : undefined;
       remoteProfiles[memberId] = {
+        ...MEMBERS[memberId],
         id: memberId,
         name: row.name,
         email: row.email,
         shortBio: row.short_bio ?? '',
+        birthday: row.birthday ?? undefined,
+        phoneNumber: row.phone_number ?? undefined,
+        avatarPath: rawAvatar,
+        avatarUrl: resolvedAvatarUrl,
+        accentColor: row.accent_color ?? MEMBERS[memberId].accentColor,
+        bannerColor: row.banner_style ?? MEMBERS[memberId].bannerColor,
       };
     }
   }
@@ -260,6 +283,8 @@ export function mapEventRows(
       date: e.date ?? undefined,
       startsAt: e.starts_at ?? undefined,
       placeId: e.place_id ?? undefined,
+      subjectId: e.subject_id ?? undefined,
+      subjectName: e.subject_name ?? undefined,
       notes: e.notes ?? undefined,
       photos: photos && photos.length > 0 ? photos : undefined,
       tagIds: tagLookup.get(`event:${e.id}`) ?? [],

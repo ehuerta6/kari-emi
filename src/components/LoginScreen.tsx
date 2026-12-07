@@ -42,14 +42,24 @@ export const LoginScreen: React.FC = () => {
   return (
     <div className="login-shell">
       <div className="login-card">
-        <span className="login-badge">
-          <Coffee size={14} />
-          {isLocalDemo ? 'Local dev mode · Mock data' : 'Just the two of us'}
-        </span>
-
-        <h1 className="login-title">
-          Kari <span>+</span> Emi
-        </h1>
+        <div className="login-brand-row">
+          <img
+            src="/logo-192.png"
+            alt="Kari + Emi logo"
+            className="login-logo"
+            width={56}
+            height={56}
+          />
+          <div>
+            <span className="login-badge">
+              <Coffee size={14} />
+              {isLocalDemo ? 'Local dev mode · Mock data' : 'Just the two of us'}
+            </span>
+            <h1 className="login-title">
+              Kari <span>+</span> Emi
+            </h1>
+          </div>
+        </div>
         <p className="login-subtitle">
           A cozy private corner for our plans, timeline, reviews, and favorites.
         </p>

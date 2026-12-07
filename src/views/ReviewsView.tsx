@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Bookmark, Check, Plus, Star } from 'lucide-react';
 import type {
   EventRecord,
@@ -7,8 +7,8 @@ import type {
   ReviewRecord,
   SubjectRecord,
   TagRecord,
-  TryStatus,
 } from '../types/domain';
+import { computeReviewCompareCounts } from '../utils/catalogSort';
 import { formatCalendarDate } from '../utils/dates';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { isMovieSubject } from '../utils/subjects';
@@ -35,7 +35,9 @@ interface DeletePrompt {
 }
 
 interface ReviewsViewProps {
+  currentUserId: MemberId | null;
   filteredReviews: ReviewRecord[];
+  categoryCounts: Record<ReviewCategoryFilter, number>;
   unreviewedCatalogItems: SubjectRecord[];
   reviewCategoryFilter: ReviewCategoryFilter;
   onReviewCategoryFilterChange: (cat: ReviewCategoryFilter) => void;
@@ -52,16 +54,18 @@ interface ReviewsViewProps {
   onTagClick: (tagId: string) => void;
   onClearFilters: () => void;
   onOpenSubject: (subjectId: string) => void;
+  onOpenEvent: (eventId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteReview: (id: string) => Promise<boolean>;
   onDeleteSubject: (id: string) => Promise<boolean>;
-  onToggleTryStatus: (subject: SubjectRecord, nextStatus: TryStatus) => Promise<void>;
   toolbar: React.ReactNode;
 }
 
 export const ReviewsView: React.FC<ReviewsViewProps> = ({
+  currentUserId,
   filteredReviews,
+  categoryCounts,
   unreviewedCatalogItems,
   reviewCategoryFilter,
   onReviewCategoryFilterChange,
@@ -78,14 +82,19 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
   onTagClick,
   onClearFilters,
   onOpenSubject,
+  onOpenEvent,
   onOpenEditor,
   onRequestDelete,
   onDeleteReview,
   onDeleteSubject,
-  onToggleTryStatus,
   toolbar,
 }) => {
   const [onlyWantToTry, setOnlyWantToTry] = useState(false);
+
+  const compareCounts = useMemo(
+    () => computeReviewCompareCounts(filteredReviews, currentUserId),
+    [filteredReviews, currentUserId]
+  );
 
   const wantToTryItemsCount = unreviewedCatalogItems.filter(
     (item) => item.tryStatus === 'want_to_try'
@@ -122,9 +131,10 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
               key={cat}
               type="button"
               className={`tag-chip ${reviewCategoryFilter === cat ? 'active' : ''}`}
+              aria-pressed={reviewCategoryFilter === cat}
               onClick={() => onReviewCategoryFilterChange(cat)}
             >
-              {REVIEW_CATEGORY_LABELS[cat]}
+              {REVIEW_CATEGORY_LABELS[cat]} ({categoryCounts[cat]})
             </button>
           ))}
         </div>
@@ -132,19 +142,20 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         <div className="segmented segmented-compact" role="group" aria-label="Filter reviews by comparison">
           {(
             [
-              ['all', 'Everyone'],
-              ['both', 'Both rated'],
-              ['missing_mine', 'Missing mine'],
-              ['waiting', 'Waiting'],
+              ['all', 'Everyone', compareCounts.all],
+              ['both', 'Both reviewed', compareCounts.both],
+              ['missing_mine', 'Missing mine', compareCounts.missing_mine],
+              ['waiting', 'Waiting', compareCounts.waiting],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
               className={`segmented-btn ${reviewCompareFilter === key ? 'active' : ''}`}
+              aria-pressed={reviewCompareFilter === key}
               onClick={() => onReviewCompareFilterChange(key)}
             >
-              {label}
+              {label} ({count})
             </button>
           ))}
         </div>
@@ -161,6 +172,7 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         activeTagId={selectedTagId}
         onTagClick={onTagClick}
         onOpenSubject={onOpenSubject}
+        onOpenEvent={onOpenEvent}
         onOpenEditor={onOpenEditor}
         onDeleteReview={(rev) =>
           onRequestDelete({
@@ -173,7 +185,7 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         onClearFilters={onClearFilters}
       />
 
-      {/* Saved non-place items (e.g. movies/dishes) without reviews yet — ready to rate in 1 click */}
+      {/* Saved non-place items (e.g. dishes/other) without reviews yet */}
       {unreviewedCatalogItems.length > 0 && (
         <section className="mt-7">
           <div className="section-header section-header-wrap">
@@ -185,10 +197,11 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
               <button
                 type="button"
                 className={`tag-chip ${onlyWantToTry ? 'active' : ''}`}
+                aria-pressed={onlyWantToTry}
                 onClick={() => setOnlyWantToTry((prev) => !prev)}
               >
                 <Bookmark size={11} />
-                Watchlist / Want to try ({wantToTryItemsCount})
+                Want to try ({wantToTryItemsCount})
               </button>
             )}
           </div>
@@ -247,16 +260,19 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
                           <Star size={12} />
                           Add review
                         </button>
-                        {isWantToTry && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => void onToggleTryStatus(item, 'tried')}
-                          >
-                            <Check size={12} />
-                            {isMovie ? 'Mark watched' : 'Mark tried'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            onOpenEditor({
+                              kind: 'outing',
+                              defaultSubjectId: item.id,
+                            })
+                          }
+                        >
+                          <Check size={12} />
+                          Log memory
+                        </button>
                       </div>
                     </div>
                   </div>
