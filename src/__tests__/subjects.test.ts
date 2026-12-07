@@ -3,6 +3,7 @@ import {
   computeCoupleRecap,
   findDuplicateAuthorReview,
   getDateIdeaCandidates,
+  getLatestReviewByAuthor,
   getPlaceLocations,
   getVisibleWishlistStatus,
   isMovieSubject,
@@ -252,6 +253,20 @@ describe('findDuplicateAuthorReview', () => {
   it('respects excludeReviewId when editing', () => {
     expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-1', 'Past Lives', 'r1-rewatch')?.id).toBe('r1');
     expect(findDuplicateAuthorReview(reviews, 'emi', 'sub-2', 'Cafe Luna', 'r2')).toBeUndefined();
+  });
+});
+
+describe('getLatestReviewByAuthor', () => {
+  it('returns the newest review for an author across rewatches regardless of input order', () => {
+    const reviews: ReviewRecord[] = [
+      { ...baseMeta, id: 'old', authorId: 'kari', subjectId: 'm1', subjectName: 'Past Lives', date: '2025-02-01', rating: 4 },
+      { ...baseMeta, id: 'newest', authorId: 'kari', subjectId: 'm1', subjectName: 'Past Lives', date: '2026-06-10', rating: 5 },
+      { ...baseMeta, id: 'mid', authorId: 'kari', subjectId: 'm1', subjectName: 'Past Lives', date: '2026-01-15', rating: 4.5 },
+      { ...baseMeta, id: 'emi-only', authorId: 'emi', subjectId: 'm1', subjectName: 'Past Lives', date: '2026-05-01', rating: 3.5 },
+    ];
+    expect(getLatestReviewByAuthor(reviews, 'kari')?.id).toBe('newest');
+    expect(getLatestReviewByAuthor(reviews, 'emi')?.id).toBe('emi-only');
+    expect(getLatestReviewByAuthor([], 'kari')).toBeUndefined();
   });
 });
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, Check, Dices, Plus, Star } from 'lucide-react';
+import { Bookmark, Check, Plus, Star } from 'lucide-react';
 import type {
   EventRecord,
   MemberId,
@@ -57,7 +57,6 @@ interface ReviewsViewProps {
   onDeleteReview: (id: string) => Promise<boolean>;
   onDeleteSubject: (id: string) => Promise<boolean>;
   onToggleTryStatus: (subject: SubjectRecord, nextStatus: TryStatus) => Promise<void>;
-  onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
 }
 
@@ -84,7 +83,6 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
   onDeleteReview,
   onDeleteSubject,
   onToggleTryStatus,
-  onOpenDatePicker,
   toolbar,
 }) => {
   const [onlyWantToTry, setOnlyWantToTry] = useState(false);
@@ -106,14 +104,6 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         </div>
 
         <div className="quick-create-bar">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onOpenDatePicker}
-          >
-            <Dices size={13} />
-            Pick a movie
-          </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"

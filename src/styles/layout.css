@@ -65,8 +65,12 @@
     @apply font-display text-[1.3rem] font-bold tracking-[-0.025em] m-0 text-ink flex items-center gap-[5px];
   }
 
-  .brand-mark span {
-    @apply text-brown;
+  .brand-mark > span:not(.brand-separator) {
+    @apply truncate;
+  }
+
+  .brand-separator {
+    @apply shrink-0 text-brown;
   }
 
   .cozy-nav {
@@ -82,7 +86,20 @@
   }
 
   .header-right {
-    @apply flex items-center gap-1.5;
+    @apply relative flex items-center gap-1.5 shrink-0;
+  }
+
+  /* Global + Add button & quick-create menu */
+  .quick-add-menu-wrap {
+    @apply relative shrink-0 max-[420px]:static;
+  }
+
+  .header-add-btn {
+    @apply inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-blue bg-blue text-white text-[0.81rem] font-semibold transition-colors duration-150 hover:bg-blue-hover max-[860px]:px-2.5;
+  }
+
+  .header-add-btn span {
+    @apply max-[860px]:hidden;
   }
 
   .header-desktop-controls {
@@ -101,17 +118,29 @@
     @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.81rem] font-semibold transition-colors duration-150 hover:bg-[#e8ddd3];
   }
 
+  .member-switch-pill.active {
+    @apply bg-brown border-brown text-white hover:bg-brown hover:text-white;
+  }
+
   /* Compact Mobile / Tablet Account Dropdown (< 960px) */
   .account-menu-wrap {
-    @apply relative hidden max-[960px]:block;
+    @apply relative hidden max-[960px]:block shrink-0;
   }
 
   .account-menu-trigger {
     @apply inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.8rem] font-semibold transition-colors duration-150 hover:bg-[#e8ddd3];
   }
 
+  .account-menu-trigger > span:last-of-type {
+    @apply max-w-[100px] truncate max-[420px]:max-w-[55px];
+  }
+
+  .account-menu-trigger.active {
+    @apply bg-brown border-brown text-white hover:bg-brown hover:text-white;
+  }
+
   .account-menu-dropdown {
-    @apply absolute right-0 top-[calc(100%+6px)] min-w-[190px] bg-surface border border-border rounded-[16px] p-1.5 shadow-float z-50 flex flex-col gap-0.5;
+    @apply absolute right-0 top-[calc(100%+6px)] min-w-[205px] max-w-[calc(100vw-1rem)] bg-surface border border-border rounded-[16px] p-1.5 shadow-float z-50 flex flex-col gap-0.5;
   }
 
   .account-menu-item {

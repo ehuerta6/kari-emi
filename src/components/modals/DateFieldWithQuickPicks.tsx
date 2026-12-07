@@ -13,6 +13,7 @@ interface DateFieldWithQuickPicksProps {
   showQuickPicks?: boolean;
   required?: boolean;
   allowSomeday?: boolean;
+  presetMode?: 'future' | 'past';
 }
 
 export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = ({
@@ -23,8 +24,10 @@ export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = (
   showQuickPicks = true,
   required = true,
   allowSomeday = false,
+  presetMode = 'future',
 }) => {
   const today = getTodayLocalDate();
+  const yesterday = getOffsetLocalDate(-1);
   const tomorrow = getOffsetLocalDate(1);
   const weekend = getThisWeekendLocalDate();
 
@@ -45,6 +48,7 @@ export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = (
             <button
               type="button"
               className={`tag-chip ${value === '' ? 'active' : ''}`}
+              aria-pressed={value === ''}
               onClick={() => onChange('')}
             >
               Someday
@@ -53,24 +57,40 @@ export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = (
           <button
             type="button"
             className={`tag-chip ${value === today ? 'active' : ''}`}
+            aria-pressed={value === today}
             onClick={() => onChange(today)}
           >
             Today
           </button>
-          <button
-            type="button"
-            className={`tag-chip ${value === tomorrow ? 'active' : ''}`}
-            onClick={() => onChange(tomorrow)}
-          >
-            Tomorrow
-          </button>
-          <button
-            type="button"
-            className={`tag-chip ${value === weekend ? 'active' : ''}`}
-            onClick={() => onChange(weekend)}
-          >
-            This weekend
-          </button>
+          {presetMode === 'past' ? (
+            <button
+              type="button"
+              className={`tag-chip ${value === yesterday ? 'active' : ''}`}
+              aria-pressed={value === yesterday}
+              onClick={() => onChange(yesterday)}
+            >
+              Yesterday
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`tag-chip ${value === tomorrow ? 'active' : ''}`}
+                aria-pressed={value === tomorrow}
+                onClick={() => onChange(tomorrow)}
+              >
+                Tomorrow
+              </button>
+              <button
+                type="button"
+                className={`tag-chip ${value === weekend ? 'active' : ''}`}
+                aria-pressed={value === weekend}
+                onClick={() => onChange(weekend)}
+              >
+                This weekend
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

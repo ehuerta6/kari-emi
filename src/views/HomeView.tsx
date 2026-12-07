@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -269,14 +268,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="quick-create-bar">
           <button
             type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
-          >
-            <Plus size={14} />
-            New plan
-          </button>
-          <button
-            type="button"
             className="btn btn-secondary btn-sm"
             onClick={onOpenDatePicker}
           >
@@ -285,19 +276,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onOpenEditor({ kind: 'review' })}
+            className="btn btn-primary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
           >
-            <Star size={13} />
-            Review
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'done' })}
-          >
-            <Plus size={13} />
-            Past event
+            <Plus size={14} />
+            New plan
           </button>
         </div>
       </div>
