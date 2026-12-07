@@ -24,9 +24,10 @@ import { isLocalDemoMode, supabase } from '../lib/supabase';
 import {
   MAX_ENTITY_PHOTOS,
   createSignedPhotoUrlMap,
-  removeEntityPhotoFile,
-  removeEntityPhotoFiles,
+  cleanupPendingPhotoDeletions,
+  getEntityPhotoPath,
   uploadEntityPhotoFile,
+  validatePhotoFile,
 } from '../lib/storage';
 import { getTodayLocalDate } from '../utils/dates';
 import { INITIAL_MOCK_DATA } from './mockData';
@@ -232,6 +233,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase));
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [sessionLoads] = useState(createSessionLoadScope);
+  const [remoteSnapshots] = useState(createSessionLoadScope);
   const [recoveringPassword, setRecoveringPassword] = useState(
     () => window.location.pathname === PASSWORD_RESET_PATH
   );
@@ -240,8 +242,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const authUserIdRef = useRef<string | null>(null);
   const lastRemoteLoadAtRef = useRef<number>(0);
 
-  const loadRemoteData = useCallback(async (authUserId: string, isCurrent: () => boolean) => {
-    if (!supabase || !isCurrent()) return false;
+  const loadRemoteData = useCallback(async (authUserId: string, isSessionCurrent: () => boolean) => {
+    if (!supabase || !isSessionCurrent()) return false;
+    remoteSnapshots.invalidate();
+    const isLatestSnapshot = remoteSnapshots.capture();
+    const isCurrent = () => isSessionCurrent() && isLatestSnapshot();
     setSyncError(null);
 
     const [
@@ -272,7 +277,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         .order('sort_order', { ascending: true }),
       supabase
         .from('entity_photos')
-        .select('id, entity_type, entity_id, storage_path, caption, sort_order, created_by, created_at')
+        .select('id, entity_type, entity_id, storage_path, caption, sort_order, created_by, created_at', {
+          count: 'exact',
+        })
         .order('sort_order', { ascending: true }),
     ]);
 
@@ -311,7 +318,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       !placeLocationsRes.error &&
       placeLocationsRes.data !== null &&
       placeLocationsRes.count === placeLocationsRes.data.length;
-    setPlaceLocationsLoaded(locationsComplete);
 
     const locationsBySubject =
       locationsComplete && placeLocationsRes.data
@@ -319,11 +325,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : new Map<string, PlaceLocation[]>();
 
     const photoErrCode = (entityPhotosRes.error as { code?: string } | null)?.code;
-    const photoQueryFailed = Boolean(
-      entityPhotosRes.error && photoErrCode !== '42P01' && photoErrCode !== 'PGRST205'
-    );
+    const photosComplete = !entityPhotosRes.error &&
+      entityPhotosRes.data !== null &&
+      entityPhotosRes.count === entityPhotosRes.data.length;
+    const photoQueryFailed = !photosComplete && photoErrCode !== '42P01' && photoErrCode !== 'PGRST205';
     const photoRows =
-      !entityPhotosRes.error && entityPhotosRes.data
+      photosComplete && entityPhotosRes.data
         ? (entityPhotosRes.data as DbEntityPhotoRow[])
         : [];
     const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap(
@@ -335,35 +342,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const photosByEntity = mapPhotosByEntity(photoRows, signedUrlMap);
 
-    setData({
-      profiles: mapMemberProfiles(memberRows),
-      taxonomies: mapTaxonomies(
-        (taxonomiesRes.data as DbTaxonomyRow[] | null) ?? null,
-        Boolean(taxonomiesRes.error)
-      ),
-      tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
-      subjects: mapSubjectRows(
-        (subjectsRes.data ?? []) as DbSubjectRow[],
-        tagLookup,
-        locationsBySubject,
-        locationsComplete,
-        photosByEntity
-      ),
-      events: mapEventRows(
-        (eventsRes.data ?? []) as DbEventRow[],
-        tagLookup,
-        photosByEntity
-      ),
-      reviews: mapReviewRows((reviewsRes.data ?? []) as DbReviewRow[], tagLookup),
-      preferences: mapPreferenceRows((preferencesRes.data ?? []) as DbPreferenceRow[], tagLookup),
-      wishlist: mapWishlistRows((wishlistRes.data ?? []) as DbWishlistRow[], tagLookup),
+    setPlaceLocationsLoaded(locationsComplete);
+    setData((previous) => {
+      if (photoQueryFailed) {
+        for (const event of previous.events) {
+          if (event.photos) photosByEntity.set(`event:${event.id}`, event.photos);
+        }
+        for (const subject of previous.subjects) {
+          if (subject.photos) photosByEntity.set(`subject:${subject.id}`, subject.photos);
+        }
+      }
+      return {
+        profiles: mapMemberProfiles(memberRows),
+        taxonomies: mapTaxonomies(
+          (taxonomiesRes.data as DbTaxonomyRow[] | null) ?? null,
+          Boolean(taxonomiesRes.error)
+        ),
+        tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
+        subjects: mapSubjectRows(
+          (subjectsRes.data ?? []) as DbSubjectRow[],
+          tagLookup,
+          locationsBySubject,
+          locationsComplete,
+          photosByEntity
+        ),
+        events: mapEventRows((eventsRes.data ?? []) as DbEventRow[], tagLookup, photosByEntity),
+        reviews: mapReviewRows((reviewsRes.data ?? []) as DbReviewRow[], tagLookup),
+        preferences: mapPreferenceRows((preferencesRes.data ?? []) as DbPreferenceRow[], tagLookup),
+        wishlist: mapWishlistRows((wishlistRes.data ?? []) as DbWishlistRow[], tagLookup),
+      };
     });
     if (!photoQueryFailed && !signedUrlFailed) {
       lastRemoteLoadAtRef.current = Date.now();
     }
     setCurrentUserId(matched.id);
+    void cleanupPendingPhotoDeletions();
     return true;
-  }, []);
+  }, [remoteSnapshots]);
 
   // Subscribe to Supabase Auth session when configured
   useEffect(() => {
@@ -430,10 +445,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [loadRemoteData, sessionLoads]);
 
-  // Debounced Supabase Realtime sync + online/visibility refresh (keeps 1h signed photo URLs fresh)
+  // Refresh shared cards on return or reconnect and renew expiring photo URLs.
   useEffect(() => {
     if (!supabase || !currentUserId) return;
-    const client = supabase;
     let debounceTimer: number | undefined;
     let active = true;
 
@@ -444,33 +458,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const uidVal = authUserIdRef.current;
         if (!active || !uidVal) return;
         const isCurrent = sessionLoads.capture();
-        void loadRemoteData(uidVal, isCurrent);
+        void loadRemoteData(uidVal, isCurrent).catch(() => {
+          if (active && isCurrent()) setSyncError('Could not refresh your shared cards. Try again.');
+        });
       }, 450);
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
-      const fortyMinutesMs = 40 * 60 * 1000;
-      if (Date.now() - lastRemoteLoadAtRef.current > fortyMinutesMs) {
+      if (Date.now() - lastRemoteLoadAtRef.current > 30_000) {
         scheduleReload();
       }
     };
-
-    const channelName = `kari-emi-realtime-${Math.random().toString(36).slice(2, 9)}`;
-    const channel = client
-      .channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'preferences' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tags' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'entity_tags' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'place_locations' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'entity_photos' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_taxonomies' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleReload)
-      .subscribe();
 
     const refreshInterval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -487,7 +486,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.clearInterval(refreshInterval);
       window.removeEventListener('online', scheduleReload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      void client.removeChannel(channel);
     };
   }, [currentUserId, loadRemoteData, sessionLoads]);
 
@@ -518,10 +516,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     request: PromiseLike<{ error: unknown; data: T }>,
     requireRow = false
   ): Promise<{ error: unknown; data: T } | null> => {
+    const isCurrent = sessionLoads.capture();
     setSyncError(null);
     try {
       const result = await request;
-      if (!result.error && (!requireRow || result.data !== null)) return result;
+      if (!isCurrent()) return null;
+      if (!result.error && (!requireRow || result.data !== null)) {
+        remoteSnapshots.invalidate();
+        return result;
+      }
       const errObj = result.error as { code?: string; message?: string } | null;
       if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
         setSyncError(
@@ -532,7 +535,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // Network failures can reject outright depending on the client.
     }
-    setSyncError('That change could not be saved. Check your connection and try again.');
+    if (isCurrent()) setSyncError('That change could not be saved. Check your connection and try again.');
     return null;
   };
 
@@ -558,7 +561,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         create_card: create,
       })
     );
-    if (ok) sessionLoads.invalidate();
     return ok;
   };
 
@@ -582,7 +584,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         p_create: create,
       })
     );
-    if (ok) sessionLoads.invalidate();
     return ok;
   };
 
@@ -592,7 +593,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from(table).delete().eq('id', id).select('id').maybeSingle(),
       true
     );
-    if (ok) sessionLoads.invalidate();
     return ok;
   };
 
@@ -823,33 +823,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return updateEvent(id, nextPatch);
   };
 
-  const fetchRemoteEntityPhotoPaths = async (
-    entityType: PhotoEntityType,
-    entityId: string
-  ): Promise<string[]> => {
-    if (!supabase) return [];
-    try {
-      const { data: rows } = await supabase
-        .from('entity_photos')
-        .select('storage_path')
-        .eq('entity_type', entityType)
-        .eq('entity_id', entityId);
-      return (rows ?? [])
-        .map((row) => (row as { storage_path?: string }).storage_path)
-        .filter((p): p is string => Boolean(p));
-    } catch {
-      return [];
-    }
-  };
-
   const deleteEvent: StoreContextValue['deleteEvent'] = async (id) => {
-    const existing = data.events.find((e) => e.id === id);
-    const remotePaths = await fetchRemoteEntityPhotoPaths('event', id);
     if (!(await deleteRemote('events', id))) return false;
-    const allPaths = [...remotePaths, ...(existing?.photos?.map((p) => p.storagePath) ?? [])];
-    if (allPaths.length > 0) {
-      void removeEntityPhotoFiles(allPaths).catch(() => undefined);
-    }
+    void cleanupPendingPhotoDeletions();
     setData((prev) => ({
       ...prev,
       events: prev.events.filter((e) => e.id !== id),
@@ -947,13 +923,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteSubject: StoreContextValue['deleteSubject'] = async (id) => {
-    const existing = data.subjects.find((s) => s.id === id);
-    const remotePaths = await fetchRemoteEntityPhotoPaths('subject', id);
     if (!(await deleteRemote('subjects', id))) return false;
-    const allPaths = [...remotePaths, ...(existing?.photos?.map((p) => p.storagePath) ?? [])];
-    if (allPaths.length > 0) {
-      void removeEntityPhotoFiles(allPaths).catch(() => undefined);
-    }
+    void cleanupPendingPhotoDeletions();
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects
@@ -984,41 +955,56 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { ok: false, error: `You can attach up to ${MAX_ENTITY_PHOTOS} photos per card.` };
     }
 
-    const photoId = uid('pho');
-    const uploaded = await uploadEntityPhotoFile(entityType, entityId, photoId, file);
-    if ('error' in uploaded) {
-      return { ok: false, error: uploaded.error };
-    }
+    const validationError = validatePhotoFile(file);
+    if (validationError) return { ok: false, error: validationError };
 
+    const isCurrent = sessionLoads.capture();
+    const photoId = uid('pho');
+    const storagePath = getEntityPhotoPath(entityType, entityId, photoId, file);
     const who = actor();
     const now = new Date().toISOString();
-    const sortOrder = existingPhotos.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1;
+    let sortOrder = existingPhotos.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1;
     const cleanCaption = caption?.trim() || undefined;
 
     if (supabase) {
-      const ok = await writeRemote(
+      const metadata = await writeRemoteResult(
         supabase.from('entity_photos').insert({
           id: photoId,
           entity_type: entityType,
           entity_id: entityId,
-          storage_path: uploaded.storagePath,
+          storage_path: storagePath,
           caption: cleanCaption ?? null,
           sort_order: sortOrder,
           created_by: who,
-        })
+        }).select('sort_order').single(),
+        true
       );
-      if (!ok) {
-        await removeEntityPhotoFile(uploaded.storagePath).catch(() => undefined);
+      if (!metadata?.data) {
         return { ok: false, error: 'Could not save photo metadata.' };
       }
-      sessionLoads.invalidate();
+      sortOrder = metadata.data.sort_order;
     }
+
+    let uploaded: Awaited<ReturnType<typeof uploadEntityPhotoFile>>;
+    try {
+      uploaded = await uploadEntityPhotoFile(storagePath, file);
+    } catch {
+      uploaded = { error: 'Could not upload photo. Check your connection and try again.' };
+    }
+    if (!isCurrent()) return { ok: false };
+    if ('error' in uploaded) {
+      if (supabase && await deleteRemote('entity_photos', photoId)) {
+        void cleanupPendingPhotoDeletions();
+      }
+      return { ok: false, error: uploaded.error };
+    }
+    if (supabase) remoteSnapshots.invalidate();
 
     const photo: PhotoRecord = {
       id: photoId,
       entityType,
       entityId,
-      storagePath: uploaded.storagePath,
+      storagePath,
       url: uploaded.url,
       caption: cleanCaption,
       sortOrder,
@@ -1081,11 +1067,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
     );
 
-    try {
-      await removeEntityPhotoFile(target.storagePath);
-    } catch {
-      // Storage object cleanup is best-effort once DB row is removed
-    }
+    void cleanupPendingPhotoDeletions();
     return true;
   };
 

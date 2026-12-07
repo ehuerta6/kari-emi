@@ -27,7 +27,6 @@ function getExtension(file: File): string {
       return 'jpg';
   }
 }
-
 export function validatePhotoFile(file: File): string | null {
   if (!ALLOWED_PHOTO_MIME_TYPES.has(file.type)) {
     return 'Please choose a JPG, PNG, WebP, or GIF image.';
@@ -89,18 +88,19 @@ async function compressDemoPhotoToDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function uploadEntityPhotoFile(
+export function getEntityPhotoPath(
   entityType: PhotoEntityType,
   entityId: string,
   photoId: string,
   file: File
-): Promise<{ storagePath: string; url: string } | { error: string }> {
-  const validationError = validatePhotoFile(file);
-  if (validationError) return { error: validationError };
+): string {
+  return `${entityType}/${entityId}/${photoId}.${getExtension(file)}`;
+}
 
-  const ext = getExtension(file);
-  const storagePath = `${entityType}/${entityId}/${photoId}.${ext}`;
-
+export async function uploadEntityPhotoFile(
+  storagePath: string,
+  file: File
+): Promise<{ url?: string } | { error: string }> {
   if (supabase) {
     const { error: uploadError } = await supabase.storage
       .from(PHOTO_BUCKET)
@@ -112,20 +112,16 @@ export async function uploadEntityPhotoFile(
     if (uploadError) {
       return { error: 'Could not upload photo. Check your connection and try again.' };
     }
-    const { data: signed, error: signedError } = await supabase.storage
+    const { data: signed } = await supabase.storage
       .from(PHOTO_BUCKET)
       .createSignedUrl(storagePath, 3600);
-    if (signedError || !signed?.signedUrl) {
-      await removeEntityPhotoFile(storagePath);
-      return { error: 'Photo upload could not be finalized. Please try again.' };
-    }
-    return { storagePath, url: signed.signedUrl };
+    return { url: signed?.signedUrl };
   }
 
   if (isLocalDemoMode) {
     try {
       const url = await compressDemoPhotoToDataUrl(file);
-      return { storagePath, url };
+      return { url };
     } catch {
       return { error: 'Could not read that image file.' };
     }
@@ -163,14 +159,21 @@ export async function createSignedPhotoUrlMap(
   return { urls, hadError };
 }
 
-export async function removeEntityPhotoFiles(storagePaths: string[]): Promise<void> {
+export async function cleanupPendingPhotoDeletions(): Promise<void> {
   if (!supabase) return;
-  const uniquePaths = Array.from(new Set(storagePaths.filter(Boolean)));
-  if (uniquePaths.length === 0) return;
-  await supabase.storage.from(PHOTO_BUCKET).remove(uniquePaths);
-}
+  try {
+    const { data: pending, error: readError } = await supabase
+      .from('pending_photo_deletions')
+      .select('storage_path')
+      .order('queued_at')
+      .limit(100);
+    if (readError || !pending?.length) return;
 
-export async function removeEntityPhotoFile(storagePath: string): Promise<void> {
-  if (!storagePath) return;
-  await removeEntityPhotoFiles([storagePath]);
+    const paths = pending.map(({ storage_path }) => storage_path as string);
+    const { error: removalError } = await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+    if (removalError) return;
+    await supabase.from('pending_photo_deletions').delete().in('storage_path', paths);
+  } catch {
+    // Pending deletions remain in the database for another attempt.
+  }
 }

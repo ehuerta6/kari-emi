@@ -41,7 +41,7 @@ export interface PhotoRecord {
   entityId: string;
   storagePath: string;
   /** Signed URL (Supabase Storage) or compressed data URL (local demo mode) */
-  url: string;
+  url?: string;
   caption?: string;
   sortOrder: number;
   createdBy: MemberId;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, Loader2, Trash2, X } from 'lucide-react';
+import { Camera, ImageOff, Loader2, Trash2, X } from 'lucide-react';
 import { useStore } from '../data/store';
 import { MAX_ENTITY_PHOTOS } from '../lib/storage';
 import type { PhotoEntityType, PhotoRecord } from '../types/domain';
@@ -28,6 +28,8 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [pendingDeletion, setPendingDeletion] = useState<PhotoRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const closePreview = () => {
     setPreviewUrl(null);
@@ -100,6 +102,23 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
 
   const canUploadMore = editable && photos.length < MAX_ENTITY_PHOTOS;
 
+  const confirmPhotoDeletion = async () => {
+    if (!pendingDeletion || deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      if (await deleteEntityPhoto(entityType, entityId, pendingDeletion.id)) {
+        setPendingDeletion(null);
+      } else {
+        setError('Could not delete this photo. Try again.');
+      }
+    } catch {
+      setError('Could not delete this photo. Try again.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className={compact ? 'photo-strip-wrap compact' : 'photo-strip-wrap'}>
       <div className="photo-strip">
@@ -108,13 +127,16 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
             <button
               type="button"
               className="photo-thumb-btn"
+              disabled={!photo.url}
               onClick={(e) => {
                 triggerRef.current = e.currentTarget;
-                setPreviewUrl(photo.url);
+                setPreviewUrl(photo.url ?? null);
               }}
-              aria-label={photo.caption || 'View photo'}
+              aria-label={photo.url ? photo.caption || 'View photo' : 'Photo temporarily unavailable'}
             >
-              <img src={photo.url} alt={photo.caption || 'Shared memory photo'} loading="lazy" />
+              {photo.url ? (
+                <img src={photo.url} alt={photo.caption || 'Shared memory photo'} loading="lazy" />
+              ) : <ImageOff size={20} aria-hidden="true" />}
             </button>
             {editable && (
               <button
@@ -122,7 +144,11 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
                 className="photo-thumb-remove"
                 aria-label="Remove photo"
                 title="Remove photo"
-                onClick={() => void deleteEntityPhoto(entityType, entityId, photo.id)}
+                disabled={deleting}
+                onClick={() => {
+                  setError(null);
+                  setPendingDeletion(photo);
+                }}
               >
                 <Trash2 size={11} />
               </button>
@@ -157,6 +183,20 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
           </>
         )}
       </div>
+
+      {pendingDeletion && (
+        <div className="flex items-center gap-2 mt-2" role="group" aria-label="Confirm photo deletion">
+          <span>Delete this photo?</span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={deleting}
+            onClick={() => setPendingDeletion(null)}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-danger btn-sm" disabled={deleting}
+            onClick={() => void confirmPhotoDeletion()}>
+            Yes, delete photo
+          </button>
+        </div>
+      )}
 
       {error && (
         <p className="m-0 mt-1 text-[0.76rem] text-danger" role="alert">

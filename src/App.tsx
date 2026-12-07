@@ -343,11 +343,11 @@ export const App: React.FC = () => {
 
   const handleScheduleIdea = async (ev: EventRecord, date: string) => {
     const prevDate = ev.date;
-    if (await updateEvent(ev.id, { date })) {
-      showToast(`Scheduled “${ev.title}” for ${date}`, () =>
-        updateEvent(ev.id, { date: prevDate })
-      );
-    }
+    if (!(await updateEvent(ev.id, { date }))) return false;
+    showToast(`Scheduled “${ev.title}” for ${date}`, () =>
+      updateEvent(ev.id, { date: prevDate })
+    );
+    return true;
   };
 
   const handleCompletePlan = async (ev: EventRecord) => {

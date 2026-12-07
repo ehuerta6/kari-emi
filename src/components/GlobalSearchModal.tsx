@@ -47,8 +47,20 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const results = useMemo(() => {
     if (!q) return null;
     const tagMap = new Map(data.tags.map((t) => [t.id, t.name.toLowerCase()]));
+    const tagOnly = q.startsWith('#');
+    const tagQuery = tagOnly ? q.slice(1).trim() : q;
     const matchesTags = (tagIds: string[]) =>
-      tagIds.some((id) => tagMap.get(id)?.includes(q));
+      Boolean(tagQuery) && tagIds.some((id) => tagMap.get(id)?.includes(tagQuery));
+
+    if (tagOnly) {
+      return {
+        subjects: data.subjects.filter((s) => matchesTags(s.tagIds)),
+        events: data.events.filter((e) => matchesTags(e.tagIds)),
+        reviews: data.reviews.filter((r) => matchesTags(r.tagIds)),
+        preferences: data.preferences.filter((p) => matchesTags(p.tagIds)),
+        wishlist: data.wishlist.filter((w) => matchesTags(w.tagIds)),
+      };
+    }
 
     return {
       subjects: data.subjects.filter((s) => matchesSubjectQuery(s, q, tagMap)),

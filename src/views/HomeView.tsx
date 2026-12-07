@@ -40,7 +40,7 @@ interface HomeViewProps {
   addingPlan: boolean;
   onQuickPlanTitleChange: (value: string) => void;
   onQuickAddPlan: (e: React.FormEvent) => void;
-  onScheduleIdea: (ev: EventRecord, date: string) => Promise<void>;
+  onScheduleIdea: (ev: EventRecord, date: string) => Promise<boolean>;
   onCompletePlan: (ev: EventRecord) => Promise<void>;
   onTagClick: (tagId: string) => void;
   onClearFilters: () => void;
@@ -108,8 +108,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (!scheduleDate || schedulingBusy) return;
     setSchedulingBusy(true);
     try {
-      await onScheduleIdea(ev, scheduleDate);
-      setSchedulingIdeaId((cur) => (cur === ev.id ? null : cur));
+      if (await onScheduleIdea(ev, scheduleDate)) {
+        setSchedulingIdeaId((cur) => (cur === ev.id ? null : cur));
+      }
     } finally {
       setSchedulingBusy(false);
     }

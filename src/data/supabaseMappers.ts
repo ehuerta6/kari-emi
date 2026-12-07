@@ -191,7 +191,6 @@ export function mapPhotosByEntity(
   const map = new Map<string, PhotoRecord[]>();
   for (const row of rows) {
     const url = signedUrlMap.get(row.storage_path);
-    if (!url) continue;
     const key = `${row.entity_type}:${row.entity_id}`;
     const list = map.get(key) ?? [];
     list.push({

@@ -148,6 +148,10 @@ export function splitPendingEvents(events: EventRecord[]): {
     const da = getEventCalendarDate(a);
     const db = getEventCalendarDate(b);
     if (da !== db) return da < db ? -1 : 1;
+    const timeA = a.startsAt ? Date.parse(a.startsAt) : Number.NaN;
+    const timeB = b.startsAt ? Date.parse(b.startsAt) : Number.NaN;
+    if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) return timeA - timeB;
+    if (Number.isFinite(timeA) !== Number.isFinite(timeB)) return Number.isFinite(timeA) ? 1 : -1;
     return compareIsoDesc(a.createdAt, b.createdAt);
   });
   ideas.sort((a, b) => compareIsoDesc(a.createdAt, b.createdAt));

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
+import { formatTitleWithYear } from '../../lib/tmdb';
 import type { SubjectKind } from '../../types/domain';
 import { sortSubjectsNewestFirst } from '../../utils/subjects';
 
@@ -90,6 +91,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!open) {
@@ -266,9 +268,10 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                   setActiveIndex(-1);
                 }}
               >
-                <span>{sub.name}</span>
+                <span>{formatTitleWithYear(sub.name, sub.releaseYear)}</span>
                 <span style={{ fontSize: '0.72rem', color: 'var(--color-ink-muted)' }}>
-                  {getSubjectTypeLabel(sub.kind)}
+                  {[getSubjectTypeLabel(sub.kind), sub.kind === 'place' ? sub.locations?.[0]?.label : sub.date]
+                    .filter(Boolean).join(' · ')}
                 </span>
               </button>
             );

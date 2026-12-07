@@ -174,6 +174,18 @@ describe('matchesLocalYear & computeCoupleRecap', () => {
 });
 
 describe('splitPendingEvents (Scheduled plans vs Ideas)', () => {
+  it('sorts plans on the same day by start time', () => {
+    const early: EventRecord = {
+      ...baseMeta, id: 'early', title: 'Brunch', status: 'pending', date: '2026-07-05',
+      startsAt: new Date(2026, 6, 5, 10).toISOString(), createdAt: '2026-01-01T00:00:00Z',
+    };
+    const late: EventRecord = {
+      ...early, id: 'late', title: 'Dinner',
+      startsAt: new Date(2026, 6, 5, 20).toISOString(), createdAt: '2026-01-02T00:00:00Z',
+    };
+    expect(splitPendingEvents([late, early]).scheduled.map((event) => event.id)).toEqual(['early', 'late']);
+  });
+
   it('separates dated scheduled plans (ascending) from undated ideas (newest first)', () => {
     const events: EventRecord[] = [
       { ...baseMeta, id: 'idea-old', title: 'Pottery class', status: 'pending', createdAt: '2026-01-01T00:00:00.000Z' },

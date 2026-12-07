@@ -1,4 +1,4 @@
--- Audit upgrades: relational indexes, Watchlist / Want-to-try status, entity_photos + Storage bucket, and Realtime publication
+-- Audit upgrades: relational indexes, Watchlist / Want-to-try status, and private photo storage.
 
 -- 1. Relational query indexes
 create index if not exists events_date_idx
@@ -35,7 +35,7 @@ create table if not exists public.entity_photos (
   entity_id text not null check (length(trim(entity_id)) > 0),
   storage_path text not null unique check (
     length(trim(storage_path)) > 0
-    and storage_path like entity_type || '/' || entity_id || '/%'
+    and pg_catalog.starts_with(storage_path, entity_type || '/' || entity_id || '/')
     and position('..' in storage_path) = 0
   ),
   caption text,
@@ -63,7 +63,7 @@ create index if not exists entity_photos_subject_id_idx
 create or replace function public.enforce_max_entity_photos()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -96,7 +96,7 @@ create trigger entity_photos_max_limit
 create or replace function public.protect_entity_photo_immutable_cols()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 begin
@@ -176,6 +176,12 @@ create policy "kari_emi_photos_insert"
     and (select private.is_kari_or_emi())
     and (storage.foldername(name))[1] in ('event', 'subject')
     and array_length(storage.foldername(name), 1) = 2
+    and exists (
+      select 1 from public.entity_photos as photo
+      where photo.storage_path = objects.name
+        and photo.created_by = (select private.current_member_id())
+      for key share
+    )
   );
 
 drop policy if exists "kari_emi_photos_update" on storage.objects;
@@ -186,35 +192,36 @@ create policy "kari_emi_photos_delete"
   for delete to authenticated
   using (bucket_id = 'kari-emi-photos' and (select private.is_kari_or_emi()));
 
--- 5. Enable Supabase Realtime for core shared tables (idempotent)
-do $$
-declare
-  tbl text;
+-- Persist cleanup work before a photo row or its parent disappears. Use the
+-- Storage API to delete the physical object, including on a later retry.
+create table public.pending_photo_deletions (
+  storage_path text primary key,
+  queued_at timestamptz not null default now()
+);
+alter table public.pending_photo_deletions enable row level security;
+revoke all on public.pending_photo_deletions from public, anon, authenticated;
+grant select, delete on public.pending_photo_deletions to authenticated;
+
+create policy pending_photo_deletions_select on public.pending_photo_deletions
+  for select to authenticated using ((select private.is_kari_or_emi()));
+create policy pending_photo_deletions_delete on public.pending_photo_deletions
+  for delete to authenticated using ((select private.is_kari_or_emi()));
+
+create function private.queue_photo_deletion()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
 begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    foreach tbl in array array[
-      'members',
-      'tags',
-      'subjects',
-      'events',
-      'reviews',
-      'preferences',
-      'wishlist',
-      'entity_tags',
-      'place_locations',
-      'entity_photos',
-      'app_taxonomies'
-    ]
-    loop
-      if not exists (
-        select 1
-        from pg_publication_tables
-        where pubname = 'supabase_realtime'
-          and schemaname = 'public'
-          and tablename = tbl
-      ) then
-        execute format('alter publication supabase_realtime add table public.%I;', tbl);
-      end if;
-    end loop;
-  end if;
-end $$;
+  insert into public.pending_photo_deletions (storage_path)
+  values (old.storage_path)
+  on conflict do nothing;
+  return old;
+end;
+$$;
+revoke all on function private.queue_photo_deletion() from public, anon, authenticated;
+
+create trigger entity_photos_queue_deletion
+  after delete on public.entity_photos
+  for each row execute function private.queue_photo_deletion();
