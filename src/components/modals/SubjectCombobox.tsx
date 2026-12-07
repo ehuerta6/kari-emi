@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { SubjectKind } from '../../types/domain';
+import { sortSubjectsNewestFirst } from '../../utils/subjects';
 
 interface SubjectComboboxProps {
   id: string;
@@ -38,9 +39,10 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   const [createKind, setCreateKind] = useState<SubjectKind>(filterKind ?? defaultCreateKind);
 
   const candidates = useMemo(() => {
-    const pool = filterKind
+    const basePool = filterKind
       ? data.subjects.filter((s) => s.kind === filterKind)
       : data.subjects;
+    const pool = sortSubjectsNewestFirst(basePool);
     const q = valueName.trim().toLowerCase();
     if (!q) return pool.slice(0, 8);
     return pool
@@ -158,9 +160,9 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             right: 0,
             zIndex: 40,
             background: '#ffffff',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 'var(--radius-sm)',
-            boxShadow: 'var(--shadow-modal)',
+            border: '1px solid var(--color-border-strong)',
+            borderRadius: '10px',
+            boxShadow: 'var(--shadow-float)',
             padding: 6,
             display: 'flex',
             flexDirection: 'column',
@@ -187,7 +189,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
               }}
             >
               <span>{sub.name}</span>
-              <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-ink-muted)' }}>
                 {getSubjectTypeLabel(sub.kind)}
               </span>
             </button>
@@ -199,7 +201,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
-                borderTop: candidates.length > 0 ? '1px solid var(--border)' : undefined,
+                borderTop: candidates.length > 0 ? '1px solid var(--color-border)' : undefined,
                 paddingTop: candidates.length > 0 ? 6 : 0,
                 marginTop: candidates.length > 0 ? 4 : 0,
               }}

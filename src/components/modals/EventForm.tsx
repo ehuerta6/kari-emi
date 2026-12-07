@@ -8,6 +8,7 @@ import {
   getTodayLocalDate,
   instantToLocalTimeInput,
 } from '../../utils/dates';
+import { PhotoStrip } from '../PhotoStrip';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
@@ -216,6 +217,18 @@ export const EventForm: React.FC<EventFormProps> = ({
             }
           />
         </>
+      )}
+
+      {existing && (
+        <div className="field">
+          <label>Photos (optional, up to 3)</label>
+          <PhotoStrip
+            entityType="event"
+            entityId={existing.id}
+            photos={data.events.find((e) => e.id === existing.id)?.photos ?? existing.photos}
+            editable
+          />
+        </div>
       )}
 
       {error && (

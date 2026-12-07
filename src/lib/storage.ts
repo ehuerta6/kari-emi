@@ -1,0 +1,170 @@
+import type { PhotoEntityType } from '../types/domain';
+import { isLocalDemoMode, supabase } from './supabase';
+
+export const PHOTO_BUCKET = 'kari-emi-photos';
+export const MAX_ENTITY_PHOTOS = 3;
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_PHOTO_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+const SIGNED_URL_CHUNK_SIZE = 100;
+const LOCAL_DEMO_MAX_DIMENSION = 1200;
+const LOCAL_DEMO_JPEG_QUALITY = 0.78;
+
+function getExtension(file: File): string {
+  switch (file.type) {
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    case 'image/gif':
+      return 'gif';
+    default:
+      return 'jpg';
+  }
+}
+
+export function validatePhotoFile(file: File): string | null {
+  if (!ALLOWED_PHOTO_MIME_TYPES.has(file.type)) {
+    return 'Please choose a JPG, PNG, WebP, or GIF image.';
+  }
+  if (file.size === 0) {
+    return 'Selected photo file is empty.';
+  }
+  if (file.size > MAX_PHOTO_BYTES) {
+    return 'Photos must be 5 MB or smaller.';
+  }
+  return null;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read photo file.'));
+    };
+    reader.onerror = () => reject(new Error('Could not read photo file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressDemoPhotoToDataUrl(file: File): Promise<string> {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (file.type === 'image/gif' || typeof document === 'undefined' || typeof Image === 'undefined') {
+    return rawDataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(
+          1,
+          LOCAL_DEMO_MAX_DIMENSION / Math.max(img.width || 1, img.height || 1)
+        );
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', LOCAL_DEMO_JPEG_QUALITY);
+        resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
+export async function uploadEntityPhotoFile(
+  entityType: PhotoEntityType,
+  entityId: string,
+  photoId: string,
+  file: File
+): Promise<{ storagePath: string; url: string } | { error: string }> {
+  const validationError = validatePhotoFile(file);
+  if (validationError) return { error: validationError };
+
+  const ext = getExtension(file);
+  const storagePath = `${entityType}/${entityId}/${photoId}.${ext}`;
+
+  if (supabase) {
+    const { error: uploadError } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .upload(storagePath, file, {
+        contentType: file.type,
+        cacheControl: '3600',
+        upsert: false,
+      });
+    if (uploadError) {
+      return { error: 'Could not upload photo. Check your connection and try again.' };
+    }
+    const { data: signed, error: signedError } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .createSignedUrl(storagePath, 3600);
+    if (signedError || !signed?.signedUrl) {
+      await removeEntityPhotoFile(storagePath);
+      return { error: 'Photo upload could not be finalized. Please try again.' };
+    }
+    return { storagePath, url: signed.signedUrl };
+  }
+
+  if (isLocalDemoMode) {
+    try {
+      const url = await compressDemoPhotoToDataUrl(file);
+      return { storagePath, url };
+    } catch {
+      return { error: 'Could not read that image file.' };
+    }
+  }
+
+  return { error: 'Photo storage is not configured.' };
+}
+
+export async function createSignedPhotoUrlMap(
+  storagePaths: string[]
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!supabase || storagePaths.length === 0) return map;
+
+  const uniquePaths = Array.from(new Set(storagePaths.filter(Boolean)));
+  for (let i = 0; i < uniquePaths.length; i += SIGNED_URL_CHUNK_SIZE) {
+    const chunk = uniquePaths.slice(i, i + SIGNED_URL_CHUNK_SIZE);
+    const { data, error } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .createSignedUrls(chunk, 3600);
+    if (error || !data) continue;
+
+    for (const item of data) {
+      if (item.path && item.signedUrl) {
+        map.set(item.path, item.signedUrl);
+      }
+    }
+  }
+  return map;
+}
+
+export async function removeEntityPhotoFiles(storagePaths: string[]): Promise<void> {
+  if (!supabase) return;
+  const uniquePaths = Array.from(new Set(storagePaths.filter(Boolean)));
+  if (uniquePaths.length === 0) return;
+  await supabase.storage.from(PHOTO_BUCKET).remove(uniquePaths);
+}
+
+export async function removeEntityPhotoFile(storagePath: string): Promise<void> {
+  if (!storagePath) return;
+  await removeEntityPhotoFiles([storagePath]);
+}

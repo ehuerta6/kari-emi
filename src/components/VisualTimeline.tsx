@@ -26,8 +26,10 @@ import {
   getMonthYearKey,
 } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
+import { getPlaceLocations, isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { MoviePoster } from './MoviePoster';
+import { PhotoStrip } from './PhotoStrip';
 import type { EditorState } from './EntityFormModal';
 
 export type TimelineItemFilter = 'all' | 'events' | 'movies' | 'places' | 'reviews';
@@ -285,6 +287,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                     <h3 className="card-title">{ev.title}</h3>
                     {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
 
+                    {ev.photos && ev.photos.length > 0 && (
+                      <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
+                    )}
+
                     {(place || linkedReviews.length > 0) && (
                       <div className="link-pills-row">
                         {place && (
@@ -327,15 +333,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 const sub = entry.subject;
                 const linkedReviews = allReviews.filter((r) => r.subjectId === sub.id);
                 const tags = resolveTags(sub.tagIds);
-                const isMovie = Boolean(
-                  sub.posterPath || sub.tmdbId || getSubjectReviewBucket(sub.kind) === 'movies'
-                );
-                const placeLocations =
-                  sub.locations && sub.locations.length > 0
-                    ? sub.locations
-                    : sub.location
-                      ? [{ id: 'primary', address: sub.location, sortOrder: 0 }]
-                      : [];
+                const isMovie = isMovieSubject(sub, getSubjectReviewBucket);
+                const placeLocations = getPlaceLocations(sub);
                 nodeDay = formatTimelineNodeDate(sub.date);
 
                 cardElement = (
@@ -399,6 +398,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
+                    {sub.photos && sub.photos.length > 0 && (
+                      <PhotoStrip entityType="subject" entityId={sub.id} photos={sub.photos} compact />
+                    )}
+
                     {(placeLocations.length > 0 || linkedReviews.length > 0) && (
                       <div className="link-pills-row">
                         {placeLocations.slice(0, 2).map((loc) => {
@@ -460,10 +463,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 const rev = entry.review;
                 const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
                 const isMovieReview = Boolean(
-                  linkedSub &&
-                    (linkedSub.posterPath ||
-                      linkedSub.tmdbId ||
-                      getSubjectReviewBucket(linkedSub.kind) === 'movies')
+                  linkedSub && isMovieSubject(linkedSub, getSubjectReviewBucket)
                 );
                 const tags = resolveTags(rev.tagIds);
                 nodeDay = formatTimelineNodeDate(rev.date);

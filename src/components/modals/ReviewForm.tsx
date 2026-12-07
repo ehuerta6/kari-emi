@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, ChevronDown, ChevronUp, Pencil } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { MemberId, ReviewRecord } from '../../types/domain';
-import { formatEventDateTime, getTodayLocalDate } from '../../utils/dates';
+import {
+  formatCalendarDate,
+  formatEventDateTime,
+  getEventCalendarDate,
+  getTodayLocalDate,
+} from '../../utils/dates';
+import { findDuplicateAuthorReview, sortEventsNewestFirst } from '../../utils/subjects';
 import { HalfStarPicker } from '../HalfStarRating';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { SubjectCombobox } from './SubjectCombobox';
@@ -14,6 +20,7 @@ interface ReviewFormProps {
   defaultSubjectId?: string;
   defaultSubjectName?: string;
   defaultEventId?: string;
+  onEditExisting?: (review: ReviewRecord) => void;
   onClose: () => void;
 }
 
@@ -23,6 +30,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   defaultSubjectId = '',
   defaultSubjectName,
   defaultEventId = '',
+  onEditExisting,
   onClose,
 }) => {
   const { data, profiles, currentUserId, createReview, updateReview } = useStore();
@@ -30,11 +38,21 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   const defaultSubject = defaultSubjectId
     ? data.subjects.find((s) => s.id === defaultSubjectId)
     : undefined;
+  const defaultEvent = defaultEventId
+    ? data.events.find((e) => e.id === defaultEventId)
+    : undefined;
+
+  const initialDate =
+    existing?.date ??
+    ((defaultEvent ? getEventCalendarDate(defaultEvent) : '') ||
+      defaultSubject?.date ||
+      getTodayLocalDate());
 
   const [authorId, setAuthorId] = useState<MemberId>(
     existing?.authorId ?? defaultAuthorId ?? currentUserId ?? 'kari'
   );
-  const [date, setDate] = useState(existing?.date ?? getTodayLocalDate());
+  const [date, setDate] = useState(initialDate);
+  const [dateManuallyEdited, setDateManuallyEdited] = useState(false);
   const [subjectId, setSubjectId] = useState(existing?.subjectId ?? defaultSubjectId);
   const [subjectName, setSubjectName] = useState(
     existing?.subjectName ?? defaultSubjectName ?? defaultSubject?.name ?? ''
@@ -48,6 +66,40 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const sortedEvents = useMemo(() => sortEventsNewestFirst(data.events), [data.events]);
+
+  const duplicateReview = useMemo(() => {
+    if (existing) return undefined;
+    return findDuplicateAuthorReview(data.reviews, authorId, subjectId, subjectName);
+  }, [existing, data.reviews, authorId, subjectId, subjectName]);
+
+  const handleSubjectChange = (next: { subjectId: string; subjectName: string }) => {
+    setSubjectId(next.subjectId);
+    setSubjectName(next.subjectName);
+    if (!existing && !dateManuallyEdited && next.subjectId) {
+      const matched = data.subjects.find((s) => s.id === next.subjectId);
+      if (matched?.date) {
+        setDate(matched.date);
+      }
+    }
+  };
+
+  const handleEventChange = (nextEventId: string) => {
+    setEventId(nextEventId);
+    if (!existing && !dateManuallyEdited && nextEventId) {
+      const matchedEvent = data.events.find((ev) => ev.id === nextEventId);
+      const evDate = matchedEvent ? getEventCalendarDate(matchedEvent) : '';
+      if (evDate) {
+        setDate(evDate);
+      }
+    }
+  };
+
+  const handleManualDateChange = (nextDate: string) => {
+    setDate(nextDate);
+    setDateManuallyEdited(true);
+  };
 
   const submit = async () => {
     if (saving) return;
@@ -82,6 +134,8 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       setSaving(false);
     }
   };
+
+  const isCurrentUserAuthor = currentUserId === authorId;
 
   return (
     <form
@@ -121,11 +175,44 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         required
         autoFocus
         hint="Pick a saved place, movie, or menu item, create one inline, or just type any name."
-        onChange={(next) => {
-          setSubjectId(next.subjectId);
-          setSubjectName(next.subjectName);
-        }}
+        onChange={handleSubjectChange}
       />
+
+      {duplicateReview && (
+        <div
+          className="rounded-[12px] border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-[0.83rem] text-amber-950 flex flex-col gap-2"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+            <div>
+              <p className="m-0 font-semibold">
+                {isCurrentUserAuthor ? 'You' : profiles[authorId].name} already reviewed “
+                {duplicateReview.subjectName}”
+                {duplicateReview.rating !== undefined ? ` (${duplicateReview.rating}★` : ' ('}
+                {duplicateReview.rating !== undefined ? ' · ' : ''}
+                {formatCalendarDate(duplicateReview.date)}).
+              </p>
+              <p className="m-0 mt-0.5 text-[0.78rem] text-amber-900/85">
+                You can edit that review instead, or still save a new one (for a rewatch or revisit).
+              </p>
+            </div>
+          </div>
+          {onEditExisting && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onEditExisting(duplicateReview)}
+              >
+                <Pencil size={12} />
+                Edit existing review
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="field">
         <label>Rating (optional, half-star steps)</label>
@@ -158,7 +245,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
 
       {showMore && (
         <>
-          <DateFieldWithQuickPicks id="rev-date" value={date} onChange={setDate} />
+          <DateFieldWithQuickPicks id="rev-date" value={date} onChange={handleManualDateChange} />
 
           <div className="field">
             <label htmlFor="rev-event">Link to an event (optional)</label>
@@ -166,10 +253,10 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
               id="rev-event"
               className="select"
               value={eventId}
-              onChange={(e) => setEventId(e.target.value)}
+              onChange={(e) => handleEventChange(e.target.value)}
             >
               <option value="">No linked event</option>
-              {data.events.map((ev) => (
+              {sortedEvents.map((ev) => (
                 <option key={ev.id} value={ev.id}>
                   {ev.title} ({formatEventDateTime(ev.date, ev.startsAt)})
                 </option>
@@ -204,7 +291,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : 'Save review'}
+            {existing ? 'Save changes' : duplicateReview ? 'Save anyway' : 'Save review'}
           </button>
         </div>
       </div>

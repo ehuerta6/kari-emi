@@ -14,8 +14,10 @@ import { useStore } from '../data/store';
 import type { SubjectRecord } from '../types/domain';
 import { formatEventDateTime, getEventCalendarDate } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
+import { getPlaceLocations, isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { MoviePoster } from './MoviePoster';
+import { PhotoStrip } from './PhotoStrip';
 import { SideBySideReviews } from './SideBySideReviews';
 import type { EditorState } from './EntityFormModal';
 
@@ -49,6 +51,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
     deletePreference,
     deleteReview,
     deleteSubject,
+    updateSubject,
     toggleEventStatus,
   } = useStore();
 
@@ -58,15 +61,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const resolveTags = (ids: string[]) =>
     ids.map((id) => tagMap.get(id)).filter((t): t is NonNullable<typeof t> => Boolean(t));
 
-  const isMovie = Boolean(
-    subject.posterPath || subject.tmdbId || getSubjectReviewBucket(subject.kind) === 'movies'
-  );
-  const placeLocations =
-    subject.locations && subject.locations.length > 0
-      ? subject.locations
-      : subject.location
-        ? [{ id: 'primary', address: subject.location, sortOrder: 0 }]
-        : [];
+  const isMovie = isMovieSubject(subject, getSubjectReviewBucket);
+  const placeLocations = getPlaceLocations(subject);
+  const isWantToTry = subject.tryStatus === 'want_to_try';
 
   const parentPlace = subject.parentPlaceId
     ? subjectMap.get(subject.parentPlaceId)
@@ -107,6 +104,11 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               {subject.tmdbMediaType && (
                 <span className="type-pill">
                   {subject.tmdbMediaType === 'tv' ? 'TV Show' : 'Movie'}
+                </span>
+              )}
+              {isWantToTry && (
+                <span className="want-to-try-badge">
+                  {isMovie ? 'Want to watch' : 'Want to try'}
                 </span>
               )}
             </div>
@@ -158,10 +160,37 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 ))}
               </div>
             )}
+
+            <div style={{ marginTop: 12 }}>
+              <PhotoStrip
+                entityType="subject"
+                entityId={subject.id}
+                photos={subject.photos}
+                editable
+              />
+            </div>
           </div>
         </div>
 
         <div className="quick-create-bar">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() =>
+              void updateSubject(subject.id, {
+                tryStatus: isWantToTry ? 'tried' : 'want_to_try',
+              })
+            }
+          >
+            <Check size={13} />
+            {isWantToTry
+              ? isMovie
+                ? 'Mark watched'
+                : 'Mark tried'
+              : isMovie
+                ? 'Want to watch'
+                : 'Want to try'}
+          </button>
           {isMovie && !subject.tmdbId && (
             <button
               type="button"

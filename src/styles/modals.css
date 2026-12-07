@@ -1,0 +1,114 @@
+@layer components {
+  .date-quick-picks {
+    @apply flex flex-wrap gap-[5px] mt-0.5;
+  }
+
+  .modal-shortcut-hint {
+    @apply mr-auto text-[0.74rem] text-ink-muted;
+  }
+
+  /* ---------- Modals & Forms ---------- */
+  .modal-backdrop {
+    @apply fixed inset-0 bg-[#222931]/44 backdrop-blur-[4px] flex items-center justify-center p-4 z-[100] animate-modal-fade;
+  }
+
+  .modal-panel {
+    @apply w-full max-w-[530px] max-h-[90vh] overflow-y-auto bg-surface border border-border rounded-[22px] px-[26px] py-6 shadow-float animate-panel-slide;
+  }
+
+  .modal-header {
+    @apply flex items-center justify-between gap-3 mb-[18px];
+  }
+
+  .modal-title {
+    @apply font-display text-[1.38rem] font-bold m-0 leading-[1.2];
+  }
+
+  .form-grid {
+    @apply flex flex-col gap-3.5;
+  }
+
+  .form-row-2 {
+    @apply grid grid-cols-2 gap-3 max-[760px]:grid-cols-1;
+  }
+
+  .field {
+    @apply flex flex-col gap-[5px];
+  }
+
+  .field label {
+    @apply text-[0.84rem] font-semibold text-ink;
+  }
+
+  .field-hint {
+    @apply text-[0.77rem] text-ink-muted;
+  }
+
+  .input,
+  .select,
+  .textarea {
+    @apply w-full px-3 py-[9px] rounded-[10px] border border-border bg-surface text-[0.9rem];
+  }
+
+  .select {
+    @apply bg-blue-soft/45 border-blue-border hover:border-blue/60 cursor-pointer transition-colors duration-150;
+  }
+
+  .textarea {
+    @apply min-h-[86px] resize-y;
+  }
+
+  .form-error {
+    @apply px-3 py-2.5 rounded-[10px] bg-danger-soft text-danger text-[0.85rem] font-medium;
+  }
+
+  .form-info {
+    @apply px-3 py-2.5 rounded-[10px] bg-blue-soft text-blue text-[0.85rem];
+  }
+
+  .modal-footer {
+    @apply flex items-center justify-end gap-2.5 mt-5 pt-3.5 border-t border-border;
+  }
+
+  .inline-tag-add {
+    @apply flex gap-2 mt-1.5;
+  }
+
+  .audit-box {
+    @apply px-3 py-2.5 rounded-[10px] bg-surface-tint text-[0.79rem] text-ink-secondary;
+  }
+
+  /* ---------- Date-Night Picker Modal ---------- */
+  .picker-mode-tabs {
+    @apply flex flex-wrap gap-1.5 mb-3;
+  }
+
+  .seg-btn {
+    @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-surface-tint text-ink-secondary text-[0.8rem] font-semibold transition-colors duration-150 hover:bg-surface hover:text-ink;
+  }
+
+  .seg-btn.active {
+    @apply bg-blue border-blue text-white hover:bg-blue-hover hover:text-white;
+  }
+
+  .picker-result-card {
+    @apply bg-surface-tint/75 border border-border rounded-[16px] p-4;
+  }
+
+  /* ---------- Accessible Bottom Toast with Undo ---------- */
+  .cozy-toast {
+    @apply fixed left-1/2 bottom-6 -translate-x-1/2 z-[90] flex items-center gap-3.5 max-w-[calc(100vw-32px)] py-2.5 pr-3.5 pl-[18px] rounded-full bg-ink text-white text-[0.85rem] font-medium shadow-float animate-toast-slide max-[760px]:bottom-[76px];
+  }
+
+  .cozy-toast-actions {
+    @apply flex items-center gap-1.5 shrink-0;
+  }
+
+  .cozy-toast-undo {
+    @apply border-0 bg-white/16 text-white text-[0.79rem] font-bold px-2.5 py-1 rounded-full hover:bg-white/26;
+  }
+
+  .cozy-toast-close {
+    @apply border-0 bg-transparent text-white/70 inline-flex items-center justify-center w-6 h-6 rounded-full hover:text-white hover:bg-white/12;
+  }
+}

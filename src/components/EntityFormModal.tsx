@@ -14,6 +14,7 @@ export { TagsManagerModal } from './modals/TagsManagerModal';
 
 interface EntityFormModalProps {
   editor: EditorState;
+  onSwitchEditor?: (next: EditorState) => void;
   onClose: () => void;
 }
 
@@ -25,7 +26,11 @@ const MODAL_TITLES: Record<ContentType, { create: string; edit: string }> = {
   subject: { create: 'New item', edit: 'Edit item' },
 };
 
-export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClose }) => {
+export const EntityFormModal: React.FC<EntityFormModalProps> = ({
+  editor,
+  onSwitchEditor,
+  onClose,
+}) => {
   const { getSubjectTypeLabel } = useStore();
   const isEditing = Boolean(editor.existing);
 
@@ -40,6 +45,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClos
     <Modal title={title} titleId="entity-modal-title" onClose={onClose}>
       {editor.kind === 'event' && (
         <EventForm
+          key={editor.existing?.id ?? 'new-event'}
           existing={editor.existing}
           defaultStatus={editor.defaultStatus}
           defaultPlaceId={editor.defaultPlaceId}
@@ -49,16 +55,23 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClos
       )}
       {editor.kind === 'review' && (
         <ReviewForm
+          key={editor.existing?.id ?? 'new-review'}
           existing={editor.existing}
           defaultAuthorId={editor.defaultAuthorId}
           defaultSubjectId={editor.defaultSubjectId}
           defaultSubjectName={editor.defaultSubjectName}
           defaultEventId={editor.defaultEventId}
+          onEditExisting={
+            onSwitchEditor
+              ? (existingReview) => onSwitchEditor({ kind: 'review', existing: existingReview })
+              : undefined
+          }
           onClose={onClose}
         />
       )}
       {editor.kind === 'preference' && (
         <PreferenceForm
+          key={editor.existing?.id ?? 'new-pref'}
           existing={editor.existing}
           defaultPersonId={editor.defaultPersonId}
           defaultSubjectId={editor.defaultSubjectId}
@@ -67,6 +80,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClos
       )}
       {editor.kind === 'wishlist' && (
         <WishlistForm
+          key={editor.existing?.id ?? 'new-wish'}
           existing={editor.existing}
           defaultRecipientId={editor.defaultRecipientId}
           onClose={onClose}
@@ -74,6 +88,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClos
       )}
       {editor.kind === 'subject' && (
         <SubjectForm
+          key={editor.existing?.id ?? 'new-subject'}
           existing={editor.existing}
           defaultKind={editor.defaultKind}
           lockKind={editor.lockKind}

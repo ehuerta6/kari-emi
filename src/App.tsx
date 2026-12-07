@@ -1,60 +1,64 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
-  ArrowRight,
   CalendarRange,
-  Check,
+  ChevronDown,
   Home,
   LayoutDashboard,
   LogOut,
   MapPin,
-  Pencil,
   Plus,
-  RotateCcw,
   Search,
   SlidersHorizontal,
   Star,
   Tag,
-  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
-import type { EventRecord, MemberId } from './types/domain';
-import {
-  formatCalendarDate,
-  formatEventDateTime,
-  getEventCalendarDate,
-  getTodayLocalDate,
-} from './utils/dates';
-import { getLocationHref } from './utils/links';
-import { formatTitleWithYear } from './lib/tmdb';
+import type { EventRecord, MemberId, SubjectRecord, TryStatus } from './types/domain';
+import { getEventCalendarDate, getTodayLocalDate } from './utils/dates';
+import { matchesSubjectQuery, type DatePickerMode } from './utils/subjects';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
-import { ContentCard } from './components/ContentCard';
-import { MoviePoster } from './components/MoviePoster';
-import { SideBySideReviews, type ReviewCompareFilter } from './components/SideBySideReviews';
-import { VisualTimeline, type TimelineItemFilter } from './components/VisualTimeline';
+import type { ReviewCompareFilter } from './components/SideBySideReviews';
+import type { TimelineItemFilter } from './components/VisualTimeline';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
-import { EntityFormModal, TagsManagerModal, type EditorState } from './components/EntityFormModal';
-import { GlobalSearchModal } from './components/GlobalSearchModal';
-import { SubjectDetailView } from './components/SubjectDetailView';
-import { ProfileView } from './components/ProfileView';
-import { AdminDashboard } from './components/AdminDashboard';
+import type { EditorState } from './components/EntityFormModal';
 import { AppShellSkeleton, TabSkeleton } from './components/TabSkeletons';
+import { HomeView } from './views/HomeView';
+import { PlacesView, type PlaceTryFilter } from './views/PlacesView';
+import { ReviewsView, type ReviewCategoryFilter } from './views/ReviewsView';
+
+const VisualTimeline = lazy(() =>
+  import('./components/VisualTimeline').then((m) => ({ default: m.VisualTimeline }))
+);
+const SubjectDetailView = lazy(() =>
+  import('./components/SubjectDetailView').then((m) => ({ default: m.SubjectDetailView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const EntityFormModal = lazy(() =>
+  import('./components/EntityFormModal').then((m) => ({ default: m.EntityFormModal }))
+);
+const TagsManagerModal = lazy(() =>
+  import('./components/EntityFormModal').then((m) => ({ default: m.TagsManagerModal }))
+);
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
+);
+const DateNightPickerModal = lazy(() =>
+  import('./components/DateNightPickerModal').then((m) => ({ default: m.DateNightPickerModal }))
+);
 
 type CozyTab = 'home' | 'timeline' | 'places' | 'reviews' | 'profiles' | 'manage';
-type ReviewCategoryFilter = 'all' | 'food' | 'movies' | 'places' | 'other';
-
-const REVIEW_CATEGORY_LABELS: Record<ReviewCategoryFilter, string> = {
-  all: 'All',
-  food: 'Food & Drinks',
-  movies: 'Movies & Shows',
-  places: 'Places',
-  other: 'Other',
-};
 
 const MOVIE_TAG_NAMES = new Set(['movie', 'movies', 'cine', 'cinema', 'película', 'películas']);
+
 interface DeletePrompt {
   title: string;
   typeLabel: string;
@@ -109,6 +113,7 @@ export const App: React.FC = () => {
     updateEvent,
     deleteEvent,
     deleteReview,
+    updateSubject,
     deleteSubject,
   } = useStore();
 
@@ -117,6 +122,7 @@ export const App: React.FC = () => {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(initialRoute.subjectId);
   const [reviewCompareFilter, setReviewCompareFilter] = useState<ReviewCompareFilter>('all');
   const [reviewCategoryFilter, setReviewCategoryFilter] = useState<ReviewCategoryFilter>('all');
+  const [placeTryFilter, setPlaceTryFilter] = useState<PlaceTryFilter>('all');
   const [timelineFilter, setTimelineFilter] = useState<TimelineItemFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
@@ -129,6 +135,9 @@ export const App: React.FC = () => {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [pickerMode, setPickerMode] = useState<DatePickerMode | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -159,6 +168,25 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Close mobile account menu on outside click or Escape
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [accountMenuOpen]);
+
   // Browser Back/Forward sync via URL hash
   useEffect(() => {
     const handleHashChange = () => {
@@ -182,7 +210,7 @@ export const App: React.FC = () => {
         return;
       }
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (editor || showTagsModal || showGlobalSearch || deletePrompt) return;
+      if (editor || showTagsModal || showGlobalSearch || pickerMode || deletePrompt) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -203,9 +231,10 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editor, showTagsModal, showGlobalSearch, deletePrompt]);
+  }, [editor, showTagsModal, showGlobalSearch, pickerMode, deletePrompt]);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
+  const tagNameMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t.name])), [data.tags]);
   const selectedTagId = tagFilterId && tagMap.has(tagFilterId) ? tagFilterId : null;
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
   const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e])), [data.events]);
@@ -227,6 +256,7 @@ export const App: React.FC = () => {
     searchQuery.trim() ||
       selectedTagId ||
       (tab === 'reviews' && reviewCategoryFilter !== 'all') ||
+      (tab === 'places' && placeTryFilter !== 'all') ||
       (tab === 'timeline' && timelineFilter !== 'all')
   );
 
@@ -234,6 +264,7 @@ export const App: React.FC = () => {
     setSearchQuery('');
     setSelectedTagId(null);
     setReviewCategoryFilter('all');
+    setPlaceTryFilter('all');
     setTimelineFilter('all');
     setShowTagDrawer(false);
   };
@@ -252,6 +283,7 @@ export const App: React.FC = () => {
     const isChangingTab = next !== tab || Boolean(selectedSubjectId);
     setSelectedSubjectId(null);
     setTab(next);
+    setAccountMenuOpen(false);
     clearFilters();
     if (isChangingTab) {
       if (tabTimerRef.current) window.clearTimeout(tabTimerRef.current);
@@ -296,16 +328,25 @@ export const App: React.FC = () => {
       });
       if (!created) return;
       setQuickPlanTitle('');
-      showToast(`Added “${created.title}” to plans (Someday)`, async () => {
+      showToast(`Added “${created.title}” to Ideas`, async () => {
         setDeletePrompt({
           title: created.title,
-          typeLabel: 'Pending plan',
+          typeLabel: 'Idea',
           onConfirm: () => deleteEvent(created.id),
         });
         return true;
       });
     } finally {
       setAddingPlan(false);
+    }
+  };
+
+  const handleScheduleIdea = async (ev: EventRecord, date: string) => {
+    const prevDate = ev.date;
+    if (await updateEvent(ev.id, { date })) {
+      showToast(`Scheduled “${ev.title}” for ${date}`, () =>
+        updateEvent(ev.id, { date: prevDate })
+      );
     }
   };
 
@@ -332,6 +373,18 @@ export const App: React.FC = () => {
               defaultSubjectId: ev.placeId,
             }),
         }
+      );
+    }
+  };
+
+  const handleToggleTryStatus = async (subject: SubjectRecord, nextStatus: TryStatus) => {
+    const previous = subject.tryStatus ?? 'tried';
+    if (await updateSubject(subject.id, { tryStatus: nextStatus })) {
+      showToast(
+        nextStatus === 'tried'
+          ? `Marked “${subject.name}” as tried`
+          : `Moved “${subject.name}” to Want to try`,
+        () => updateSubject(subject.id, { tryStatus: previous })
       );
     }
   };
@@ -370,24 +423,22 @@ export const App: React.FC = () => {
 
   const doneEventIds = new Set(data.events.filter((e) => e.status === 'done').map((e) => e.id));
 
-  // Any dated subject (e.g. movies/shows/places logged with a date) appears on the unified Timeline!
   const filteredDatedSubjects = data.subjects
-    .filter(
-      (s) =>
-        Boolean(s.date) &&
-        matchesTagAndSearch(s.tagIds, [
-          s.name,
-          s.notes,
-          s.location,
-          getSubjectTypeLabel(s.kind),
-          s.parentPlaceId ? subjectMap.get(s.parentPlaceId)?.name : undefined,
-        ])
-    )
+    .filter((s) => {
+      if (!s.date) return false;
+      if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        matchesSubjectQuery(s, q, tagNameMap) ||
+        getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
+        Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
+      );
+    })
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 
   const datedSubjectIds = new Set(data.subjects.filter((s) => Boolean(s.date)).map((s) => s.id));
 
-  // Standalone dated reviews (not already nested under a done event or dated subject on the timeline)
   const filteredStandaloneReviews = data.reviews
     .filter(
       (r) =>
@@ -445,20 +496,24 @@ export const App: React.FC = () => {
     .sort((a, b) => b.date.localeCompare(a.date));
 
   // Physical places ONLY in the dedicated Places tab
-  const filteredPlaces = data.subjects
-    .filter(
-      (s) =>
-        s.kind === 'place' &&
-        matchesTagAndSearch(s.tagIds, [
-          s.name,
-          s.notes,
-          s.location,
-          ...(s.locations?.flatMap((loc) => [loc.label, loc.address]) ?? []),
-        ])
-    )
+  const searchAndTagFilteredPlaces = data.subjects.filter((s) => {
+    if (s.kind !== 'place') return false;
+    if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+    return matchesSubjectQuery(s, searchQuery, tagNameMap);
+  });
+  const wantToTryPlacesCount = searchAndTagFilteredPlaces.filter(
+    (p) => p.tryStatus === 'want_to_try'
+  ).length;
+  const triedPlacesCount = searchAndTagFilteredPlaces.length - wantToTryPlacesCount;
+
+  const filteredPlaces = searchAndTagFilteredPlaces
+    .filter((s) => {
+      if (placeTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
+      if (placeTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
+      return true;
+    })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-  // Unreviewed saved non-place things (like movies, dishes, snacks) surfaced inside Reviews so nothing is ever lost
   const reviewedSubjectIds = new Set(
     data.reviews.map((r) => r.subjectId).filter((id): id is string => Boolean(id))
   );
@@ -469,7 +524,14 @@ export const App: React.FC = () => {
       if (reviewCategoryFilter !== 'all' && getSubjectReviewBucket(s.kind) !== reviewCategoryFilter) {
         return false;
       }
-      return matchesTagAndSearch(s.tagIds, [s.name, s.notes, getSubjectTypeLabel(s.kind)]);
+      if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        matchesSubjectQuery(s, q, tagNameMap) ||
+        getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
+        Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
+      );
     })
     .sort((a, b) => (b.date ?? b.updatedAt).localeCompare(a.date ?? a.updatedAt));
 
@@ -616,40 +678,102 @@ export const App: React.FC = () => {
             >
               <Search size={15} />
             </button>
-            <button
-              type="button"
-              className={`header-manage-btn ${tab === 'manage' ? 'active' : ''}`}
-              title="Manage Space (tags, types & admin dashboard)"
-              aria-label="Manage Space"
-              onClick={() => navigateTo('manage')}
-            >
-              <LayoutDashboard size={14} />
-              <span className="max-[960px]:hidden">Manage</span>
-            </button>
-            {isLocalDemo ? (
+
+            {/* Desktop controls (>= 960px) */}
+            <div className="header-desktop-controls">
               <button
                 type="button"
-                className="member-switch-pill"
-                title={`Switch to ${profiles[otherMemberId].name} (local demo)`}
-                onClick={() => switchMember(otherMemberId)}
+                className={`header-manage-btn ${tab === 'manage' ? 'active' : ''}`}
+                title="Manage Space (tags, types & admin dashboard)"
+                aria-label="Manage Space"
+                onClick={() => navigateTo('manage')}
               >
-                <ArrowLeftRight size={13} />
-                {currentMember.name}
+                <LayoutDashboard size={14} />
+                <span>Manage</span>
               </button>
-            ) : (
-              <span className="member-switch-pill" title={`Signed in as ${currentMember.name}`}>
-                {currentMember.name}
-              </span>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              title="Sign out"
-              aria-label="Sign out"
-              onClick={() => void logout()}
-            >
-              <LogOut size={15} />
-            </button>
+              {isLocalDemo ? (
+                <button
+                  type="button"
+                  className="member-switch-pill"
+                  title={`Switch to ${profiles[otherMemberId].name} (local demo)`}
+                  onClick={() => switchMember(otherMemberId)}
+                >
+                  <ArrowLeftRight size={13} />
+                  {currentMember.name}
+                </button>
+              ) : (
+                <span className="member-switch-pill" title={`Signed in as ${currentMember.name}`}>
+                  {currentMember.name}
+                </span>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                title="Sign out"
+                aria-label="Sign out"
+                onClick={() => void logout()}
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
+
+            {/* Compact mobile/tablet account dropdown (< 960px) */}
+            <div className="account-menu-wrap" ref={accountMenuRef}>
+              <button
+                type="button"
+                className="account-menu-trigger"
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Account and space options"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+              >
+                <span className={`sbs-avatar-dot ${currentUserId}`}>
+                  {currentMember.name.charAt(0).toUpperCase()}
+                </span>
+                <span>{currentMember.name}</span>
+                <ChevronDown size={13} />
+              </button>
+
+              {accountMenuOpen && (
+                <div className="account-menu-dropdown" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`account-menu-item ${tab === 'manage' ? 'active' : ''}`}
+                    onClick={() => navigateTo('manage')}
+                  >
+                    <LayoutDashboard size={14} />
+                    Manage Space
+                  </button>
+                  {isLocalDemo && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="account-menu-item"
+                      onClick={() => {
+                        switchMember(otherMemberId);
+                        setAccountMenuOpen(false);
+                      }}
+                    >
+                      <ArrowLeftRight size={14} />
+                      Switch to {profiles[otherMemberId].name}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="account-menu-item danger"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void logout();
+                    }}
+                  >
+                    <LogOut size={14} />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -662,239 +786,119 @@ export const App: React.FC = () => {
         )}
         {dataLoading || tabTransitioning ? (
           <TabSkeleton tab={tab} />
-        ) : activeSubject ? (
-          <SubjectDetailView
-            subject={activeSubject}
-            onBack={() => navigateTo(activeSubject.kind === 'place' ? 'places' : 'reviews')}
-            onOpenSubject={openSubjectDetail}
-            onOpenEditor={setEditor}
-            onRequestDelete={setDeletePrompt}
-          />
-        ) : tab === 'home' ? (
-          /* ---------- HOME: Focused Plans & Latest Reviews Preview ---------- */
-          <div key="home" className="tab-panel-enter">
-            <div className="compact-page-bar">
-              <div className="compact-page-title-wrap">
-                <h1 className="page-title">Hey, {currentMember.name}</h1>
-              </div>
-
-              <div className="quick-create-bar">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setEditor({ kind: 'event', defaultStatus: 'pending' })}
-                >
-                  <Plus size={14} />
-                  New plan
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setEditor({ kind: 'review' })}
-                >
-                  <Star size={13} />
-                  Review
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
-                >
-                  <Plus size={13} />
-                  Past event
-                </button>
-              </div>
-            </div>
-
-            {renderCompactToolbar('Search plans or reviews...')}
-
-            <div className="home-two-col">
-              {/* Left Column: Compact Upcoming Plans & Someday Ideas */}
-              <section className="home-col-plans">
-                <div className="section-header">
-                  <h2 className="section-title">
-                    Plans &amp; ideas
-                    <span className="section-count">{pendingEvents.length}</span>
-                  </h2>
-                </div>
-
-                <form className="quick-add-form" onSubmit={handleQuickAddPlan}>
-                  <input
-                    type="text"
-                    className="quick-add-input"
-                    value={quickPlanTitle}
-                    onChange={(e) => setQuickPlanTitle(e.target.value)}
-                    placeholder="Jot down an idea (Someday)..."
-                    aria-label="Quick add plan idea"
-                    disabled={addingPlan}
-                  />
-                  {quickPlanTitle.trim() && (
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={addingPlan}>
-                      Add
-                    </button>
-                  )}
-                </form>
-
-                {pendingEvents.length === 0 ? (
-                  <div
-                    className={`empty-state ${!hasActiveFilters ? 'empty-state-celebrate' : ''}`}
-                    aria-live="polite"
-                  >
-                    <h3>{hasActiveFilters ? 'No matching plans' : 'All caught up!'}</h3>
-                    <p>
-                      {searchQuery.trim()
-                        ? `No upcoming plans matched “${searchQuery.trim()}”.`
-                        : hasActiveFilters
-                          ? 'No pending plans match the active tag.'
-                          : 'Nothing pending right now—ready to plan something fun together?'}
-                    </p>
-                    <div className="empty-state-actions">
-                      {hasActiveFilters && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={clearFilters}
-                        >
-                          <RotateCcw size={12} />
-                          Clear filters
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() =>
-                          setEditor({
-                            kind: 'event',
-                            defaultStatus: 'pending',
-                            defaultTitle: searchQuery.trim() || undefined,
-                          })
-                        }
-                      >
-                        <Plus size={12} />
-                        {searchQuery.trim()
-                          ? `Add “${searchQuery.trim()}” as a plan`
-                          : 'New plan'}
-                      </button>
-                    </div>
+        ) : (
+          <Suspense fallback={<TabSkeleton tab={tab} />}>
+            {activeSubject ? (
+              <SubjectDetailView
+                subject={activeSubject}
+                onBack={() => navigateTo(activeSubject.kind === 'place' ? 'places' : 'reviews')}
+                onOpenSubject={openSubjectDetail}
+                onOpenEditor={setEditor}
+                onRequestDelete={setDeletePrompt}
+              />
+            ) : tab === 'home' ? (
+              <HomeView
+                currentMemberName={currentMember.name}
+                pendingEvents={pendingEvents}
+                filteredReviews={filteredReviews}
+                subjectMap={subjectMap}
+                eventMap={eventMap}
+                profiles={profiles}
+                resolveTags={resolveTags}
+                selectedTagId={selectedTagId}
+                searchQuery={searchQuery}
+                hasActiveFilters={hasActiveFilters}
+                quickPlanTitle={quickPlanTitle}
+                addingPlan={addingPlan}
+                onQuickPlanTitleChange={setQuickPlanTitle}
+                onQuickAddPlan={handleQuickAddPlan}
+                onScheduleIdea={handleScheduleIdea}
+                onCompletePlan={handleCompletePlan}
+                onTagClick={handleTagClick}
+                onClearFilters={clearFilters}
+                onOpenSubject={openSubjectDetail}
+                onOpenEditor={setEditor}
+                onRequestDelete={setDeletePrompt}
+                onDeleteEvent={deleteEvent}
+                onDeleteReview={deleteReview}
+                onNavigateReviews={() => navigateTo('reviews')}
+                onOpenDatePicker={() => setPickerMode('all')}
+                toolbar={renderCompactToolbar('Search plans or reviews...')}
+              />
+            ) : tab === 'timeline' ? (
+              <div key="timeline" className="tab-panel-enter">
+                <div className="compact-page-bar">
+                  <div className="compact-page-title-wrap">
+                    <h1 className="page-title">Timeline</h1>
+                    <span className="section-count">
+                      {timelineTotalCount} {timelineTotalCount === 1 ? 'entry' : 'entries'}
+                    </span>
                   </div>
-                ) : (
-                  <div className="compact-list">
-                    {pendingEvents.map((ev) => {
-                      const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
-                      const tags = resolveTags(ev.tagIds);
-                      return (
-                        <article key={ev.id} className="compact-row">
-                          <div className="compact-row-main">
-                            <div className="compact-row-headline">
-                              <h3 className="compact-row-title">{ev.title}</h3>
-                            </div>
-                            <div className="compact-row-meta-line">
-                              <span>{formatEventDateTime(ev.date, ev.startsAt)}</span>
-                              {place && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <button
-                                    type="button"
-                                    className="inline-place-link"
-                                    onClick={() => openSubjectDetail(place.id)}
-                                  >
-                                    <MapPin size={11} />
-                                    {place.name}
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                            {ev.notes && <p className="compact-row-sub">{ev.notes}</p>}
-                            {tags.length > 0 && (
-                              <div className="card-tags" style={{ marginTop: 4 }}>
-                                {tags.map((tag) => (
-                                  <button
-                                    key={tag.id}
-                                    type="button"
-                                    className={`tag-chip ${selectedTagId === tag.id ? 'active' : ''}`}
-                                    onClick={() => handleTagClick(tag.id)}
-                                  >
-                                    #{tag.name}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="compact-row-actions">
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void handleCompletePlan(ev)}
-                            >
-                              <Check size={12} />
-                              Done
-                            </button>
-                            <div className="card-actions reveal-actions">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                onClick={() => setEditor({ kind: 'event', existing: ev })}
-                                aria-label={`Edit ${ev.title}`}
-                                title="Edit"
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn danger"
-                                onClick={() =>
-                                  setDeletePrompt({
-                                    title: ev.title,
-                                    typeLabel: 'Pending plan',
-                                    detailMessage:
-                                      'Canceling this plan removes only this card and leaves any linked reviews untouched.',
-                                    onConfirm: () => deleteEvent(ev.id),
-                                  })
-                                }
-                                aria-label={`Delete ${ev.title}`}
-                                title="Delete"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              {/* Right Column: Latest Reviews Preview + Link to Reviews tab */}
-              <section className="home-col-reviews">
-                <div className="section-header section-header-wrap">
-                  <h2 className="section-title">
-                    Latest reviews
-                    <span className="section-count">{filteredReviews.length}</span>
-                  </h2>
 
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => navigateTo('reviews')}
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
                   >
-                    All reviews
-                    <ArrowRight size={13} />
+                    <Plus size={14} />
+                    Log event
                   </button>
                 </div>
 
-                <SideBySideReviews
-                  reviews={filteredReviews}
-                  compareFilter="all"
-                  maxGroups={3}
+                {renderCompactToolbar(
+                  'Search events, movies, places, or reviews...',
+                  <div className="segmented segmented-compact" role="group" aria-label="Filter timeline">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['events', 'Events'],
+                        ['movies', 'Movies'],
+                        ['places', 'Places'],
+                        ['reviews', 'Reviews'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`segmented-btn ${timelineFilter === key ? 'active' : ''}`}
+                        aria-pressed={timelineFilter === key}
+                        onClick={() => setTimelineFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <VisualTimeline
+                  events={timelineEvents}
+                  datedSubjects={timelineSubjects}
+                  allReviews={data.reviews}
+                  standaloneReviews={timelineReviews}
                   subjectMap={subjectMap}
-                  eventMap={eventMap}
                   resolveTags={resolveTags}
                   activeTagId={selectedTagId}
                   onTagClick={handleTagClick}
                   onOpenSubject={openSubjectDetail}
                   onOpenEditor={setEditor}
+                  onDeleteEvent={(ev) =>
+                    setDeletePrompt({
+                      title: ev.title,
+                      typeLabel: 'Past event',
+                      detailMessage:
+                        'Any reviews linked to this event will remain saved, with only their event link cleared.',
+                      onConfirm: () => deleteEvent(ev.id),
+                    })
+                  }
+                  onDeleteSubject={(sub) =>
+                    setDeletePrompt({
+                      title: sub.name,
+                      typeLabel: getSubjectTypeLabel(sub.kind),
+                      detailMessage:
+                        'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
+                      onConfirm: () => deleteSubject(sub.id),
+                    })
+                  }
                   onDeleteReview={(rev) =>
                     setDeletePrompt({
                       title: `${profiles[rev.authorId].name}'s review of ${rev.subjectName}`,
@@ -903,411 +907,83 @@ export const App: React.FC = () => {
                     })
                   }
                   hasActiveFilters={hasActiveFilters}
+                  searchQuery={searchQuery}
                   onClearFilters={clearFilters}
                 />
-              </section>
-            </div>
-          </div>
-        ) : tab === 'timeline' ? (
-          /* ---------- UNIFIED TIMELINE TAB (Events + Movies + Places + Reviews) ---------- */
-          <div key="timeline" className="tab-panel-enter">
-            <div className="compact-page-bar">
-              <div className="compact-page-title-wrap">
-                <h1 className="page-title">Timeline</h1>
-                <span className="section-count">
-                  {timelineTotalCount} {timelineTotalCount === 1 ? 'entry' : 'entries'}
-                </span>
               </div>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
-              >
-                <Plus size={14} />
-                Log event
-              </button>
-            </div>
-
-            {renderCompactToolbar(
-              'Search events, movies, places, or reviews...',
-              <div className="segmented segmented-compact" role="group" aria-label="Filter timeline">
-                {(
-                  [
-                    ['all', 'All'],
-                    ['events', 'Events'],
-                    ['movies', 'Movies'],
-                    ['places', 'Places'],
-                    ['reviews', 'Reviews'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`segmented-btn ${timelineFilter === key ? 'active' : ''}`}
-                    aria-pressed={timelineFilter === key}
-                    onClick={() => setTimelineFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <VisualTimeline
-              events={timelineEvents}
-              datedSubjects={timelineSubjects}
-              allReviews={data.reviews}
-              standaloneReviews={timelineReviews}
-              subjectMap={subjectMap}
-              resolveTags={resolveTags}
-              activeTagId={selectedTagId}
-              onTagClick={handleTagClick}
-              onOpenSubject={openSubjectDetail}
-              onOpenEditor={setEditor}
-              onDeleteEvent={(ev) =>
-                setDeletePrompt({
-                  title: ev.title,
-                  typeLabel: 'Past event',
-                  detailMessage:
-                    'Any reviews linked to this event will remain saved, with only their event link cleared.',
-                  onConfirm: () => deleteEvent(ev.id),
-                })
-              }
-              onDeleteSubject={(sub) =>
-                setDeletePrompt({
-                  title: sub.name,
-                  typeLabel: getSubjectTypeLabel(sub.kind),
-                  detailMessage:
-                    'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
-                  onConfirm: () => deleteSubject(sub.id),
-                })
-              }
-              onDeleteReview={(rev) =>
-                setDeletePrompt({
-                  title: `${profiles[rev.authorId].name}'s review of ${rev.subjectName}`,
-                  typeLabel: 'Review',
-                  onConfirm: () => deleteReview(rev.id),
-                })
-              }
-              hasActiveFilters={hasActiveFilters}
-              searchQuery={searchQuery}
-              onClearFilters={clearFilters}
-            />
-          </div>
-        ) : tab === 'places' ? (
-          /* ---------- PLACES TAB (Physical locations with map, visits & nested menu items) ---------- */
-          <div key="places" className="tab-panel-enter">
-            <div className="compact-page-bar">
-              <div className="compact-page-title-wrap">
-                <h1 className="page-title">Places</h1>
-                <span className="section-count">{filteredPlaces.length}</span>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setEditor({ kind: 'subject', defaultKind: 'place', lockKind: true })}
-              >
-                <Plus size={14} />
-                New place
-              </button>
-            </div>
-
-            {renderCompactToolbar('Search cafes, restaurants, or neighborhoods...')}
-
-            {filteredPlaces.length === 0 ? (
-              <div className="empty-state" aria-live="polite">
-                <h3>{hasActiveFilters ? 'No matching places' : 'No places saved yet'}</h3>
-                <p>
-                  {searchQuery.trim()
-                    ? `No places matched “${searchQuery.trim()}”.`
-                    : 'Save your favorite cafes, restaurants, and hangouts with their map links and menu items.'}
-                </p>
-                <div className="empty-state-actions">
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={clearFilters}
-                    >
-                      <RotateCcw size={12} />
-                      Clear filters
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() =>
-                      setEditor({
-                        kind: 'subject',
-                        defaultKind: 'place',
-                        lockKind: true,
-                        defaultName: searchQuery.trim() || undefined,
-                      })
-                    }
-                  >
-                    <Plus size={12} />
-                    {searchQuery.trim() ? `Save “${searchQuery.trim()}”` : 'New place'}
-                  </button>
-                </div>
+            ) : tab === 'places' ? (
+              <PlacesView
+                places={filteredPlaces}
+                allPlacesCount={searchAndTagFilteredPlaces.length}
+                wantToTryCount={wantToTryPlacesCount}
+                triedCount={triedPlacesCount}
+                tryFilter={placeTryFilter}
+                onTryFilterChange={setPlaceTryFilter}
+                allReviews={data.reviews}
+                allSubjects={data.subjects}
+                allEvents={data.events}
+                resolveTags={resolveTags}
+                selectedTagId={selectedTagId}
+                searchQuery={searchQuery}
+                hasActiveFilters={hasActiveFilters}
+                onTagClick={handleTagClick}
+                onClearFilters={clearFilters}
+                onOpenSubject={openSubjectDetail}
+                onOpenEditor={setEditor}
+                onRequestDelete={setDeletePrompt}
+                onDeleteSubject={deleteSubject}
+                onToggleTryStatus={handleToggleTryStatus}
+                onOpenDatePicker={() => setPickerMode('places')}
+                toolbar={renderCompactToolbar('Search cafes, restaurants, or neighborhoods...')}
+              />
+            ) : tab === 'reviews' ? (
+              <ReviewsView
+                filteredReviews={filteredReviews}
+                unreviewedCatalogItems={unreviewedCatalogItems}
+                reviewCategoryFilter={reviewCategoryFilter}
+                onReviewCategoryFilterChange={setReviewCategoryFilter}
+                reviewCompareFilter={reviewCompareFilter}
+                onReviewCompareFilterChange={setReviewCompareFilter}
+                subjectMap={subjectMap}
+                eventMap={eventMap}
+                profiles={profiles}
+                getSubjectTypeLabel={getSubjectTypeLabel}
+                getSubjectReviewBucket={getSubjectReviewBucket}
+                resolveTags={resolveTags}
+                selectedTagId={selectedTagId}
+                hasActiveFilters={hasActiveFilters}
+                onTagClick={handleTagClick}
+                onClearFilters={clearFilters}
+                onOpenSubject={openSubjectDetail}
+                onOpenEditor={setEditor}
+                onRequestDelete={setDeletePrompt}
+                onDeleteReview={deleteReview}
+                onDeleteSubject={deleteSubject}
+                onToggleTryStatus={handleToggleTryStatus}
+                onOpenDatePicker={() => setPickerMode('movies')}
+                toolbar={renderCompactToolbar('Search dishes, movies, places, or notes...')}
+              />
+            ) : tab === 'profiles' ? (
+              <div key="profiles" className="tab-panel-enter">
+                <ProfileView
+                  onOpenSubject={openSubjectDetail}
+                  onOpenTimeline={() => navigateTo('timeline')}
+                  onOpenEditor={setEditor}
+                  onRequestDelete={setDeletePrompt}
+                  onToast={showToast}
+                />
               </div>
             ) : (
-              <div className="card-grid">
-                {filteredPlaces.map((place) => {
-                  const reviewCount = data.reviews.filter((r) => r.subjectId === place.id).length;
-                  const menuCount = data.subjects.filter((m) => m.parentPlaceId === place.id).length;
-                  const visitCount = data.events.filter((e) => e.placeId === place.id).length;
-                  const placeLocations =
-                    place.locations && place.locations.length > 0
-                      ? place.locations
-                      : place.location
-                        ? [{ id: 'primary', address: place.location, sortOrder: 0 }]
-                        : [];
-                  const statsParts: string[] = [];
-                  if (placeLocations.length > 1) {
-                    statsParts.push(`${placeLocations.length} locations`);
-                  }
-                  if (menuCount > 0) {
-                    statsParts.push(`${menuCount} ${menuCount === 1 ? 'menu item' : 'menu items'}`);
-                  }
-                  if (reviewCount > 0) {
-                    statsParts.push(`${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}`);
-                  }
-                  if (visitCount > 0) {
-                    statsParts.push(`${visitCount} ${visitCount === 1 ? 'visit' : 'visits'}`);
-                  }
-                  return (
-                    <ContentCard
-                      key={place.id}
-                      title={place.name}
-                      onTitleClick={() => openSubjectDetail(place.id)}
-                      tags={resolveTags(place.tagIds)}
-                      activeTagId={selectedTagId}
-                      onTagClick={handleTagClick}
-                      createdBy={place.createdBy}
-                      updatedBy={place.updatedBy}
-                      onEdit={() => setEditor({ kind: 'subject', existing: place })}
-                      onDelete={() =>
-                        setDeletePrompt({
-                          title: place.name,
-                          typeLabel: 'Place',
-                          detailMessage:
-                            'Existing reviews will keep this place name as visible text, and only the reusable link will be removed.',
-                          onConfirm: () => deleteSubject(place.id),
-                        })
-                      }
-                    >
-                      {place.notes && <p>{place.notes}</p>}
-                      {placeLocations.length > 0 && (
-                        <div className="link-pills-row">
-                          {placeLocations.slice(0, 2).map((loc) => {
-                            const href = getLocationHref(loc.address);
-                            if (!href) return null;
-                            const labelText =
-                              loc.label ||
-                              (/^https?:\/\//i.test(loc.address) ? 'Open map' : loc.address);
-                            return (
-                              <a
-                                key={loc.id}
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="entity-link-pill clickable"
-                                style={{ textDecoration: 'none' }}
-                              >
-                                <MapPin size={11} />
-                                {labelText}
-                              </a>
-                            );
-                          })}
-                          {placeLocations.length > 2 && (
-                            <button
-                              type="button"
-                              className="entity-link-pill clickable"
-                              onClick={() => openSubjectDetail(place.id)}
-                            >
-                              +{placeLocations.length - 2} more
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {statsParts.length > 0 && (
-                        <div className="compact-row-meta-line">{statsParts.join(' · ')}</div>
-                      )}
-                    </ContentCard>
-                  );
-                })}
+              <div key="manage" className="tab-panel-enter">
+                <AdminDashboard
+                  onOpenSubject={openSubjectDetail}
+                  onOpenEditor={setEditor}
+                  onRequestDelete={setDeletePrompt}
+                  onToast={showToast}
+                />
               </div>
             )}
-          </div>
-        ) : tab === 'reviews' ? (
-          /* ---------- DEDICATED REVIEWS TAB (Food, Movies, Places & Saved Unreviewed Items) ---------- */
-          <div key="reviews" className="tab-panel-enter">
-            <div className="compact-page-bar">
-              <div className="compact-page-title-wrap">
-                <h1 className="page-title">Reviews</h1>
-                <span className="section-count">{filteredReviews.length}</span>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setEditor({ kind: 'review' })}
-              >
-                <Plus size={14} />
-                Write review
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-2.5">
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter reviews by category">
-                {(Object.keys(REVIEW_CATEGORY_LABELS) as ReviewCategoryFilter[]).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={`tag-chip ${reviewCategoryFilter === cat ? 'active' : ''}`}
-                    onClick={() => setReviewCategoryFilter(cat)}
-                  >
-                    {REVIEW_CATEGORY_LABELS[cat]}
-                  </button>
-                ))}
-              </div>
-
-              <div className="segmented segmented-compact" role="group" aria-label="Filter reviews by comparison">
-                {(
-                  [
-                    ['all', 'Everyone'],
-                    ['both', 'Both rated'],
-                    ['missing_mine', 'Missing mine'],
-                    ['waiting', 'Waiting'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`segmented-btn ${reviewCompareFilter === key ? 'active' : ''}`}
-                    onClick={() => setReviewCompareFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {renderCompactToolbar('Search dishes, movies, places, or notes...')}
-
-            <SideBySideReviews
-              reviews={filteredReviews}
-              compareFilter={reviewCompareFilter}
-              subjectMap={subjectMap}
-              eventMap={eventMap}
-              resolveTags={resolveTags}
-              activeTagId={selectedTagId}
-              onTagClick={handleTagClick}
-              onOpenSubject={openSubjectDetail}
-              onOpenEditor={setEditor}
-              onDeleteReview={(rev) =>
-                setDeletePrompt({
-                  title: `${profiles[rev.authorId].name}'s review of ${rev.subjectName}`,
-                  typeLabel: 'Review',
-                  onConfirm: () => deleteReview(rev.id),
-                })
-              }
-              hasActiveFilters={hasActiveFilters}
-              onClearFilters={clearFilters}
-            />
-
-            {/* Saved non-place items (e.g. movies/dishes) without reviews yet — ready to rate in 1 click */}
-            {unreviewedCatalogItems.length > 0 && (
-              <section className="mt-7">
-                <div className="section-header">
-                  <h2 className="section-title">
-                    Saved to review
-                    <span className="section-count">{unreviewedCatalogItems.length}</span>
-                  </h2>
-                </div>
-
-                <div className="card-grid">
-                  {unreviewedCatalogItems.map((item) => {
-                    const isMovie = Boolean(
-                      item.posterPath ||
-                        item.tmdbId ||
-                        getSubjectReviewBucket(item.kind) === 'movies'
-                    );
-                    return (
-                      <ContentCard
-                        key={item.id}
-                        typeLabel={getSubjectTypeLabel(item.kind)}
-                        dateLabel={item.date ? formatCalendarDate(item.date) : undefined}
-                        title={formatTitleWithYear(item.name, item.releaseYear)}
-                        onTitleClick={() => openSubjectDetail(item.id)}
-                        tags={resolveTags(item.tagIds)}
-                        activeTagId={selectedTagId}
-                        onTagClick={handleTagClick}
-                        createdBy={item.createdBy}
-                        updatedBy={item.updatedBy}
-                        onEdit={() => setEditor({ kind: 'subject', existing: item })}
-                        onDelete={() =>
-                          setDeletePrompt({
-                            title: item.name,
-                            typeLabel: getSubjectTypeLabel(item.kind),
-                            onConfirm: () => deleteSubject(item.id),
-                          })
-                        }
-                      >
-                        <div className={isMovie ? 'flex items-start gap-3' : undefined}>
-                          {isMovie && (
-                            <MoviePoster posterPath={item.posterPath} title={item.name} size="sm" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            {item.notes && <p>{item.notes}</p>}
-                            <div className="pt-1">
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() =>
-                                  setEditor({
-                                    kind: 'review',
-                                    defaultSubjectId: item.id,
-                                    defaultSubjectName: item.name,
-                                  })
-                                }
-                              >
-                                <Star size={12} />
-                                Add review
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </ContentCard>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-          </div>
-        ) : tab === 'profiles' ? (
-          /* ---------- KARI & EMI (Side-by-Side Profiles) ---------- */
-          <div key="profiles" className="tab-panel-enter">
-            <ProfileView
-              onOpenSubject={openSubjectDetail}
-              onOpenTimeline={() => navigateTo('timeline')}
-              onOpenEditor={setEditor}
-              onRequestDelete={setDeletePrompt}
-              onToast={showToast}
-            />
-          </div>
-        ) : (
-          /* ---------- SHARED ADMIN / MANAGE DASHBOARD ---------- */
-          <div key="manage" className="tab-panel-enter">
-            <AdminDashboard
-              onOpenSubject={openSubjectDetail}
-              onOpenEditor={setEditor}
-              onRequestDelete={setDeletePrompt}
-              onToast={showToast}
-            />
-          </div>
+          </Suspense>
         )}
       </main>
 
@@ -1397,16 +1073,32 @@ export const App: React.FC = () => {
         </button>
       </nav>
 
-      {/* Modals */}
-      {editor && <EntityFormModal editor={editor} onClose={() => setEditor(null)} />}
-      {showTagsModal && <TagsManagerModal onClose={() => setShowTagsModal(false)} />}
-      {showGlobalSearch && (
-        <GlobalSearchModal
-          onClose={() => setShowGlobalSearch(false)}
-          onOpenSubject={openSubjectDetail}
-          onOpenEditor={setEditor}
-        />
-      )}
+      {/* Lazy-loaded Modals */}
+      <Suspense fallback={null}>
+        {editor && (
+          <EntityFormModal
+            editor={editor}
+            onSwitchEditor={setEditor}
+            onClose={() => setEditor(null)}
+          />
+        )}
+        {showTagsModal && <TagsManagerModal onClose={() => setShowTagsModal(false)} />}
+        {showGlobalSearch && (
+          <GlobalSearchModal
+            onClose={() => setShowGlobalSearch(false)}
+            onOpenSubject={openSubjectDetail}
+            onOpenEditor={setEditor}
+          />
+        )}
+        {pickerMode && (
+          <DateNightPickerModal
+            initialMode={pickerMode}
+            onClose={() => setPickerMode(null)}
+            onOpenSubject={openSubjectDetail}
+            onOpenEditor={setEditor}
+          />
+        )}
+      </Suspense>
       {deletePrompt && (
         <ConfirmDeleteModal
           itemTitle={deletePrompt.title}

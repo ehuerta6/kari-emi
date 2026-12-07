@@ -105,7 +105,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       headers.Authorization = `Bearer ${readToken}`;
     }
 
-    const upstream = await fetch(tmdbUrl.toString(), { headers });
+    const upstream = await fetch(tmdbUrl.toString(), {
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
     if (!upstream.ok) {
       reply(502, { results: [], unavailable: true, error: `TMDB returned ${upstream.status}` });
       return;

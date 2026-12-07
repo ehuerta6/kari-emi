@@ -1,0 +1,438 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  CalendarPlus,
+  Check,
+  Dices,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { EventRecord, MemberId, MemberProfile, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
+import { formatEventDateTime, getTodayLocalDate } from '../utils/dates';
+import { splitPendingEvents } from '../utils/subjects';
+import { SideBySideReviews } from '../components/SideBySideReviews';
+import type { EditorState } from '../components/EntityFormModal';
+
+interface DeletePrompt {
+  title: string;
+  typeLabel: string;
+  detailMessage?: string;
+  onConfirm: () => Promise<boolean>;
+}
+
+interface HomeViewProps {
+  currentMemberName: string;
+  pendingEvents: EventRecord[];
+  filteredReviews: ReviewRecord[];
+  subjectMap: Map<string, SubjectRecord>;
+  eventMap: Map<string, EventRecord>;
+  profiles: Record<MemberId, MemberProfile>;
+  resolveTags: (ids: string[]) => TagRecord[];
+  selectedTagId: string | null;
+  searchQuery: string;
+  hasActiveFilters: boolean;
+  quickPlanTitle: string;
+  addingPlan: boolean;
+  onQuickPlanTitleChange: (value: string) => void;
+  onQuickAddPlan: (e: React.FormEvent) => void;
+  onScheduleIdea: (ev: EventRecord, date: string) => Promise<void>;
+  onCompletePlan: (ev: EventRecord) => Promise<void>;
+  onTagClick: (tagId: string) => void;
+  onClearFilters: () => void;
+  onOpenSubject: (subjectId: string) => void;
+  onOpenEditor: (editor: EditorState) => void;
+  onRequestDelete: (prompt: DeletePrompt) => void;
+  onDeleteEvent: (id: string) => Promise<boolean>;
+  onDeleteReview: (id: string) => Promise<boolean>;
+  onNavigateReviews: () => void;
+  onOpenDatePicker: () => void;
+  toolbar: React.ReactNode;
+}
+
+export const HomeView: React.FC<HomeViewProps> = ({
+  currentMemberName,
+  pendingEvents,
+  filteredReviews,
+  subjectMap,
+  eventMap,
+  profiles,
+  resolveTags,
+  selectedTagId,
+  searchQuery,
+  hasActiveFilters,
+  quickPlanTitle,
+  addingPlan,
+  onQuickPlanTitleChange,
+  onQuickAddPlan,
+  onScheduleIdea,
+  onCompletePlan,
+  onTagClick,
+  onClearFilters,
+  onOpenSubject,
+  onOpenEditor,
+  onRequestDelete,
+  onDeleteEvent,
+  onDeleteReview,
+  onNavigateReviews,
+  onOpenDatePicker,
+  toolbar,
+}) => {
+  const { scheduled: scheduledPlans, ideas: ideaEvents } = useMemo(
+    () => splitPendingEvents(pendingEvents),
+    [pendingEvents]
+  );
+
+  const [schedulingIdeaId, setSchedulingIdeaId] = useState<string | null>(null);
+  const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
+  const [schedulingBusy, setSchedulingBusy] = useState(false);
+
+  const openSchedulePicker = (ev: EventRecord) => {
+    setSchedulingIdeaId(ev.id);
+    setScheduleDate(getTodayLocalDate());
+  };
+
+  const commitScheduleIdea = async (ev: EventRecord) => {
+    if (!scheduleDate || schedulingBusy) return;
+    setSchedulingBusy(true);
+    try {
+      await onScheduleIdea(ev, scheduleDate);
+      setSchedulingIdeaId(null);
+    } finally {
+      setSchedulingBusy(false);
+    }
+  };
+
+  const renderEventRow = (ev: EventRecord, isIdea: boolean) => {
+    const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
+    const tags = resolveTags(ev.tagIds);
+    const isScheduling = isIdea && schedulingIdeaId === ev.id;
+
+    return (
+      <article key={ev.id} className="compact-row">
+        <div className="compact-row-main">
+          <div className="compact-row-headline">
+            <h3 className="compact-row-title">{ev.title}</h3>
+          </div>
+          <div className="compact-row-meta-line">
+            {!isIdea && <span>{formatEventDateTime(ev.date, ev.startsAt)}</span>}
+            {isIdea && <span>Someday</span>}
+            {place && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className="inline-place-link"
+                  onClick={() => onOpenSubject(place.id)}
+                >
+                  <MapPin size={11} />
+                  {place.name}
+                </button>
+              </>
+            )}
+          </div>
+          {ev.notes && <p className="compact-row-sub">{ev.notes}</p>}
+          {tags.length > 0 && (
+            <div className="card-tags" style={{ marginTop: 4 }}>
+              {tags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  className={`tag-chip ${selectedTagId === tag.id ? 'active' : ''}`}
+                  onClick={() => onTagClick(tag.id)}
+                >
+                  #{tag.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isScheduling && (
+            <form
+              className="flex flex-wrap items-center gap-1.5 mt-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void commitScheduleIdea(ev);
+              }}
+            >
+              <input
+                type="date"
+                className="input !w-auto !py-1 !px-2 text-[0.8rem]"
+                value={scheduleDate}
+                onChange={(e) => setScheduleDate(e.target.value)}
+                aria-label={`Choose date for ${ev.title}`}
+                required
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={!scheduleDate || schedulingBusy}
+              >
+                Schedule
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cancel scheduling"
+                onClick={() => setSchedulingIdeaId(null)}
+              >
+                <X size={13} />
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="compact-row-actions">
+          {isIdea && !isScheduling && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="Give this idea a date to turn it into a scheduled plan"
+              onClick={() => openSchedulePicker(ev)}
+            >
+              <CalendarPlus size={12} />
+              Set date
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void onCompletePlan(ev)}
+          >
+            <Check size={12} />
+            Done
+          </button>
+          <div className="card-actions reveal-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => onOpenEditor({ kind: 'event', existing: ev })}
+              aria-label={`Edit ${ev.title}`}
+              title="Edit"
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn danger"
+              onClick={() =>
+                onRequestDelete({
+                  title: ev.title,
+                  typeLabel: isIdea ? 'Idea' : 'Scheduled plan',
+                  detailMessage:
+                    'Removing this card leaves any linked reviews untouched.',
+                  onConfirm: () => onDeleteEvent(ev.id),
+                })
+              }
+              aria-label={`Delete ${ev.title}`}
+              title="Delete"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div key="home" className="tab-panel-enter">
+      <div className="compact-page-bar">
+        <div className="compact-page-title-wrap">
+          <h1 className="page-title">Hey, {currentMemberName}</h1>
+        </div>
+
+        <div className="quick-create-bar">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
+          >
+            <Plus size={14} />
+            New plan
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onOpenDatePicker}
+          >
+            <Dices size={13} />
+            Pick an idea
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onOpenEditor({ kind: 'review' })}
+          >
+            <Star size={13} />
+            Review
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'done' })}
+          >
+            <Plus size={13} />
+            Past event
+          </button>
+        </div>
+      </div>
+
+      {toolbar}
+
+      <div className="home-two-col">
+        {/* Left Column: Scheduled Plans first, then a separate Ideas section below */}
+        <div className="home-col-plans">
+          <section aria-label="Scheduled plans">
+            <div className="section-header">
+              <h2 className="section-title">
+                Plans
+                <span className="section-count">{scheduledPlans.length}</span>
+              </h2>
+            </div>
+
+            {pendingEvents.length === 0 ? (
+              <div
+                className={`empty-state ${!hasActiveFilters ? 'empty-state-celebrate' : ''}`}
+                aria-live="polite"
+              >
+                <h3>{hasActiveFilters ? 'No matching plans or ideas' : 'All caught up!'}</h3>
+                <p>
+                  {searchQuery.trim()
+                    ? `No plans or ideas matched “${searchQuery.trim()}”.`
+                    : hasActiveFilters
+                      ? 'No pending plans or ideas match the active tag.'
+                      : 'Nothing pending right now—ready to plan something fun together?'}
+                </p>
+                <div className="empty-state-actions">
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={onClearFilters}
+                    >
+                      <RotateCcw size={12} />
+                      Clear filters
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      onOpenEditor({
+                        kind: 'event',
+                        defaultStatus: 'pending',
+                        defaultTitle: searchQuery.trim() || undefined,
+                      })
+                    }
+                  >
+                    <Plus size={12} />
+                    {searchQuery.trim()
+                      ? `Add “${searchQuery.trim()}” as a plan`
+                      : 'New plan'}
+                  </button>
+                </div>
+              </div>
+            ) : scheduledPlans.length === 0 ? (
+              <div className="empty-state" aria-live="polite">
+                <p>
+                  No scheduled dates yet — give an idea below a date or create a new plan.
+                </p>
+              </div>
+            ) : (
+              <div className="compact-list">
+                {scheduledPlans.map((ev) => renderEventRow(ev, false))}
+              </div>
+            )}
+          </section>
+
+          <section className="mt-7" aria-label="Ideas for someday">
+            <div className="section-header">
+              <h2 className="section-title">
+                Ideas
+                <span className="section-count">{ideaEvents.length}</span>
+              </h2>
+            </div>
+
+            <form className="quick-add-form" onSubmit={onQuickAddPlan}>
+              <input
+                type="text"
+                className="quick-add-input"
+                value={quickPlanTitle}
+                onChange={(e) => onQuickPlanTitleChange(e.target.value)}
+                placeholder="Jot down an idea for someday..."
+                aria-label="Quick add someday idea"
+                disabled={addingPlan}
+              />
+              {quickPlanTitle.trim() && (
+                <button type="submit" className="btn btn-primary btn-sm" disabled={addingPlan}>
+                  Add
+                </button>
+              )}
+            </form>
+
+            {ideaEvents.length === 0 ? (
+              <div className="empty-state" aria-live="polite">
+                <p>
+                  {hasActiveFilters
+                    ? 'No matching ideas.'
+                    : 'Jot down things you want to do someday — give any idea a date to turn it into a plan.'}
+                </p>
+              </div>
+            ) : (
+              <div className="compact-list">
+                {ideaEvents.map((ev) => renderEventRow(ev, true))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Latest Reviews Preview + Link to Reviews tab */}
+        <section className="home-col-reviews">
+          <div className="section-header section-header-wrap">
+            <h2 className="section-title">
+              Latest reviews
+              <span className="section-count">{filteredReviews.length}</span>
+            </h2>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onNavigateReviews}
+            >
+              All reviews
+              <ArrowRight size={13} />
+            </button>
+          </div>
+
+          <SideBySideReviews
+            reviews={filteredReviews}
+            compareFilter="all"
+            maxGroups={3}
+            subjectMap={subjectMap}
+            eventMap={eventMap}
+            resolveTags={resolveTags}
+            activeTagId={selectedTagId}
+            onTagClick={onTagClick}
+            onOpenSubject={onOpenSubject}
+            onOpenEditor={onOpenEditor}
+            onDeleteReview={(rev) =>
+              onRequestDelete({
+                title: `${profiles[rev.authorId].name}'s review of ${rev.subjectName}`,
+                typeLabel: 'Review',
+                onConfirm: () => onDeleteReview(rev.id),
+              })
+            }
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={onClearFilters}
+          />
+        </section>
+      </div>
+    </div>
+  );
+};
