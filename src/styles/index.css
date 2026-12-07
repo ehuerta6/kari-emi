@@ -38,6 +38,27 @@
   --animate-modal-fade: modalFadeIn 0.14s ease-out;
   --animate-panel-slide: panelSlideUp 0.16s ease-out;
   --animate-toast-slide: toastSlideUp 0.18s ease-out;
+  --animate-tab-enter: tabEnter 0.18s ease-out;
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 @keyframes modalFadeIn {
@@ -945,9 +966,25 @@
     @apply border-0 bg-transparent text-white/70 inline-flex items-center justify-center w-6 h-6 rounded-full hover:text-white hover:bg-white/12;
   }
 
+  /* ---------- Skeleton Shimmer & Tab Transition ---------- */
+  .skeleton-bone {
+    background: linear-gradient(
+      90deg,
+      var(--color-bg-soft) 25%,
+      #f1f4f7 50%,
+      var(--color-bg-soft) 75%
+    );
+    background-size: 200% 100%;
+    animation: skeletonShimmer 1.35s ease-in-out infinite;
+  }
+
+  .tab-panel-enter {
+    @apply animate-tab-enter;
+  }
+
   /* ---------- Mobile Bottom Navigation ---------- */
   .mobile-bottom-nav {
-    @apply hidden max-[760px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-4 bg-white/94 backdrop-blur-[10px] border-t border-border px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
+    @apply hidden max-[760px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-5 bg-white/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
   }
 
   .mobile-nav-btn {
@@ -1034,7 +1071,9 @@
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal-panel,
-  .cozy-toast {
+  .cozy-toast,
+  .skeleton-bone,
+  .tab-panel-enter {
     animation: none;
   }
 }

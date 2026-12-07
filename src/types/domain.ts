@@ -11,10 +11,14 @@ export type ContentType = 'event' | 'review' | 'preference' | 'wishlist' | 'subj
 
 export type SubjectKind = 'place' | 'menu_item' | 'movie' | 'activity' | 'other';
 
+export type PreferenceCategory = 'food' | 'coffee' | 'gifts' | 'sizes' | 'avoid' | 'other';
+
+export type WishlistStatus = 'pending' | 'reserved' | 'acquired';
+
 export interface BaseCard {
   id: string;
-  /** Editable calendar date YYYY-MM-DD (all-day safe, defaults to local today) */
-  date: string;
+  /** Optional editable calendar date YYYY-MM-DD (used by chronological cards) */
+  date?: string;
   tagIds: string[];
   createdBy: MemberId;
   updatedBy: MemberId;
@@ -27,6 +31,8 @@ export interface BaseCard {
 export interface EventRecord extends BaseCard {
   title: string;
   status: 'pending' | 'done';
+  /** Optional for pending ideas ("Someday"); required for done memories */
+  date?: string;
   /** Optional UTC instant (ISO-8601) for timed events; rendered in viewer's device timezone */
   startsAt?: string;
   /** Optional link to a reusable Subject (typically kind === 'place') */
@@ -45,6 +51,7 @@ export interface SubjectRecord extends BaseCard {
 }
 
 export interface ReviewRecord extends BaseCard {
+  date: string;
   authorId: MemberId;
   /** Required subject name; remains visible even if linked subject is deleted */
   subjectName: string;
@@ -62,6 +69,7 @@ export interface PreferenceRecord extends BaseCard {
   /** The person this preference describes (distinct from createdBy) */
   personId: MemberId;
   title: string;
+  category?: PreferenceCategory;
   subjectId?: string;
   subjectName?: string;
   note: string;
@@ -70,7 +78,9 @@ export interface PreferenceRecord extends BaseCard {
 export interface WishlistRecord extends BaseCard {
   title: string;
   recipientId: MemberId;
-  status: 'pending' | 'acquired';
+  status: WishlistStatus;
+  /** Member who discreetly reserved this gift (hidden from the recipient) */
+  reservedBy?: MemberId;
   occasion?: string;
   /** Optional product or store link */
   url?: string;
@@ -112,5 +122,14 @@ export const SUBJECT_KIND_LABELS: Record<SubjectKind, string> = {
   menu_item: 'Menu item',
   movie: 'Movie / Show',
   activity: 'Activity',
+  other: 'Other',
+};
+
+export const PREFERENCE_CATEGORY_LABELS: Record<PreferenceCategory, string> = {
+  food: 'Food',
+  coffee: 'Coffee & Drinks',
+  gifts: 'Gifts',
+  sizes: 'Sizes',
+  avoid: 'Avoid / Allergies',
   other: 'Other',
 };

@@ -11,6 +11,8 @@ interface DateFieldWithQuickPicksProps {
   value: string;
   onChange: (next: string) => void;
   showQuickPicks?: boolean;
+  required?: boolean;
+  allowSomeday?: boolean;
 }
 
 export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = ({
@@ -19,6 +21,8 @@ export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = (
   value,
   onChange,
   showQuickPicks = true,
+  required = true,
+  allowSomeday = false,
 }) => {
   const today = getTodayLocalDate();
   const tomorrow = getOffsetLocalDate(1);
@@ -33,10 +37,19 @@ export const DateFieldWithQuickPicks: React.FC<DateFieldWithQuickPicksProps> = (
         className="input"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        required
+        required={required}
       />
       {showQuickPicks && (
         <div className="date-quick-picks" role="group" aria-label="Quick date presets">
+          {allowSomeday && (
+            <button
+              type="button"
+              className={`tag-chip ${value === '' ? 'active' : ''}`}
+              onClick={() => onChange('')}
+            >
+              Someday
+            </button>
+          )}
           <button
             type="button"
             className={`tag-chip ${value === today ? 'active' : ''}`}

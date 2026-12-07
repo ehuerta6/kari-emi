@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   CalendarRange,
   Check,
   ExternalLink,
-  MapPin,
+  Gift,
   Pencil,
   Plus,
   Sparkles,
@@ -11,8 +12,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import type { MemberId } from '../types/domain';
-import { getEventCalendarDate, formatCalendarDate, formatEventDateTime } from '../utils/dates';
+import {
+  PREFERENCE_CATEGORY_LABELS,
+  type MemberId,
+  type WishlistRecord,
+  type WishlistStatus,
+} from '../types/domain';
+import { formatCalendarDate } from '../utils/dates';
 import { formatUrlLabel, normalizeExternalUrl } from '../utils/links';
 import { HalfStarDisplay } from './HalfStarRating';
 import { EditProfileModal } from './EditProfileModal';
@@ -20,6 +26,7 @@ import type { EditorState } from './EntityFormModal';
 
 interface ProfileViewProps {
   onOpenSubject: (subjectId: string) => void;
+  onOpenTimeline: () => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (payload: {
     title: string;
@@ -32,6 +39,7 @@ interface ProfileViewProps {
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenSubject,
+  onOpenTimeline,
   onOpenEditor,
   onRequestDelete,
   onToast,
@@ -40,36 +48,42 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     data,
     profiles,
     currentUserId,
-    deleteEvent,
     deletePreference,
     deleteReview,
     deleteWishlist,
-    updateEvent,
     updateWishlist,
   } = useStore();
 
   const [editingProfileId, setEditingProfileId] = useState<MemberId | null>(null);
 
   const subjectMap = new Map(data.subjects.map((s) => [s.id, s]));
+  const doneEventsCount = data.events.filter((e) => e.status === 'done').length;
+  const pendingEventsCount = data.events.filter((e) => e.status === 'pending').length;
 
-  const sharedEvents = [...data.events].sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
-
-  const handleToggleWishlist = async (
-    id: string,
-    title: string,
-    currentStatus: 'pending' | 'acquired'
+  const handleSetWishlistStatus = async (
+    item: WishlistRecord,
+    nextStatus: WishlistStatus
   ) => {
-    const status = currentStatus === 'pending' ? 'acquired' : 'pending';
-    if (await updateWishlist(id, { status })) {
-      onToast?.(`Marked “${title}” as ${status}`, () => updateWishlist(id, { status: currentStatus }));
-    }
-  };
+    const prevStatus = item.status;
+    const prevReservedBy = item.reservedBy;
+    const nextReservedBy =
+      nextStatus === 'reserved' ? (currentUserId ?? undefined) : undefined;
 
-  const handleToggleEvent = async (id: string, title: string, currentStatus: 'pending' | 'done') => {
-    const status = currentStatus === 'pending' ? 'done' : 'pending';
-    const nextLabel = status === 'done' ? 'Timeline' : 'Upcoming plans';
-    if (await updateEvent(id, { status })) {
-      onToast?.(`Moved “${title}” to ${nextLabel}`, () => updateEvent(id, { status: currentStatus }));
+    if (
+      await updateWishlist(item.id, {
+        status: nextStatus,
+        reservedBy: nextReservedBy,
+      })
+    ) {
+      const label =
+        nextStatus === 'reserved'
+          ? 'reserved (hidden from recipient)'
+          : nextStatus === 'acquired'
+            ? 'acquired'
+            : 'pending';
+      onToast?.(`Marked “${item.title}” as ${label}`, () =>
+        updateWishlist(item.id, { status: prevStatus, reservedBy: prevReservedBy })
+      );
     }
   };
 
@@ -80,13 +94,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const personWishlist = data.wishlist
       .filter((w) => w.recipientId === personId)
       .sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
-        return b.date.localeCompare(a.date);
+        const rank = (s: WishlistStatus) => (s === 'acquired' ? 1 : 0);
+        if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
+        return b.updatedAt.localeCompare(a.updatedAt);
       });
 
     const personPreferences = data.preferences
       .filter((p) => p.personId === personId)
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     const personReviews = data.reviews
       .filter((r) => r.authorId === personId)
@@ -122,7 +137,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Wishlist (Derived) */}
+        {/* Wishlist (Derived, no artificial dates, discreet Reserve for partner) */}
         <div className="cozy-section">
           <div className="section-header">
             <h3 className="section-title">
@@ -155,78 +170,115 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           ) : (
             <div className="compact-list">
-              {personWishlist.map((item) => (
-                <article key={item.id} className="compact-row">
-                  <div className="compact-row-main">
-                    <div className="compact-row-headline">
-                      <h4 className="compact-row-title">{item.title}</h4>
-                      <span className={`status-badge ${item.status === 'acquired' ? 'done' : ''}`}>
-                        {item.status === 'acquired' ? 'Acquired' : 'Pending'}
-                      </span>
-                      {item.occasion && (
-                        <span className="compact-row-meta">· {item.occasion}</span>
+              {personWishlist.map((item) => {
+                // Hide "reserved" state from the recipient so gift surprises stay intact.
+                const visibleStatus: WishlistStatus =
+                  isMe && item.status === 'reserved' ? 'pending' : item.status;
+
+                return (
+                  <article key={item.id} className="compact-row">
+                    <div className="compact-row-main">
+                      <div className="compact-row-headline">
+                        <h4 className="compact-row-title">{item.title}</h4>
+                        <span
+                          className={`status-badge ${visibleStatus === 'acquired' ? 'done' : ''}`}
+                        >
+                          {visibleStatus === 'acquired'
+                            ? 'Acquired'
+                            : visibleStatus === 'reserved'
+                              ? 'Reserved'
+                              : 'Pending'}
+                        </span>
+                        {item.occasion && (
+                          <span className="compact-row-meta">· {item.occasion}</span>
+                        )}
+                      </div>
+                      {item.notes && <p className="compact-row-sub">{item.notes}</p>}
+                      {normalizeExternalUrl(item.url) && (
+                        <div className="compact-row-links">
+                          <a
+                            href={normalizeExternalUrl(item.url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="entity-link-pill clickable"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <ExternalLink size={11} />
+                            {formatUrlLabel(item.url)}
+                          </a>
+                        </div>
                       )}
                     </div>
-                    {item.notes && <p className="compact-row-sub">{item.notes}</p>}
-                    {normalizeExternalUrl(item.url) && (
-                      <div className="compact-row-links">
-                        <a
-                          href={normalizeExternalUrl(item.url)!}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="entity-link-pill clickable"
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <ExternalLink size={11} />
-                          {formatUrlLabel(item.url)}
-                        </a>
-                      </div>
-                    )}
-                  </div>
 
-                  <div className="compact-row-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleToggleWishlist(item.id, item.title, item.status)}
-                    >
-                      <Check size={12} />
-                      {item.status === 'pending' ? 'Acquired' : 'Pending'}
-                    </button>
-                    <div className="card-actions reveal-actions">
+                    <div className="compact-row-actions">
+                      {!isMe && visibleStatus === 'pending' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          title={`Discreetly reserve (hidden from ${member.name})`}
+                          onClick={() => void handleSetWishlistStatus(item, 'reserved')}
+                        >
+                          <Gift size={12} />
+                          Reserve
+                        </button>
+                      )}
+                      {!isMe && visibleStatus === 'reserved' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => void handleSetWishlistStatus(item, 'pending')}
+                        >
+                          Unreserve
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="icon-btn"
-                        onClick={() => onOpenEditor({ kind: 'wishlist', existing: item })}
-                        aria-label={`Edit ${item.title}`}
-                        title="Edit"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn danger"
+                        className="btn btn-secondary btn-sm"
                         onClick={() =>
-                          onRequestDelete({
-                            title: item.title,
-                            typeLabel: 'Wishlist item',
-                            onConfirm: () => deleteWishlist(item.id),
-                          })
+                          void handleSetWishlistStatus(
+                            item,
+                            visibleStatus === 'acquired' ? 'pending' : 'acquired'
+                          )
                         }
-                        aria-label={`Delete ${item.title}`}
-                        title="Delete"
                       >
-                        <Trash2 size={13} />
+                        <Check size={12} />
+                        {visibleStatus === 'acquired' ? 'Pending' : 'Acquired'}
                       </button>
+                      <div className="card-actions reveal-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onOpenEditor({ kind: 'wishlist', existing: item })}
+                          aria-label={`Edit ${item.title}`}
+                          title="Edit"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          onClick={() =>
+                            onRequestDelete({
+                              title: item.title,
+                              typeLabel: 'Wishlist item',
+                              onConfirm: () => deleteWishlist(item.id),
+                            })
+                          }
+                          aria-label={`Delete ${item.title}`}
+                          title="Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Preferences (Derived) */}
+        {/* Preferences (Derived, evergreen — category badge instead of artificial date) */}
         <div className="cozy-section">
           <div className="section-header">
             <h3 className="section-title">
@@ -261,12 +313,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="compact-list">
               {personPreferences.map((pref) => {
                 const linkedSub = pref.subjectId ? subjectMap.get(pref.subjectId) : undefined;
+                const catLabel =
+                  pref.category && pref.category !== 'other'
+                    ? PREFERENCE_CATEGORY_LABELS[pref.category]
+                    : null;
                 return (
                   <article key={pref.id} className="compact-row">
                     <div className="compact-row-main">
                       <div className="compact-row-headline">
                         <h4 className="compact-row-title">{pref.title}</h4>
-                        <span className="compact-row-meta">{formatCalendarDate(pref.date)}</span>
+                        {catLabel && <span className="type-pill">{catLabel}</span>}
                       </div>
                       {pref.note && <p className="compact-row-sub">{pref.note}</p>}
                       {(linkedSub || pref.subjectName) && (
@@ -320,7 +376,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Reviews Authored (Derived) */}
+        {/* Reviews Authored (Derived, keeps chronological date) */}
         <div className="cozy-section">
           <div className="section-header">
             <h3 className="section-title">
@@ -330,7 +386,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => onOpenEditor({ kind: 'review' })}
+              onClick={() => onOpenEditor({ kind: 'review', defaultAuthorId: personId })}
             >
               <Star size={13} />
               Write review
@@ -441,109 +497,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
+      {/* Compact link to shared timeline instead of duplicating the full event list */}
+      <aside className="throwback-strip" style={{ marginBottom: 16 }}>
+        <div className="throwback-main">
+          <span className="throwback-badge">
+            <CalendarRange size={12} aria-hidden="true" />
+            Shared history
+          </span>
+          <span className="throwback-date">
+            {doneEventsCount} {doneEventsCount === 1 ? 'memory' : 'memories'} · {pendingEventsCount}{' '}
+            {pendingEventsCount === 1 ? 'plan' : 'plans'} together
+          </span>
+        </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenTimeline}>
+          Open Timeline
+          <ArrowRight size={13} />
+        </button>
+      </aside>
+
       <div className="profiles-sbs-grid">
         {renderPersonColumn('kari')}
         {renderPersonColumn('emi')}
       </div>
-
-      {/* Shared Events (Derived across both profiles) */}
-      <section className="cozy-section" style={{ marginTop: 20 }}>
-        <div className="section-header">
-          <h2 className="section-title">
-            <CalendarRange size={15} aria-hidden="true" />
-            Shared events
-            <span className="section-count">{sharedEvents.length}</span>
-          </h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
-          >
-            <Plus size={13} />
-            New event
-          </button>
-        </div>
-
-        {sharedEvents.length === 0 ? (
-          <div className="empty-state" aria-live="polite">
-            <p>No shared plans or memories yet.</p>
-          </div>
-        ) : (
-          <div className="compact-list">
-            {sharedEvents.map((ev) => {
-              const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
-              return (
-                <article key={ev.id} className="compact-row">
-                  <div className="compact-row-main">
-                    <div className="compact-row-headline">
-                      <h3 className="compact-row-title">{ev.title}</h3>
-                      <span className={`status-badge ${ev.status === 'done' ? 'done' : ''}`}>
-                        {ev.status === 'done' ? 'Memory' : 'Plan'}
-                      </span>
-                    </div>
-                    <div className="compact-row-meta-line">
-                      <span>{formatEventDateTime(ev.date, ev.startsAt)}</span>
-                      {place && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <button
-                            type="button"
-                            className="inline-place-link"
-                            onClick={() => onOpenSubject(place.id)}
-                          >
-                            <MapPin size={11} />
-                            {place.name}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {ev.notes && <p className="compact-row-sub">{ev.notes}</p>}
-                  </div>
-
-                  <div className="compact-row-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleToggleEvent(ev.id, ev.title, ev.status)}
-                    >
-                      <Check size={12} />
-                      {ev.status === 'pending' ? 'Done' : 'To plans'}
-                    </button>
-                    <div className="card-actions reveal-actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => onOpenEditor({ kind: 'event', existing: ev })}
-                        aria-label={`Edit ${ev.title}`}
-                        title="Edit"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        onClick={() =>
-                          onRequestDelete({
-                            title: ev.title,
-                            typeLabel: ev.status === 'done' ? 'Memory' : 'Pending plan',
-                            detailMessage:
-                              'Any reviews linked to this event will remain saved, with only their event link cleared.',
-                            onConfirm: () => deleteEvent(ev.id),
-                          })
-                        }
-                        aria-label={`Delete ${ev.title}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
 
       {editingProfileId && (
         <EditProfileModal

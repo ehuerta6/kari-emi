@@ -1,21 +1,47 @@
 import React from 'react';
-import { ArrowDownRight, History, MapPin, Pencil, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
+import {
+  ArrowDownRight,
+  History,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import { useStore } from '../data/store';
-import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
+import {
+  SUBJECT_KIND_LABELS,
+  type EventRecord,
+  type ReviewRecord,
+  type SubjectRecord,
+  type TagRecord,
+} from '../types/domain';
 import {
   findThrowbackMemory,
   formatCalendarDate,
   formatInstantTimeLocal,
   formatMonthYearFlag,
   formatTimelineNodeDate,
-  getMonthYearKey,
   getEventCalendarDate,
+  getMonthYearKey,
 } from '../utils/dates';
+import { getLocationHref } from '../utils/links';
 import type { EditorState } from './EntityFormModal';
+
+export type TimelineItemFilter = 'all' | 'events' | 'subjects' | 'reviews';
+
+type TimelineEntry =
+  | { kind: 'event'; id: string; sortDate: string; event: EventRecord }
+  | { kind: 'subject'; id: string; sortDate: string; subject: SubjectRecord }
+  | { kind: 'review'; id: string; sortDate: string; review: ReviewRecord };
 
 interface VisualTimelineProps {
   events: EventRecord[];
-  reviews: ReviewRecord[];
+  datedSubjects: SubjectRecord[];
+  allReviews: ReviewRecord[];
+  standaloneReviews: ReviewRecord[];
+  itemFilter: TimelineItemFilter;
   subjectMap: Map<string, SubjectRecord>;
   resolveTags: (ids: string[]) => TagRecord[];
   activeTagId: string | null;
@@ -23,6 +49,8 @@ interface VisualTimelineProps {
   onOpenSubject: (subjectId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
   onDeleteEvent: (ev: EventRecord) => void;
+  onDeleteSubject: (sub: SubjectRecord) => void;
+  onDeleteReview: (rev: ReviewRecord) => void;
   hasActiveFilters?: boolean;
   searchQuery?: string;
   onClearFilters?: () => void;
@@ -31,12 +59,15 @@ interface VisualTimelineProps {
 interface MonthBucket {
   monthKey: string;
   label: string;
-  events: EventRecord[];
+  entries: TimelineEntry[];
 }
 
 export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   events,
-  reviews,
+  datedSubjects,
+  allReviews,
+  standaloneReviews,
+  itemFilter,
   subjectMap,
   resolveTags,
   activeTagId,
@@ -44,23 +75,49 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   onOpenSubject,
   onOpenEditor,
   onDeleteEvent,
+  onDeleteSubject,
+  onDeleteReview,
   hasActiveFilters = false,
   searchQuery = '',
   onClearFilters,
 }) => {
   const { profiles } = useStore();
 
-  if (events.length === 0) {
+  const entries: TimelineEntry[] = [];
+  if (itemFilter === 'all' || itemFilter === 'events') {
+    for (const ev of events) {
+      const d = getEventCalendarDate(ev);
+      if (d) entries.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: d, event: ev });
+    }
+  }
+  if (itemFilter === 'all' || itemFilter === 'subjects') {
+    for (const sub of datedSubjects) {
+      if (sub.date) {
+        entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
+      }
+    }
+  }
+  if (itemFilter === 'all' || itemFilter === 'reviews') {
+    for (const rev of standaloneReviews) {
+      if (rev.date) {
+        entries.push({ kind: 'review', id: `rev:${rev.id}`, sortDate: rev.date, review: rev });
+      }
+    }
+  }
+
+  entries.sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+
+  if (entries.length === 0) {
     const cleanQuery = searchQuery.trim();
     return (
       <div className="empty-state" aria-live="polite">
-        <h3>{hasActiveFilters ? 'No matching memories' : 'Your timeline starts here'}</h3>
+        <h3>{hasActiveFilters ? 'No matching timeline moments' : 'Your timeline starts here'}</h3>
         <p>
           {cleanQuery
-            ? `No memories matched “${cleanQuery}”.`
+            ? `No moments matched “${cleanQuery}”.`
             : hasActiveFilters
-              ? 'No memories match the active tag filter.'
-              : 'Complete a plan or log a favorite moment to start building your shared timeline.'}
+              ? 'No items match the active filter.'
+              : 'Complete a plan, log a memory, or add a dated movie or review to build your shared timeline.'}
         </p>
         <div className="empty-state-actions">
           {hasActiveFilters && onClearFilters && (
@@ -88,19 +145,19 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     );
   }
 
-  const throwback = !hasActiveFilters ? findThrowbackMemory(events) : null;
+  const throwback = !hasActiveFilters && itemFilter === 'all' ? findThrowbackMemory(events) : null;
 
   const buckets: MonthBucket[] = [];
-  for (const ev of events) {
-    const key = getMonthYearKey(getEventCalendarDate(ev));
+  for (const entry of entries) {
+    const key = getMonthYearKey(entry.sortDate);
     const last = buckets[buckets.length - 1];
     if (last && last.monthKey === key) {
-      last.events.push(ev);
+      last.entries.push(entry);
     } else {
       buckets.push({
         monthKey: key,
-        label: formatMonthYearFlag(getEventCalendarDate(ev)),
-        events: [ev],
+        label: formatMonthYearFlag(entry.sortDate),
+        entries: [entry],
       });
     }
   }
@@ -127,7 +184,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               {throwback.label}
             </span>
             <strong className="throwback-title">{throwback.event.title}</strong>
-            <span className="throwback-date">{formatCalendarDate(getEventCalendarDate(throwback.event))}</span>
+            <span className="throwback-date">
+              {formatCalendarDate(getEventCalendarDate(throwback.event))}
+            </span>
           </div>
           <button
             type="button"
@@ -169,98 +228,284 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               <span className="vtimeline-flag">{bucket.label}</span>
             </div>
 
-            {bucket.events.map((ev) => {
+            {bucket.entries.map((entry) => {
               const side = runningIndex % 2 === 0 ? 'left' : 'right';
               runningIndex += 1;
 
-              const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
-              const linkedReviews = reviews.filter((r) => r.eventId === ev.id);
-              const tags = resolveTags(ev.tagIds);
-              const nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
-              const nodeTime = formatInstantTimeLocal(ev.startsAt);
+              let nodeDay = '';
+              let nodeTime = '';
+              let cardElement: React.ReactNode = null;
 
-              const cardElement = (
-                <article
-                  id={`timeline-event-${ev.id}`}
-                  className={`content-card vtimeline-card vtimeline-card-${side}`}
-                >
-                  <div className="vtimeline-card-top">
-                    <span className="vtimeline-mobile-date">
-                      {nodeDay}
-                      {nodeTime ? ` · ${nodeTime}` : ''}
-                    </span>
-                    <div className="card-actions reveal-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => onOpenEditor({ kind: 'review', defaultEventId: ev.id })}
-                      >
-                        <Star size={12} />
-                        Review
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => onOpenEditor({ kind: 'event', existing: ev })}
-                        aria-label={`Edit ${ev.title}`}
-                        title="Edit"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        onClick={() => onDeleteEvent(ev)}
-                        aria-label={`Delete ${ev.title}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
+              if (entry.kind === 'event') {
+                const ev = entry.event;
+                const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
+                const linkedReviews = allReviews.filter((r) => r.eventId === ev.id);
+                const tags = resolveTags(ev.tagIds);
+                nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
+                nodeTime = formatInstantTimeLocal(ev.startsAt);
 
-                  <h3 className="card-title">{ev.title}</h3>
-
-                  {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
-
-                  {(place || linkedReviews.length > 0) && (
-                    <div className="link-pills-row">
-                      {place && (
+                cardElement = (
+                  <article
+                    id={`timeline-event-${ev.id}`}
+                    className={`content-card vtimeline-card vtimeline-card-${side}`}
+                  >
+                    <div className="vtimeline-card-top">
+                      <span className="vtimeline-mobile-date">
+                        {nodeDay}
+                        {nodeTime ? ` · ${nodeTime}` : ''}
+                      </span>
+                      <span className="status-badge done mr-auto max-[700px]:hidden">Memory</span>
+                      <div className="card-actions reveal-actions">
                         <button
                           type="button"
-                          className="entity-link-pill clickable"
-                          onClick={() => onOpenSubject(place.id)}
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            onOpenEditor({
+                              kind: 'review',
+                              defaultEventId: ev.id,
+                              defaultSubjectId: ev.placeId,
+                            })
+                          }
                         >
-                          <MapPin size={11} />
-                          {place.name}
+                          <Star size={12} />
+                          Review
                         </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onOpenEditor({ kind: 'event', existing: ev })}
+                          aria-label={`Edit ${ev.title}`}
+                          title="Edit"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          onClick={() => onDeleteEvent(ev)}
+                          aria-label={`Delete ${ev.title}`}
+                          title="Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h3 className="card-title">{ev.title}</h3>
+                    {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
+
+                    {(place || linkedReviews.length > 0) && (
+                      <div className="link-pills-row">
+                        {place && (
+                          <button
+                            type="button"
+                            className="entity-link-pill clickable"
+                            onClick={() => onOpenSubject(place.id)}
+                          >
+                            <MapPin size={11} />
+                            {place.name}
+                          </button>
+                        )}
+                        {linkedReviews.map((rev) => (
+                          <span key={rev.id} className="entity-link-pill">
+                            <Star size={11} />
+                            {profiles[rev.authorId].name}: {rev.subjectName}
+                            {rev.rating ? ` (${rev.rating}★)` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {tags.length > 0 && (
+                      <div className="card-tags">
+                        {tags.map((tag) => (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            className={`tag-chip ${activeTagId === tag.id ? 'active' : ''}`}
+                            onClick={() => onTagClick(tag.id)}
+                          >
+                            #{tag.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              } else if (entry.kind === 'subject') {
+                const sub = entry.subject;
+                const linkedReviews = allReviews.filter((r) => r.subjectId === sub.id);
+                const tags = resolveTags(sub.tagIds);
+                const locHref = sub.location ? getLocationHref(sub.location) : null;
+                nodeDay = formatTimelineNodeDate(sub.date);
+
+                cardElement = (
+                  <article className={`content-card vtimeline-card vtimeline-card-${side}`}>
+                    <div className="vtimeline-card-top">
+                      <span className="vtimeline-mobile-date">{nodeDay}</span>
+                      <span className="type-pill mr-auto max-[700px]:hidden">
+                        {SUBJECT_KIND_LABELS[sub.kind]}
+                      </span>
+                      <div className="card-actions reveal-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            onOpenEditor({
+                              kind: 'review',
+                              defaultSubjectId: sub.id,
+                              defaultSubjectName: sub.name,
+                            })
+                          }
+                        >
+                          <Star size={12} />
+                          Review
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onOpenEditor({ kind: 'subject', existing: sub })}
+                          aria-label={`Edit ${sub.name}`}
+                          title="Edit"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          onClick={() => onDeleteSubject(sub)}
+                          aria-label={`Delete ${sub.name}`}
+                          title="Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h3 className="card-title">
+                      <button
+                        type="button"
+                        className="card-title-btn"
+                        onClick={() => onOpenSubject(sub.id)}
+                      >
+                        {sub.name}
+                      </button>
+                    </h3>
+                    {sub.notes && <p className="vtimeline-notes">{sub.notes}</p>}
+
+                    {(locHref || linkedReviews.length > 0) && (
+                      <div className="link-pills-row">
+                        {locHref && (
+                          <a
+                            href={locHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="entity-link-pill clickable"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <MapPin size={11} />
+                            {/^https?:\/\//i.test(sub.location ?? '') ? 'Open map' : sub.location}
+                          </a>
+                        )}
+                        {linkedReviews.map((rev) => (
+                          <span key={rev.id} className="entity-link-pill">
+                            <Star size={11} />
+                            {profiles[rev.authorId].name}
+                            {rev.rating ? ` (${rev.rating}★)` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {tags.length > 0 && (
+                      <div className="card-tags">
+                        {tags.map((tag) => (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            className={`tag-chip ${activeTagId === tag.id ? 'active' : ''}`}
+                            onClick={() => onTagClick(tag.id)}
+                          >
+                            #{tag.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              } else {
+                const rev = entry.review;
+                const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
+                const tags = resolveTags(rev.tagIds);
+                nodeDay = formatTimelineNodeDate(rev.date);
+
+                cardElement = (
+                  <article className={`content-card vtimeline-card vtimeline-card-${side}`}>
+                    <div className="vtimeline-card-top">
+                      <span className="vtimeline-mobile-date">{nodeDay}</span>
+                      <span className="status-badge mr-auto max-[700px]:hidden">
+                        {profiles[rev.authorId].name}&apos;s review
+                      </span>
+                      <div className="card-actions reveal-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onOpenEditor({ kind: 'review', existing: rev })}
+                          aria-label={`Edit review of ${rev.subjectName}`}
+                          title="Edit"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          onClick={() => onDeleteReview(rev)}
+                          aria-label={`Delete review of ${rev.subjectName}`}
+                          title="Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="card-title">
+                        {linkedSub ? (
+                          <button
+                            type="button"
+                            className="card-title-btn"
+                            onClick={() => onOpenSubject(linkedSub.id)}
+                          >
+                            {rev.subjectName}
+                          </button>
+                        ) : (
+                          rev.subjectName
+                        )}
+                      </h3>
+                      {rev.rating !== undefined && (
+                        <span className="status-badge done">{rev.rating.toFixed(1)} ★</span>
                       )}
-                      {linkedReviews.map((rev) => (
-                        <span key={rev.id} className="entity-link-pill">
-                          <Star size={11} />
-                          {profiles[rev.authorId].name}: {rev.subjectName}
-                          {rev.rating ? ` (${rev.rating}★)` : ''}
-                        </span>
-                      ))}
                     </div>
-                  )}
 
-                  {tags.length > 0 && (
-                    <div className="card-tags">
-                      {tags.map((tag) => (
-                        <button
-                          key={tag.id}
-                          type="button"
-                          className={`tag-chip ${activeTagId === tag.id ? 'active' : ''}`}
-                          onClick={() => onTagClick(tag.id)}
-                        >
-                          #{tag.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              );
+                    {rev.text && <p className="vtimeline-notes">{rev.text}</p>}
+
+                    {tags.length > 0 && (
+                      <div className="card-tags">
+                        {tags.map((tag) => (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            className={`tag-chip ${activeTagId === tag.id ? 'active' : ''}`}
+                            onClick={() => onTagClick(tag.id)}
+                          >
+                            #{tag.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              }
 
               const dateElement = (
                 <div
@@ -272,7 +517,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               );
 
               return (
-                <div key={ev.id} className={`vtimeline-item vtimeline-item-${side}`} role="listitem">
+                <div key={entry.id} className={`vtimeline-item vtimeline-item-${side}`} role="listitem">
                   <div className="vtimeline-slot-left">
                     {side === 'left' ? cardElement : dateElement}
                   </div>

@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
 import {
-  SUBJECT_KIND_LABELS,
+  PREFERENCE_CATEGORY_LABELS,
   type MemberId,
+  type PreferenceCategory,
   type PreferenceRecord,
 } from '../../types/domain';
-import { getTodayLocalDate } from '../../utils/dates';
-import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
+import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
 interface PreferenceFormProps {
@@ -30,7 +31,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   const [personId, setPersonId] = useState<MemberId>(
     existing?.personId ?? defaultPersonId ?? currentUserId ?? 'kari'
   );
-  const [date, setDate] = useState(existing?.date ?? getTodayLocalDate());
+  const [category, setCategory] = useState<PreferenceCategory>(existing?.category ?? 'other');
   const [title, setTitle] = useState(existing?.title ?? '');
   const [subjectId, setSubjectId] = useState(existing?.subjectId ?? defaultSubjectId);
   const [subjectName, setSubjectName] = useState(
@@ -38,28 +39,29 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   );
   const [note, setNote] = useState(existing?.note ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
+  const [showMore, setShowMore] = useState<boolean>(
+    Boolean(
+      existing &&
+        (existing.note || existing.subjectId || existing.subjectName || existing.tagIds.length > 0)
+    ) || Boolean(defaultSubjectId)
+  );
   const [error, setError] = useState<string | null>(null);
-
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     if (saving) return;
     setError(null);
-    if (!date) {
-      setError('Date is required.');
-      return;
-    }
     if (!title.trim()) {
       setError('Add a short title for this preference.');
       return;
     }
     const payload = {
       personId,
+      category,
       title: title.trim(),
       subjectId: subjectId || undefined,
       subjectName: subjectName.trim() || undefined,
       note: note.trim(),
-      date,
       tagIds,
     };
     setSaving(true);
@@ -79,18 +81,18 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
       className="form-grid"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
-          submit();
+          void submit();
         }
       }}
     >
       <div className="form-row-2">
         <div className="field">
-          <label htmlFor="pref-person">Whose preference is this?</label>
+          <label htmlFor="pref-person">For *</label>
           <select
             id="pref-person"
             className="select"
@@ -101,16 +103,25 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
             <option value="emi">{profiles.emi.name}</option>
           </select>
         </div>
-        <DateFieldWithQuickPicks
-          id="pref-date"
-          value={date}
-          onChange={setDate}
-          showQuickPicks={false}
-        />
+        <div className="field">
+          <label htmlFor="pref-category">Category (optional)</label>
+          <select
+            id="pref-category"
+            className="select"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as PreferenceCategory)}
+          >
+            {(Object.keys(PREFERENCE_CATEGORY_LABELS) as PreferenceCategory[]).map((cat) => (
+              <option key={cat} value={cat}>
+                {PREFERENCE_CATEGORY_LABELS[cat]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="field">
-        <label htmlFor="pref-title">Preference</label>
+        <label htmlFor="pref-title">Preference *</label>
         <input
           id="pref-title"
           className="input"
@@ -122,46 +133,57 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
         />
       </div>
 
-      <div className="field">
-        <label htmlFor="pref-subject">Linked place or thing (optional)</label>
-        <select
-          id="pref-subject"
-          className="select"
-          value={subjectId}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            setSubjectId(nextId);
-            const found = data.subjects.find((s) => s.id === nextId);
-            setSubjectName(found ? found.name : '');
-          }}
+      <div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ paddingLeft: 4 }}
+          onClick={() => setShowMore((prev) => !prev)}
+          aria-expanded={showMore}
         >
-          <option value="">No specific subject</option>
-          {data.subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({SUBJECT_KIND_LABELS[s.kind]})
-            </option>
-          ))}
-        </select>
+          {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          {showMore ? 'Hide details' : 'More details (place, note, tags)'}
+        </button>
       </div>
 
-      <div className="field">
-        <label htmlFor="pref-note">Note</label>
-        <textarea
-          id="pref-note"
-          className="textarea"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="How they like it ordered or what to skip..."
-        />
-      </div>
+      {showMore && (
+        <>
+          <SubjectCombobox
+            id="pref-subject"
+            label="Linked place or thing (optional)"
+            placeholder="Search or create a place/item..."
+            valueId={subjectId}
+            valueName={subjectName}
+            defaultCreateKind="place"
+            allowFreeText
+            onChange={(next) => {
+              setSubjectId(next.subjectId);
+              setSubjectName(next.subjectName);
+            }}
+          />
 
-      <TagsPickerField
-        tagIds={tagIds}
-        onChange={setTagIds}
-        existingAudit={
-          existing ? { createdAt: existing.createdAt, createdBy: existing.createdBy } : undefined
-        }
-      />
+          <div className="field">
+            <label htmlFor="pref-note">Note (optional)</label>
+            <textarea
+              id="pref-note"
+              className="textarea"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="How they like it ordered or what to skip..."
+            />
+          </div>
+
+          <TagsPickerField
+            tagIds={tagIds}
+            onChange={setTagIds}
+            existingAudit={
+              existing
+                ? { createdAt: existing.createdAt, createdBy: existing.createdBy }
+                : undefined
+            }
+          />
+        </>
+      )}
 
       {error && (
         <div className="form-error" role="alert">
@@ -178,7 +200,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : 'Save card'}
+            {existing ? 'Save changes' : 'Save preference'}
           </button>
         </div>
       </div>
