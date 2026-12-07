@@ -65,8 +65,12 @@
     @apply font-display text-[1.3rem] font-bold tracking-[-0.025em] m-0 text-ink flex items-center gap-[5px];
   }
 
-  .brand-mark span {
-    @apply text-brown;
+  .brand-mark > span:not(.brand-separator) {
+    @apply truncate;
+  }
+
+  .brand-separator {
+    @apply shrink-0 text-brown;
   }
 
   .cozy-nav {
@@ -82,12 +86,12 @@
   }
 
   .header-right {
-    @apply flex items-center gap-1.5 shrink-0;
+    @apply relative flex items-center gap-1.5 shrink-0;
   }
 
   /* Global + Add button & quick-create menu */
   .quick-add-menu-wrap {
-    @apply relative shrink-0;
+    @apply relative shrink-0 max-[420px]:static;
   }
 
   .header-add-btn {
@@ -125,6 +129,10 @@
 
   .account-menu-trigger {
     @apply inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.8rem] font-semibold transition-colors duration-150 hover:bg-[#e8ddd3];
+  }
+
+  .account-menu-trigger > span:last-of-type {
+    @apply max-w-[100px] truncate max-[420px]:max-w-[55px];
   }
 
   .account-menu-trigger.active {

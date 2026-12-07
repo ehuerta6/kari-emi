@@ -117,13 +117,15 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   const [tmdbSearch, setTmdbSearch] = useState<TmdbSearchState>();
   const [activeTmdbIndex, setActiveTmdbIndex] = useState(-1);
   const comboboxRef = useRef<HTMLDivElement | null>(null);
+  const movieTitleRef = useRef<HTMLInputElement>(null);
   const releaseYearFromTmdbRef = useRef(false);
 
   // Optional 1-step inline review when creating a new tried/watched item
   const [quickAuthorId, setQuickAuthorId] = useState<MemberId>(currentUserId ?? 'kari');
   const [quickRating, setQuickRating] = useState<number | undefined>(undefined);
   const [quickReviewText, setQuickReviewText] = useState('');
-  const createdSubjectRef = useRef<SubjectRecord | null>(null);
+  const [savedSubject, setSavedSubject] = useState<SubjectRecord>();
+  const quickReviewNoteRef = useRef<HTMLInputElement>(null);
 
   const [date, setDate] = useState(existing?.date ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
@@ -153,6 +155,10 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   const tmdbFailed = cleanTmdbQuery.length >= 2 && activeSearch?.status === 'error';
   const isTmdbComboboxActive = isMovieKind && !tmdbId;
   const isListboxOpen = isTmdbComboboxActive && tmdbDropdownOpen && tmdbResults.length > 0;
+
+  useEffect(() => {
+    if (savedSubject) quickReviewNoteRef.current?.focus();
+  }, [savedSubject]);
 
   useEffect(() => {
     if (!isMovieKind || cleanTmdbQuery.length < 2) return;
@@ -255,6 +261,11 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     setActiveTmdbIndex(-1);
   };
 
+  const openTmdbSearch = () => {
+    setTmdbDropdownOpen(true);
+    movieTitleRef.current?.focus();
+  };
+
   const handleUnlinkTmdb = () => {
     setTmdbId(undefined);
     setTmdbMediaType(undefined);
@@ -265,11 +276,11 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     }
     setTmdbSearch(undefined);
     setActiveTmdbIndex(-1);
-    setTmdbDropdownOpen(true);
+    openTmdbSearch();
   };
 
   const handleTmdbKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!isTmdbComboboxActive) return;
+    if (!isTmdbComboboxActive || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
 
     if (e.key === 'Escape' && tmdbDropdownOpen) {
       e.preventDefault();
@@ -315,6 +326,32 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 
   const showQuickReview = !existing && tryStatus === 'tried';
 
+  const saveQuickReview = (subject: SubjectRecord) =>
+    createReview({
+      authorId: quickAuthorId,
+      subjectId: subject.id,
+      subjectName: subject.name,
+      rating: quickRating,
+      text: quickReviewText.trim() || undefined,
+      date: subject.date || getTodayLocalDate(),
+      tagIds: subject.tagIds,
+    });
+
+  const hasQuickReview = quickRating !== undefined || quickReviewText.trim().length > 0;
+  const reviewSaveError = 'Your review couldn’t be saved. You can retry or skip it.';
+
+  const retryQuickReview = async () => {
+    if (!savedSubject || !hasQuickReview || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (await saveQuickReview(savedSubject)) onClose();
+      else setError(reviewSaveError);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const submit = async () => {
     if (saving) return;
     setError(null);
@@ -329,6 +366,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       releaseYear.trim() &&
       (!Number.isFinite(parsedYear) || (parsedYear ?? 0) < 1880 || (parsedYear ?? 0) > 2100)
     ) {
+      setShowMore(true);
       setError('Enter a valid 4-digit release year (e.g. 2023).');
       return;
     }
@@ -373,31 +411,16 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         return;
       }
 
-      const created = createdSubjectRef.current ?? (await createSubject(payload));
+      const created = await createSubject(payload);
       if (!created) {
         setError('Could not save this card. Check your connection and try again.');
         return;
       }
-      createdSubjectRef.current = created;
-
-      const hasInlineReview =
-        showQuickReview && (quickRating !== undefined || quickReviewText.trim().length > 0);
-      if (hasInlineReview) {
-        const savedReview = await createReview({
-          authorId: quickAuthorId,
-          subjectId: created.id,
-          subjectName: created.name,
-          rating: quickRating,
-          text: quickReviewText.trim() || undefined,
-          date: date.trim() || getTodayLocalDate(),
-          tagIds,
-        });
-        if (!savedReview) {
-          setError("Card saved, but your review couldn't be saved. Click Save to retry your review.");
-          return;
-        }
+      if (showQuickReview && hasQuickReview && !(await saveQuickReview(created))) {
+        setSavedSubject(created);
+        setError(reviewSaveError);
+        return;
       }
-      createdSubjectRef.current = null;
       onClose();
     } finally {
       setSaving(false);
@@ -411,6 +434,12 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     isListboxOpen && activeTmdbIndex >= 0 && tmdbResults[activeTmdbIndex]
       ? `tmdb-option-${tmdbResults[activeTmdbIndex].mediaType}-${tmdbResults[activeTmdbIndex].tmdbId}`
       : undefined;
+
+  useEffect(() => {
+    if (activeOptionId) {
+      document.getElementById(activeOptionId)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeOptionId]);
 
   const tmdbLiveStatus = !isTmdbComboboxActive || !tmdbDropdownOpen
     ? ''
@@ -434,6 +463,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         )}
         <input
           id="sub-name"
+          ref={movieTitleRef}
           className="input !pl-8 !pr-8"
           value={name}
           onChange={(e) => handleMovieTitleChange(e.target.value)}
@@ -445,7 +475,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           onKeyDown={handleTmdbKeyDown}
           role={isTmdbComboboxActive ? 'combobox' : undefined}
           aria-expanded={isTmdbComboboxActive ? isListboxOpen : undefined}
-          aria-controls={isTmdbComboboxActive ? 'tmdb-results-listbox' : undefined}
+          aria-controls={isListboxOpen ? 'tmdb-results-listbox' : undefined}
           aria-autocomplete={isTmdbComboboxActive ? 'list' : undefined}
           aria-activedescendant={isTmdbComboboxActive ? activeOptionId : undefined}
           placeholder="Type a title (e.g. Past Lives, Spirited Away)..."
@@ -472,6 +502,67 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     </div>
   );
 
+  const quickReviewFields = (
+    <div className="rounded-xl border border-border bg-surface-tint/50 p-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[0.8rem] font-semibold text-ink">
+          Quick review (optional)
+        </span>
+        <div className="segmented segmented-compact" role="group" aria-label="Quick review author">
+          {(['kari', 'emi'] as const).map((memberId) => (
+            <button
+              key={memberId}
+              type="button"
+              className={`segmented-btn ${quickAuthorId === memberId ? 'active' : ''}`}
+              aria-pressed={quickAuthorId === memberId}
+              onClick={() => setQuickAuthorId(memberId)}
+            >
+              {profiles[memberId].name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <HalfStarPicker value={quickRating} onChange={setQuickRating} />
+      <input
+        ref={quickReviewNoteRef}
+        type="text"
+        className="input"
+        value={quickReviewText}
+        onChange={(e) => setQuickReviewText(e.target.value)}
+        placeholder={
+          isMovieKind
+            ? 'Quick thought about this movie or show...'
+            : 'Quick thought about this spot...'
+        }
+        aria-label="Quick review note"
+      />
+    </div>
+  );
+
+  if (savedSubject) {
+    return (
+      <form
+        className="form-grid"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void retryQuickReview();
+        }}
+      >
+        <p className="m-0" role="status">Saved “{savedSubject.name}”.</p>
+        {quickReviewFields}
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="modal-footer justify-end gap-2">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+            Skip review
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving || !hasQuickReview}>
+            Retry review
+          </button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <form
       className="form-grid"
@@ -480,7 +571,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         void submit();
       }}
       onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        if (!e.defaultPrevented && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
           void submit();
         }
@@ -498,7 +589,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm !min-h-0 !py-0.5 text-[0.74rem]"
-                  onClick={() => setTmdbDropdownOpen(true)}
+                  onClick={openTmdbSearch}
                 >
                   <Search size={12} />
                   Link TMDB
@@ -534,7 +625,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm !min-h-0 !py-0.5 text-[0.74rem]"
-                    onClick={() => setTmdbDropdownOpen(true)}
+                    onClick={openTmdbSearch}
                   >
                     <Search size={12} />
                     Link TMDB
@@ -815,42 +906,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         </div>
       </div>
 
-      {/* Optional 1-step inline review when saving a new watched/visited item */}
-      {showQuickReview && (
-        <div className="rounded-xl border border-border bg-surface-tint/50 p-3 flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[0.8rem] font-semibold text-ink">
-              Quick review (optional)
-            </span>
-            <div className="segmented segmented-compact" role="group" aria-label="Quick review author">
-              {(['kari', 'emi'] as const).map((memberId) => (
-                <button
-                  key={memberId}
-                  type="button"
-                  className={`segmented-btn ${quickAuthorId === memberId ? 'active' : ''}`}
-                  aria-pressed={quickAuthorId === memberId}
-                  onClick={() => setQuickAuthorId(memberId)}
-                >
-                  {profiles[memberId].name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <HalfStarPicker value={quickRating} onChange={setQuickRating} />
-          <input
-            type="text"
-            className="input"
-            value={quickReviewText}
-            onChange={(e) => setQuickReviewText(e.target.value)}
-            placeholder={
-              isMovieKind
-                ? 'Quick thought about this movie or show...'
-                : 'Quick thought about this spot...'
-            }
-            aria-label="Quick review note"
-          />
-        </div>
-      )}
+      {showQuickReview && quickReviewFields}
 
       {existing && (
         <div className="field">

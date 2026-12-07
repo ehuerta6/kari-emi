@@ -216,6 +216,7 @@ export const App: React.FC = () => {
       setOpenHeaderMenu(null);
       triggerRef.current?.focus();
     } else if (e.key === 'Tab') {
+      triggerRef.current?.focus();
       setOpenHeaderMenu(null);
     }
   };
@@ -226,6 +227,7 @@ export const App: React.FC = () => {
       const next = parseHashRoute(window.location.hash);
       setTab(next.tab);
       setSelectedSubjectId(next.subjectId);
+      setOpenHeaderMenu(null);
       setSearchQuery('');
       setSelectedTagId(null);
       setShowTagDrawer(false);
@@ -237,15 +239,18 @@ export const App: React.FC = () => {
   // Global "/" (local search), "n" (quick + Add menu), and Cmd/Ctrl+K (global search) shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
+      if (e.defaultPrevented || e.isComposing || !currentUserId || authLoading || recoveringPassword) {
+        return;
+      }
+      const anotherDialogOpen = editor || showTagsModal || pickerMode || deletePrompt;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (anotherDialogOpen || e.repeat) return;
         e.preventDefault();
         setOpenHeaderMenu(null);
         setShowGlobalSearch((prev) => !prev);
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (editor || showTagsModal || showGlobalSearch || pickerMode || deletePrompt) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || anotherDialogOpen || showGlobalSearch) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -257,15 +262,15 @@ export const App: React.FC = () => {
         return;
       }
       if (e.key === '/') {
+        setOpenHeaderMenu(null);
         if (searchInputRef.current) {
           e.preventDefault();
           searchInputRef.current.focus();
         } else {
           e.preventDefault();
-          setOpenHeaderMenu(null);
           setShowGlobalSearch(true);
         }
-      } else if (e.key.toLowerCase() === 'n' && !e.shiftKey) {
+      } else if (e.key.toLowerCase() === 'n' && !e.shiftKey && !e.repeat) {
         e.preventDefault();
         setOpenHeaderMenu((prev) => {
           const next = prev === 'add' ? null : 'add';
@@ -278,7 +283,16 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editor, showTagsModal, showGlobalSearch, pickerMode, deletePrompt]);
+  }, [
+    authLoading,
+    currentUserId,
+    recoveringPassword,
+    editor,
+    showTagsModal,
+    showGlobalSearch,
+    pickerMode,
+    deletePrompt,
+  ]);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
   const tagNameMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t.name])), [data.tags]);
@@ -381,6 +395,7 @@ export const App: React.FC = () => {
   };
 
   const openQuickEditor = (nextEditor: EditorState) => {
+    quickAddTriggerRef.current?.focus();
     setOpenHeaderMenu(null);
     setEditor(nextEditor);
   };
@@ -724,11 +739,13 @@ export const App: React.FC = () => {
         <div className="cozy-header-inner">
           <button
             type="button"
-            className="brand-mark border-0 bg-transparent p-0 cursor-pointer shrink-0"
+            className="brand-mark border-0 bg-transparent p-0 cursor-pointer min-w-0"
             onClick={() => navigateTo('home')}
             aria-label="Go to Home"
           >
-            {profiles.kari.name} <span>+</span> {profiles.emi.name}
+            <span>{profiles.kari.name}</span>
+            <span className="brand-separator">+</span>
+            <span>{profiles.emi.name}</span>
           </button>
 
           {/* Option A: 5 clean content tabs */}

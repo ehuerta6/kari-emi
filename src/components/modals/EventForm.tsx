@@ -51,7 +51,7 @@ export const EventForm: React.FC<EventFormProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const autoFilledDateRef = useRef(false);
+  const autoFilledDateRef = useRef(!existing && defaultStatus === 'done');
 
   const isDateRequired = status === 'done';
 
@@ -203,7 +203,10 @@ export const EventForm: React.FC<EventFormProps> = ({
               type="time"
               className="input max-w-[180px]"
               value={time}
-              onChange={(e) => setTime(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value) autoFilledDateRef.current = false;
+                setTime(e.target.value);
+              }}
               disabled={!date}
             />
             {!date && <span className="field-hint">Pick a date first to add a time.</span>}
