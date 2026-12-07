@@ -7,7 +7,6 @@ export type PlaceSortMode = 'recent' | 'highest_rated' | 'most_visited' | 'az';
 export interface SubjectRatingSummary {
   kariRating?: number;
   emiRating?: number;
-  averageRating?: number;
   reviewCount: number;
   consensus: { label: string; tone: 'warm' | 'blue' } | null;
 }
@@ -23,15 +22,6 @@ export function computeSubjectRatingSummary(
   const kariRating = typeof kariLatest?.rating === 'number' ? kariLatest.rating : undefined;
   const emiRating = typeof emiLatest?.rating === 'number' ? emiLatest.rating : undefined;
 
-  let averageRating: number | undefined;
-  if (kariRating !== undefined && emiRating !== undefined) {
-    averageRating = Math.round(((kariRating + emiRating) / 2) * 10) / 10;
-  } else if (kariRating !== undefined) {
-    averageRating = kariRating;
-  } else if (emiRating !== undefined) {
-    averageRating = emiRating;
-  }
-
   let consensus: { label: string; tone: 'warm' | 'blue' } | null = null;
   if (kariRating !== undefined && emiRating !== undefined) {
     if (kariRating >= 4 && emiRating >= 4) {
@@ -44,7 +34,6 @@ export function computeSubjectRatingSummary(
   return {
     kariRating,
     emiRating,
-    averageRating,
     reviewCount: matching.length,
     consensus,
   };
@@ -52,6 +41,21 @@ export function computeSubjectRatingSummary(
 
 function recencyKey(subject: SubjectRecord): string {
   return subject.date || subject.updatedAt || '';
+}
+
+function highestIndividualRating(subjectId: string, reviews: ReviewRecord[]): number {
+  const { kariRating, emiRating } = computeSubjectRatingSummary(subjectId, reviews);
+  return Math.max(kariRating ?? -1, emiRating ?? -1);
+}
+
+export function getCompletedVisitCounts(events: EventRecord[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const event of events) {
+    const placeId = event.placeId ?? event.subjectId;
+    if (event.status !== 'done' || !placeId) continue;
+    counts.set(placeId, (counts.get(placeId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function sortMovies(
@@ -74,8 +78,7 @@ export function sortMovies(
   if (sortMode === 'highest_rated') {
     const scoreMap = new Map<string, number>();
     for (const m of copy) {
-      const summary = computeSubjectRatingSummary(m.id, allReviews);
-      scoreMap.set(m.id, summary.averageRating ?? -1);
+      scoreMap.set(m.id, highestIndividualRating(m.id, allReviews));
     }
     return copy.sort((a, b) => {
       const sa = scoreMap.get(a.id) ?? -1;
@@ -98,12 +101,7 @@ export function sortPlaces(
     return copy.sort((a, b) => a.name.localeCompare(b.name));
   }
   if (sortMode === 'most_visited') {
-    const visitCounts = new Map<string, number>();
-    for (const ev of allEvents) {
-      if (ev.placeId) {
-        visitCounts.set(ev.placeId, (visitCounts.get(ev.placeId) ?? 0) + 1);
-      }
-    }
+    const visitCounts = getCompletedVisitCounts(allEvents);
     return copy.sort((a, b) => {
       const va = visitCounts.get(a.id) ?? 0;
       const vb = visitCounts.get(b.id) ?? 0;
@@ -114,8 +112,7 @@ export function sortPlaces(
   if (sortMode === 'highest_rated') {
     const scoreMap = new Map<string, number>();
     for (const p of copy) {
-      const summary = computeSubjectRatingSummary(p.id, allReviews);
-      scoreMap.set(p.id, summary.averageRating ?? -1);
+      scoreMap.set(p.id, highestIndividualRating(p.id, allReviews));
     }
     return copy.sort((a, b) => {
       const sa = scoreMap.get(a.id) ?? -1;

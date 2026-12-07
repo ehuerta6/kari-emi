@@ -5,6 +5,8 @@ export interface MemberProfile {
   name: string;
   email: string;
   shortBio: string;
+  birthday?: string;
+  phoneNumber?: string;
   /** Resolved display URL (signed URL or data URL) for custom avatar photo */
   avatarUrl?: string;
   /** Raw storage path or data URL persisted in members.avatar_url */
@@ -78,6 +80,9 @@ export interface EventRecord extends BaseCard {
   startsAt?: string;
   /** Optional link to a reusable Subject (typically kind === 'place') */
   placeId?: string;
+  /** Optional featured item, independent of where the outing took place. */
+  subjectId?: string;
+  subjectName?: string;
   notes?: string;
   /** Up to 3 photos attached to this event */
   photos?: PhotoRecord[];

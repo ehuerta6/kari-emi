@@ -49,7 +49,7 @@ function makeEvent(overrides: Partial<EventRecord> & { id: string; title: string
 }
 
 describe('catalogSort & rating summaries', () => {
-  it('computes average rating and Both loved it / Split take consensus', () => {
+  it('keeps individual ratings and computes Both loved it / Split take consensus', () => {
     const reviews: ReviewRecord[] = [
       makeReview({ id: 'r1', authorId: 'kari', subjectId: 'm1', rating: 5 }),
       makeReview({ id: 'r2', authorId: 'emi', subjectId: 'm1', rating: 4.5 }),
@@ -58,11 +58,13 @@ describe('catalogSort & rating summaries', () => {
     ];
 
     const loved = computeSubjectRatingSummary('m1', reviews);
-    expect(loved.averageRating).toBe(4.8);
+    expect(loved.kariRating).toBe(5);
+    expect(loved.emiRating).toBe(4.5);
     expect(loved.consensus?.label).toBe('Both loved it');
 
     const split = computeSubjectRatingSummary('m2', reviews);
-    expect(split.averageRating).toBe(3.8);
+    expect(split.kariRating).toBe(5);
+    expect(split.emiRating).toBe(2.5);
     expect(split.consensus?.label).toBe('Split take');
   });
 
@@ -74,7 +76,8 @@ describe('catalogSort & rating summaries', () => {
     ];
     const reviews = [
       makeReview({ id: 'r1', authorId: 'kari', subjectId: 'm1', rating: 5 }),
-      makeReview({ id: 'r2', authorId: 'kari', subjectId: 'm3', rating: 3 }),
+      makeReview({ id: 'r2', authorId: 'kari', subjectId: 'm3', rating: 4 }),
+      makeReview({ id: 'r3', authorId: 'emi', subjectId: 'm1', rating: 1 }),
     ];
 
     expect(sortMovies(movies, 'highest_rated', reviews).map((m) => m.id)).toEqual(['m1', 'm3', 'm2']);
@@ -91,6 +94,7 @@ describe('catalogSort & rating summaries', () => {
       makeEvent({ id: 'e1', title: 'Visit 1', placeId: 'p2' }),
       makeEvent({ id: 'e2', title: 'Visit 2', placeId: 'p2' }),
       makeEvent({ id: 'e3', title: 'Visit 3', placeId: 'p1' }),
+      makeEvent({ id: 'e4', title: 'Upcoming visit', placeId: 'p1', status: 'pending' }),
     ];
     const reviews = [
       makeReview({ id: 'r1', authorId: 'kari', subjectId: 'p1', rating: 5 }),

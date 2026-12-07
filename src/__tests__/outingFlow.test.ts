@@ -135,6 +135,49 @@ describe('inferEventReviewContext', () => {
     expect(ctx.missingAuthorId).toBeNull();
     expect(ctx.defaultAuthorId).toBe('emi');
   });
+
+  it('uses the saved item on a memory with no reviews, even when it has a venue', () => {
+    const event: EventRecord = {
+      ...baseMeta,
+      id: 'evt-first-watch',
+      title: 'Friday movie night',
+      status: 'done',
+      placeId: placeSub.id,
+      subjectId: movieSub.id,
+    };
+    expect(inferEventReviewContext(event, [], subjectMap, 'emi')).toMatchObject({
+      defaultSubjectId: movieSub.id,
+      defaultSubjectName: movieSub.name,
+      defaultAuthorId: 'emi',
+    });
+  });
+
+  it('keeps a free-text subject separate from its venue when adding the partner review', () => {
+    const event: EventRecord = {
+      ...baseMeta,
+      id: 'evt-dinner',
+      title: 'Friday dinner',
+      placeId: placeSub.id,
+      status: 'done',
+    };
+    const review: ReviewRecord = {
+      ...baseMeta,
+      id: 'rev-free-text',
+      authorId: 'kari',
+      eventId: event.id,
+      subjectName: 'Breakfast taco',
+      date: '2026-06-05',
+    };
+    const fromReview = inferEventReviewContext(event, [review], subjectMap, 'kari');
+    expect(fromReview.defaultSubjectId).toBeUndefined();
+    expect(fromReview.defaultSubjectName).toBe('Breakfast taco');
+    expect(fromReview.defaultAuthorId).toBe('emi');
+    const fromMemory = inferEventReviewContext(
+      { ...event, subjectName: 'Breakfast taco' }, [], subjectMap, 'kari'
+    );
+    expect(fromMemory.defaultSubjectId).toBeUndefined();
+    expect(fromMemory.defaultSubjectName).toBe('Breakfast taco');
+  });
 });
 
 describe('getTimelineReviewsForFilter', () => {

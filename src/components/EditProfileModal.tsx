@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Camera, RotateCcw, Trash2 } from 'lucide-react';
 import { useStore } from '../data/store';
-import { uploadProfileAvatarFile } from '../lib/storage';
+import { validatePhotoFile } from '../lib/storage';
 import type { MemberId } from '../types/domain';
 import {
   DEFAULT_ACCENT_HEX,
@@ -31,6 +31,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const profile = profiles[memberId];
 
   const [name, setName] = useState(profile.name);
+  const [shortBio, setShortBio] = useState(profile.shortBio);
+  const [birthday, setBirthday] = useState(profile.birthday ?? '');
+  const [phoneNumber, setPhoneNumber] = useState(profile.phoneNumber ?? '');
   const [accentColor, setAccentColor] = useState<string>(() =>
     resolveProfileAccentHex(profile)
   );
@@ -45,13 +48,28 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     resolveProfileBannerHex(profile)
   );
   const [bannerHexError, setBannerHexError] = useState<string | null>(null);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(profile.avatarUrl ?? null);
-  const [avatarPath, setAvatarPath] = useState<string | null>(profile.avatarPath ?? null);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarFile, setAvatarFile] = useState<File | null>();
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarPreviewUrl(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(avatarFile);
+    setAvatarPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatarFile]);
+
+  const avatarUrl = avatarFile === undefined ? profile.avatarUrl : avatarFile && avatarPreviewUrl;
+  const hasAvatar = avatarFile === undefined
+    ? Boolean(profile.avatarPath || profile.avatarUrl)
+    : Boolean(avatarFile);
+  const partner = profiles[memberId === 'kari' ? 'emi' : 'kari'];
 
   const applyAccent = (hex: string) => {
     const clean = normalizeHexColor(hex, DEFAULT_ACCENT_HEX[memberId]);
@@ -76,28 +94,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     applyAccent(DEFAULT_ACCENT_HEX[memberId]);
   };
 
-  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-
-    setError(null);
-    setUploadingAvatar(true);
-    try {
-      const result = await uploadProfileAvatarFile(memberId, file);
-      if ('error' in result) {
-        setError(result.error);
-        return;
-      }
-      setAvatarUrl(result.url);
-      setAvatarPath(result.storagePath);
-    } finally {
-      setUploadingAvatar(false);
-    }
+    if (!file || saving) return;
+    const validationError = validatePhotoFile(file);
+    setError(validationError);
+    if (!validationError) setAvatarFile(file);
   };
 
   const submit = async () => {
-    if (saving || uploadingAvatar) return;
+    if (saving) return;
     setError(null);
     const cleanName = name.trim();
     if (!cleanName) {
@@ -119,13 +126,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     try {
       const saved = await updateProfile(memberId, {
         name: cleanName,
+        shortBio: shortBio.trim(),
+        birthday,
+        phoneNumber: phoneNumber.trim(),
         accentColor: parsedAccent,
         bannerColor: parsedBanner,
-        avatarUrl,
-        avatarPath,
+        avatarFile,
       });
-      if (!saved) {
-        setError('Could not save your profile. Try again.');
+      if (!saved.ok) {
+        setError(saved.error ?? 'Could not save your profile. Try again.');
         return;
       }
       onSaved?.(cleanName);
@@ -142,7 +151,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       title="Customize your profile"
       titleId="edit-profile-title"
       maxWidth={480}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
     >
       <form
         className="form-grid"
@@ -153,7 +164,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
             e.preventDefault();
-            void submit();
+            if (e.currentTarget.reportValidity()) void submit();
           }
         }}
       >
@@ -195,34 +206,74 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           />
         </div>
 
+        <div className="field">
+          <label htmlFor="prof-bio">Short bio</label>
+          <textarea
+            id="prof-bio"
+            className="textarea min-h-[74px]"
+            value={shortBio}
+            onChange={(e) => setShortBio(e.target.value)}
+            placeholder="A few things you love..."
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="field min-w-0">
+            <label htmlFor="prof-birthday">Birthday</label>
+            <input
+              id="prof-birthday"
+              className="input"
+              type="date"
+              autoComplete="bday"
+              value={birthday}
+              onChange={(e) => setBirthday(e.target.value)}
+            />
+          </div>
+          <div className="field min-w-0">
+            <label htmlFor="prof-phone">Phone number</label>
+            <input
+              id="prof-phone"
+              className="input"
+              type="tel"
+              autoComplete="tel"
+              value={phoneNumber}
+              onChange={(e) => setPhoneNumber(e.target.value)}
+            />
+          </div>
+          <p className="m-0 text-sm text-ink-secondary sm:col-span-2">
+            You can leave either field blank. Only you and {partner.name} can see them.
+          </p>
+        </div>
+
         {/* Avatar photo */}
         <div className="field">
-          <label>Avatar photo</label>
-          <div className="flex flex-wrap items-center gap-2">
+          <span id="prof-avatar-label" className="font-semibold">Avatar photo</span>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="prof-avatar-label">
             <input
               ref={fileInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
               className="sr-only"
-              onChange={(e) => void handleAvatarFileChange(e)}
+              tabIndex={-1}
+              aria-label="Choose avatar image"
+              disabled={saving}
+              onChange={handleAvatarFileChange}
             />
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={uploadingAvatar}
+              disabled={saving}
               onClick={() => fileInputRef.current?.click()}
             >
               <Camera size={13} aria-hidden="true" />
-              {uploadingAvatar ? 'Uploading...' : avatarUrl ? 'Change photo' : 'Upload photo'}
+              {hasAvatar ? 'Change photo' : 'Upload photo'}
             </button>
-            {avatarUrl && (
+            {hasAvatar && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setAvatarUrl(null);
-                  setAvatarPath(null);
-                }}
+                disabled={saving}
+                onClick={() => setAvatarFile(null)}
               >
                 <Trash2 size={13} aria-hidden="true" />
                 Use initial
@@ -392,6 +443,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
         </div>
 
+        <div className="field">
+          <span className="font-semibold">Account email</span>
+          <span className="field-hint">{profile.email}</span>
+        </div>
+
         {error && (
           <div className="form-error" role="alert">
             {error}
@@ -406,6 +462,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
+              disabled={saving}
               onClick={() => {
                 resetDemoData();
                 onClose();
@@ -416,13 +473,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </button>
           )}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>
               Cancel
             </button>
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={saving || uploadingAvatar}
+              disabled={saving}
             >
               {saving ? 'Saving...' : 'Save profile'}
             </button>

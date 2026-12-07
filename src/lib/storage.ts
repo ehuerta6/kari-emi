@@ -97,8 +97,12 @@ export function getEntityPhotoPath(
   return `${entityType}/${entityId}/${photoId}.${getExtension(file)}`;
 }
 
-export function getProfileAvatarPath(memberId: string, file: File): string {
-  return `avatar/${memberId}/avatar-${Date.now().toString(36)}.${getExtension(file)}`;
+export async function discardProfileAvatarFile(storagePath: string): Promise<void> {
+  try {
+    await supabase?.storage.from(PHOTO_BUCKET).remove([storagePath]);
+  } catch {
+    // Cleanup should not obscure the profile save error.
+  }
 }
 
 export async function uploadProfileAvatarFile(
@@ -109,21 +113,23 @@ export async function uploadProfileAvatarFile(
   if (validationError) return { error: validationError };
 
   if (supabase) {
-    const storagePath = getProfileAvatarPath(memberId, file);
-    const { error: uploadError } = await supabase.storage
-      .from(PHOTO_BUCKET)
-      .upload(storagePath, file, {
+    const storagePath = `avatar/${memberId}/${crypto.randomUUID()}.${getExtension(file)}`;
+    const bucket = supabase.storage.from(PHOTO_BUCKET);
+    try {
+      const { error: uploadError } = await bucket.upload(storagePath, file, {
         contentType: file.type,
         cacheControl: '3600',
-        upsert: true,
+        upsert: false,
       });
-    if (uploadError) {
-      return { error: 'Could not upload avatar. Check your connection and try again.' };
+      if (!uploadError) {
+        const { data, error } = await bucket.createSignedUrl(storagePath, 3600);
+        if (!error && data?.signedUrl) return { storagePath, url: data.signedUrl };
+      }
+    } catch {
+      // The upload may have finished before the connection dropped.
     }
-    const { data: signed } = await supabase.storage
-      .from(PHOTO_BUCKET)
-      .createSignedUrl(storagePath, 3600);
-    return { storagePath, url: signed?.signedUrl ?? '' };
+    void discardProfileAvatarFile(storagePath);
+    return { error: 'Could not save your photo. Check your connection and try again.' };
   }
 
   if (isLocalDemoMode) {

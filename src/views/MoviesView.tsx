@@ -151,7 +151,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
           onChange={(e) => onSortModeChange(e.target.value as MovieSortMode)}
         >
           <option value="recent">Recently added</option>
-          <option value="highest_rated">Highest rated</option>
+          <option value="highest_rated">Highest individual rating</option>
           <option value="release_year">Release year</option>
           <option value="az">A–Z</option>
         </select>
@@ -287,6 +287,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                             <span className="sbs-avatar-dot kari !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
                               {profiles.kari.name.charAt(0).toUpperCase()}
                             </span>
+                            <span className="sr-only">{profiles.kari.name} rated </span>
                             {summary.kariRating}★
                           </span>
                         )}
@@ -295,19 +296,14 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                             <span className="sbs-avatar-dot emi !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
                               {profiles.emi.name.charAt(0).toUpperCase()}
                             </span>
+                            <span className="sr-only">{profiles.emi.name} rated </span>
                             {summary.emiRating}★
                           </span>
                         )}
-                        {summary.consensus ? (
+                        {summary.consensus && (
                           <span className={`sbs-consensus-pill ${summary.consensus.tone}`}>
                             {summary.consensus.label}
                           </span>
-                        ) : (
-                          summary.kariRating !== undefined &&
-                          summary.emiRating !== undefined &&
-                          summary.averageRating !== undefined && (
-                            <span className="status-badge">{summary.averageRating}★ avg</span>
-                          )
                         )}
                       </div>
                     )}

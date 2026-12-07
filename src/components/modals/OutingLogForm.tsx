@@ -1,16 +1,20 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
+import { MAX_ENTITY_PHOTOS, validatePhotoFile } from '../../lib/storage';
+import { formatTitleWithYear } from '../../lib/tmdb';
 import type { EventRecord, MemberId } from '../../types/domain';
 import { getEditedEventStartsAt, getEventCalendarDate, getTodayLocalDate } from '../../utils/dates';
 import {
   buildOutingReviewInputs,
   hasMemberReviewContent,
+  inferEventReviewContext,
   resolveOutingTitle,
   type MemberReviewDraft,
+  type OutingSaveInput,
+  type OutingSubjectDraft,
 } from '../../utils/outingFlow';
 import { isMovieSubject } from '../../utils/subjects';
-import { formatTitleWithYear } from '../../lib/tmdb';
 import { HalfStarPicker } from '../HalfStarRating';
 import { MoviePoster } from '../MoviePoster';
 import { PendingPhotoPicker } from '../PhotoStrip';
@@ -25,134 +29,99 @@ interface OutingLogFormProps {
   defaultPlaceId?: string;
   defaultTitle?: string;
   onClose: () => void;
+  onSavingChange: (saving: boolean) => void;
 }
 
-interface OutingSaveProgress {
-  markedTriedSubjectId?: string;
-  eventId?: string;
-  uploadedPhotoIndexes: number[];
-  savedReviews: Partial<Record<MemberId, string>>;
-}
+const reviewAuthors: MemberId[] = ['kari', 'emi'];
 
 export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   existingEvent,
-  defaultSubjectId = '',
+  defaultSubjectId,
   defaultSubjectName,
-  defaultPlaceId = '',
+  defaultPlaceId,
   defaultTitle = '',
   onClose,
+  onSavingChange,
 }) => {
-  const {
-    data,
-    profiles,
-    getSubjectReviewBucket,
-    createEvent,
-    createReview,
-    updateSubject,
-    addEntityPhoto,
-  } = useStore();
-
-  const resolvedDefaultSubjectId = defaultSubjectId || existingEvent?.placeId || '';
-  const initialSubject = resolvedDefaultSubjectId
-    ? data.subjects.find((s) => s.id === resolvedDefaultSubjectId)
+  const { data, profiles, currentUserId, getSubjectReviewBucket, saveOuting, addEntityPhoto } = useStore();
+  const subjectMap = new Map(data.subjects.map((subject) => [subject.id, subject]));
+  const context = existingEvent
+    ? inferEventReviewContext(
+        existingEvent,
+        data.reviews.filter((review) => review.eventId === existingEvent.id),
+        subjectMap,
+        currentUserId
+      )
     : undefined;
-  const initialLocationId =
-    defaultPlaceId ||
-    existingEvent?.placeId ||
-    (initialSubject?.kind === 'place'
-      ? initialSubject.id
-      : initialSubject?.parentPlaceId ?? '');
-  const initialLocation = initialLocationId
-    ? data.subjects.find((s) => s.id === initialLocationId)
-    : undefined;
+  const initialId = defaultSubjectId || (defaultSubjectName ? undefined : context?.defaultSubjectId);
+  const initialSubject = initialId ? subjectMap.get(initialId) : undefined;
 
-  const [subjectId, setSubjectId] = useState(initialSubject?.id ?? resolvedDefaultSubjectId);
+  const [subjectId, setSubjectId] = useState(initialSubject?.id ?? '');
   const [subjectName, setSubjectName] = useState(
-    initialSubject?.name ?? defaultSubjectName ?? existingEvent?.title ?? ''
+    initialSubject?.name ?? defaultSubjectName ?? context?.defaultSubjectName ?? ''
   );
-  const [title, setTitle] = useState(
-    existingEvent?.title || defaultTitle || initialSubject?.name || defaultSubjectName || ''
-  );
-  const [titleManuallyEdited, setTitleManuallyEdited] = useState(
-    Boolean(existingEvent?.title || defaultTitle)
-  );
+  const [draftSubject, setDraftSubject] = useState<OutingSubjectDraft>();
+  const [title, setTitle] = useState(defaultTitle);
   const [date, setDate] = useState(
     (existingEvent ? getEventCalendarDate(existingEvent) : '') || getTodayLocalDate()
   );
   const [time, setTime] = useState('');
-  const [placeId, setPlaceId] = useState(initialLocationId);
-  const [placeName, setPlaceName] = useState(initialLocation?.name ?? '');
-  const [notes, setNotes] = useState(existingEvent?.notes ?? '');
-  const [tagIds, setTagIds] = useState<string[]>(
-    existingEvent?.tagIds ?? initialSubject?.tagIds ?? []
-  );
-  const [pendingPhotos, setPendingPhotos] = useState<File[]>([]);
-
-  const [kariDraft, setKariDraft] = useState<MemberReviewDraft>({ rating: undefined, text: '' });
-  const [emiDraft, setEmiDraft] = useState<MemberReviewDraft>({ rating: undefined, text: '' });
-
-  const [showMore, setShowMore] = useState<boolean>(Boolean(defaultPlaceId && !existingEvent));
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  // Tracks completed writes so retries after a partial failure never duplicate records.
-  const progressRef = useRef<OutingSaveProgress>({
-    eventId: existingEvent?.id,
-    uploadedPhotoIndexes: [],
-    savedReviews: {},
+  const [chosenPlace, setChosenPlace] = useState<{ subjectId: string; subjectName: string }>();
+  const [notes, setNotes] = useState('');
+  const [tagIds, setTagIds] = useState(existingEvent?.tagIds ?? initialSubject?.tagIds ?? []);
+  const [reviews, setReviews] = useState<Record<MemberId, MemberReviewDraft>>({
+    kari: { text: '' },
+    emi: { text: '' },
   });
 
-  const selectedSubject = subjectId
-    ? data.subjects.find((s) => s.id === subjectId)
-    : undefined;
-  const selectedIsMovie = Boolean(
-    selectedSubject && isMovieSubject(selectedSubject, getSubjectReviewBucket)
-  );
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoEventId, setPhotoEventId] = useState<string>();
+  const [showMore, setShowMore] = useState(Boolean(defaultPlaceId && !existingEvent));
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [unconfirmedSave, setUnconfirmedSave] = useState<OutingSaveInput>();
+  const savingRef = useRef(false);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
 
-  const handleSubjectChange = (next: { subjectId: string; subjectName: string }) => {
+  const catalogSubject = subjectMap.get(subjectId);
+  const selectedSubject = draftSubject ?? catalogSubject;
+  const isMovie = Boolean(selectedSubject && isMovieSubject(selectedSubject, getSubjectReviewBucket));
+  const inheritedPlaceId = existingEvent?.placeId || defaultPlaceId ||
+    (catalogSubject?.kind === 'place' ? catalogSubject.id : catalogSubject?.parentPlaceId);
+  const placeId = chosenPlace?.subjectId ?? inheritedPlaceId ?? '';
+  const placeName = chosenPlace?.subjectName ?? subjectMap.get(placeId)?.name ?? '';
+  const reviewCount = reviewAuthors.filter((id) => hasMemberReviewContent(reviews[id])).length;
+  const currentEvent = existingEvent && data.events.find((event) => event.id === existingEvent.id);
+  const availablePhotoSlots = MAX_ENTITY_PHOTOS - (currentEvent?.photos?.length ?? 0);
+
+  useEffect(() => {
+    if (!saving && (unconfirmedSave || photoEventId)) retryButtonRef.current?.focus();
+  }, [saving, unconfirmedSave, photoEventId]);
+
+  const changeSubject = (next: { subjectId: string; subjectName: string }) => {
+    setDraftSubject(undefined);
     setSubjectId(next.subjectId);
     setSubjectName(next.subjectName);
-
-    if (!titleManuallyEdited && !existingEvent) {
-      setTitle(next.subjectName);
-    }
-
-    if (next.subjectId) {
-      const matched = data.subjects.find((s) => s.id === next.subjectId);
-      if (matched) {
-        if (matched.kind === 'place') {
-          setPlaceId(matched.id);
-          setPlaceName(matched.name);
-        } else if (matched.parentPlaceId) {
-          const parent = data.subjects.find((s) => s.id === matched.parentPlaceId);
-          if (parent) {
-            setPlaceId(parent.id);
-            setPlaceName(parent.name);
-          }
-        }
-      }
-    }
   };
 
-  const kariHasReview = hasMemberReviewContent(kariDraft);
-  const emiHasReview = hasMemberReviewContent(emiDraft);
-  const pendingReviewCount = (kariHasReview ? 1 : 0) + (emiHasReview ? 1 : 0);
+  const stageSubject = (next: OutingSubjectDraft) => {
+    setDraftSubject(next);
+    setSubjectId('');
+    setSubjectName(next.name);
+  };
 
-  const submit = async () => {
-    if (saving) return;
-    setError(null);
-
+  const makeInput = (): OutingSaveInput | undefined => {
     const finalTitle = resolveOutingTitle(title, subjectName);
     if (!existingEvent && !finalTitle) {
-      setError('Add a title or pick an item.');
+      setError('Pick an item or give this memory a name.');
       return;
     }
     if (!date) {
       setError('Pick a date.');
       return;
     }
-    if (existingEvent && pendingReviewCount === 0 && pendingPhotos.length === 0) {
-      setError('Add at least one rating, note, or photo.');
+    if (existingEvent && reviewCount === 0 && photos.length === 0) {
+      setError('Add a rating, note, or photo.');
       return;
     }
 
@@ -163,304 +132,267 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
       setError('Choose a valid date and time.');
       return;
     }
-
-    const effectiveReviewSubjectName = subjectName.trim() || finalTitle;
-
-    setSaving(true);
-    try {
-      // 1. If the selected item was on Watchlist / Want to try, mark it tried/watched.
-      if (
-        selectedSubject &&
-        selectedSubject.tryStatus === 'want_to_try' &&
-        progressRef.current.markedTriedSubjectId !== selectedSubject.id
-      ) {
-        const updated = await updateSubject(selectedSubject.id, { tryStatus: 'tried' });
-        if (!updated) {
-          setError('Could not update status. Try again.');
-          return;
-        }
-        progressRef.current.markedTriedSubjectId = selectedSubject.id;
+    for (const file of photos) {
+      const photoError = validatePhotoFile(file);
+      if (photoError) {
+        setError(photoError);
+        return;
       }
+    }
 
-      // 2. Create the completed event once (or reuse existingEvent / retry eventId).
-      let eventId = progressRef.current.eventId;
-      if (!eventId) {
-        const createdEvent = await createEvent({
-          title: finalTitle,
-          status: 'done',
-          date,
-          startsAt,
-          placeId: placeId || undefined,
-          notes: notes.trim() || undefined,
-          tagIds,
-        });
-        if (!createdEvent) {
-          setError('Could not save this memory. Check your connection and try again.');
-          return;
-        }
-        eventId = createdEvent.id;
-        progressRef.current.eventId = eventId;
-      }
-
-      // 3. Upload any queued photos once per file index.
-      for (let i = 0; i < pendingPhotos.length; i += 1) {
-        if (progressRef.current.uploadedPhotoIndexes.includes(i)) continue;
-        const uploadRes = await addEntityPhoto('event', eventId, pendingPhotos[i]);
-        if (!uploadRes.ok) {
-          setError(
-            uploadRes.error ||
-              'Memory saved, but a photo failed to upload. Click Save to retry.'
-          );
-          return;
-        }
-        progressRef.current.uploadedPhotoIndexes.push(i);
-      }
-
-      // 4. Create 0, 1, or 2 separately attributed reviews linked to this event.
-      const reviewInputs = buildOutingReviewInputs({
-        kari: kariDraft,
-        emi: emiDraft,
+    const eventId = existingEvent?.id ?? ('evt-' + crypto.randomUUID());
+    const subject = draftSubject ? {
+      ...draftSubject,
+      id: 'sub-' + crypto.randomUUID(),
+      parentPlaceId: draftSubject.kind === 'menu_item' ? placeId || undefined : undefined,
+    } : undefined;
+    const effectiveSubjectId = subject?.id ?? (subjectId || undefined);
+    return {
+      eventId,
+      subject,
+      event: existingEvent ? undefined : {
+        title: finalTitle,
+        date,
+        startsAt,
+        placeId: chosenPlace ? placeId || undefined : subject?.kind === 'place' ? subject.id : placeId || undefined,
+        subjectId: effectiveSubjectId,
+        subjectName: subjectName.trim() || undefined,
+        notes: notes.trim() || undefined,
+        tagIds,
+      },
+      reviews: buildOutingReviewInputs({
+        ...reviews,
         date,
         eventId,
-        subjectId: subjectId || undefined,
-        subjectName: effectiveReviewSubjectName,
+        subjectId: effectiveSubjectId,
+        subjectName: subjectName.trim() || finalTitle || existingEvent?.title || '',
         tagIds,
-      });
+      }).map((review) => ({ ...review, id: 'rev-' + crypto.randomUUID() })),
+    };
+  };
 
-      for (const reviewInput of reviewInputs) {
-        if (progressRef.current.savedReviews[reviewInput.authorId]) continue;
-        const createdReview = await createReview(reviewInput);
-        if (!createdReview) {
-          setError(
-            `Saved, but ${profiles[reviewInput.authorId].name}'s review failed. Click Save to retry without duplicating.`
-          );
+  const submit = async () => {
+    if (savingRef.current) return;
+    setError(undefined);
+    const input = unconfirmedSave ?? (photoEventId ? undefined : makeInput());
+    const pendingEventId = photoEventId ?? input?.eventId;
+    if (!pendingEventId) return;
+
+    savingRef.current = true;
+    setSaving(true);
+    onSavingChange(true);
+    try {
+      if (input && (input.event || input.reviews.length > 0)) {
+        const result = await saveOuting(input);
+        if (result === 'unknown') {
+          setUnconfirmedSave(input);
+          setError('We couldn’t confirm the save. Retry to finish saving.');
           return;
         }
-        progressRef.current.savedReviews[reviewInput.authorId] = createdReview.id;
+        if (result === 'rejected') {
+          setUnconfirmedSave(undefined);
+          setError('Could not save. Check the details and try again.');
+          return;
+        }
       }
+      setUnconfirmedSave(undefined);
 
-      progressRef.current = { uploadedPhotoIndexes: [], savedReviews: {} };
+      for (const [index, file] of photos.entries()) {
+        const response = await addEntityPhoto('event', pendingEventId, file);
+        if (!response.ok) {
+          setPhotoEventId(pendingEventId);
+          setPhotos(photos.slice(index));
+          setError(response.error ?? 'Could not upload the remaining photos.');
+          return;
+        }
+      }
       onClose();
     } finally {
+      savingRef.current = false;
       setSaving(false);
+      onSavingChange(false);
     }
   };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    void submit();
+  };
+
+  if (photoEventId) {
+    return (
+      <form className="form-grid" onSubmit={handleSubmit}>
+        <p className="m-0" role="status">Your memory is saved. You can retry or skip the remaining photos.</p>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>
+            Done
+          </button>
+          <button ref={retryButtonRef} type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Uploading…' : 'Retry photos'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  const saveLabel = existingEvent ? 'Save reviews' : 'Save memory';
 
   return (
     <form
       className="form-grid"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-      onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-          e.preventDefault();
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (!event.defaultPrevented && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+          event.preventDefault();
           void submit();
         }
       }}
     >
-      <SubjectCombobox
-        id="outing-subject"
-        label={existingEvent ? 'What are you reviewing?' : 'Movie, place, dish, or activity'}
-        placeholder="Search saved items or type a new one..."
-        valueId={subjectId}
-        valueName={subjectName}
-        defaultCreateKind="movie"
-        allowFreeText
-        autoFocus={!defaultSubjectId && !existingEvent}
-        onChange={handleSubjectChange}
-      />
+      <fieldset
+        className="form-grid m-0 min-w-0 border-0 p-0"
+        disabled={saving || Boolean(unconfirmedSave)}
+        inert={saving || Boolean(unconfirmedSave)}
+      >
+        <SubjectCombobox
+          id="outing-subject"
+          label={existingEvent ? 'What are you reviewing?' : 'What did you do?'}
+          placeholder="Search a saved item or type a name..."
+          valueId={subjectId}
+          valueName={subjectName}
+          defaultCreateKind="movie"
+          allowFreeText
+          draftSelected={Boolean(draftSubject)}
+          onDraftSubject={stageSubject}
+          autoFocus
+          onChange={changeSubject}
+        />
 
-      {selectedIsMovie && selectedSubject && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-tint/50 px-2.5 py-2">
-          <MoviePoster posterPath={selectedSubject.posterPath} title={selectedSubject.name} size="xs" />
-          <div className="min-w-0 flex-1">
-            <div className="text-[0.84rem] font-semibold text-ink truncate">
-              {formatTitleWithYear(selectedSubject.name, selectedSubject.releaseYear)}
-            </div>
-            <div className="text-[0.74rem] text-ink-muted">
-              {selectedSubject.tryStatus === 'want_to_try'
-                ? 'Marks as watched when saved'
-                : 'Logs a new watch'}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!existingEvent && (
-        <div className="form-row-2">
-          <div className="field">
-            <label htmlFor="outing-title">Title *</label>
-            <input
-              id="outing-title"
-              className="input"
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setTitleManuallyEdited(true);
-              }}
-              placeholder="e.g. Friday movie night, Taco run..."
-              required
-            />
-          </div>
-
-          <DateFieldWithQuickPicks
-            id="outing-date"
-            label="Date *"
-            value={date}
-            onChange={setDate}
-            required
-            presetMode="past"
-          />
-        </div>
-      )}
-
-      {/* Side-by-side Kari & Emi optional reviews */}
-      <div className="field">
-        <label>Reviews (optional)</label>
-        <div className="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">
-          {(
-            [
-              { id: 'kari' as const, draft: kariDraft, setDraft: setKariDraft, active: kariHasReview },
-              { id: 'emi' as const, draft: emiDraft, setDraft: setEmiDraft, active: emiHasReview },
-            ] as const
-          ).map(({ id, draft, setDraft, active }) => (
-            <div
-              key={id}
-              className={`rounded-xl border p-2.5 flex flex-col gap-2 transition-colors ${
-                active
-                  ? 'border-blue-border bg-surface-tint/60'
-                  : 'border-border bg-surface-tint/30'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className={`sbs-avatar-dot ${id}`} aria-hidden="true">
-                    {profiles[id].name.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-[0.84rem] font-semibold text-ink">
-                    {profiles[id].name}
-                  </span>
-                </div>
-                <span className="text-[0.7rem] text-ink-muted">
-                  {active ? 'Included' : 'Optional'}
-                </span>
+        {isMovie && selectedSubject && (
+          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-tint/50 px-2.5 py-2">
+            <MoviePoster posterPath={selectedSubject.posterPath} title={selectedSubject.name} size="xs" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[0.84rem] font-semibold text-ink truncate">
+                {formatTitleWithYear(selectedSubject.name, selectedSubject.releaseYear)}
               </div>
-
-              <HalfStarPicker
-                value={draft.rating}
-                onChange={(nextRating) => setDraft((prev) => ({ ...prev, rating: nextRating }))}
-              />
-
-              <textarea
-                rows={2}
-                className="textarea !min-h-[58px] text-[0.83rem]"
-                value={draft.text}
-                onChange={(e) => setDraft((prev) => ({ ...prev, text: e.target.value }))}
-                placeholder={`${profiles[id].name}'s note...`}
-                aria-label={`${profiles[id].name}'s review note`}
-              />
+              {!existingEvent && catalogSubject?.tryStatus === 'want_to_try' && (
+                <div className="text-[0.74rem] text-ink-muted">Marks as watched when saved</div>
+              )}
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Photos on creation */}
-      <div className="field">
-        <label>Photos (optional)</label>
-        <PendingPhotoPicker files={pendingPhotos} onChange={setPendingPhotos} disabled={saving} />
-      </div>
-
-      {!existingEvent && (
-        <>
-          <div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ paddingLeft: 4 }}
-              onClick={() => setShowMore((prev) => !prev)}
-              aria-expanded={showMore}
-            >
-              {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              {showMore ? 'Hide details' : 'Location, time, notes & tags'}
-            </button>
           </div>
+        )}
 
-          {showMore && (
-            <>
-              <div className="form-row-2">
-                <SubjectCombobox
-                  id="outing-place"
-                  label="Place (optional)"
-                  placeholder="Search or add a place..."
-                  valueId={placeId}
-                  valueName={placeName}
-                  filterKind="place"
-                  defaultCreateKind="place"
-                  onChange={(next) => {
-                    setPlaceId(next.subjectId);
-                    setPlaceName(next.subjectName);
-                  }}
+        {!existingEvent && (
+          <DateFieldWithQuickPicks id="outing-date" label="Date *" value={date} onChange={setDate} presetMode="past" />
+        )}
+
+        <fieldset className="field m-0 min-w-0 border-0 p-0">
+          <legend className="mb-1 text-[0.82rem] font-semibold">Reviews (optional)</legend>
+          <div className="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">
+            {reviewAuthors.map((id) => (
+              <div
+                key={id}
+                role="group"
+                aria-label={profiles[id].name + "'s review"}
+                className="min-w-0 rounded-xl border border-border bg-surface-tint/30 p-2.5 flex flex-col gap-2"
+              >
+                <span className="text-[0.84rem] font-semibold text-ink">{profiles[id].name}</span>
+                <HalfStarPicker
+                  value={reviews[id].rating}
+                  onChange={(rating) => setReviews((previous) => ({
+                    ...previous, [id]: { ...previous[id], rating },
+                  }))}
                 />
+                <details>
+                  <summary className="cursor-pointer text-[0.8rem] text-ink-muted">
+                    {reviews[id].text.trim() ? 'Review note' : 'Add note'}
+                  </summary>
+                  <textarea
+                    rows={2}
+                    className="textarea mt-1 !min-h-[58px] text-[0.83rem]"
+                    value={reviews[id].text}
+                    onChange={(event) => {
+                      const text = event.target.value;
+                      setReviews((previous) => ({ ...previous, [id]: { ...previous[id], text } }));
+                    }}
+                    aria-label={profiles[id].name + "'s review note"}
+                  />
+                </details>
+              </div>
+            ))}
+          </div>
+        </fieldset>
 
+        {availablePhotoSlots > 0 && (
+          <div className="field">
+            <label>Photos (optional)</label>
+            <PendingPhotoPicker files={photos} onChange={setPhotos} maxFiles={availablePhotoSlots} />
+          </div>
+        )}
+
+        {!existingEvent && (
+          <>
+            <div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowMore((previous) => !previous)}
+                aria-expanded={showMore}
+              >
+                {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                {showMore ? 'Hide details' : 'Location and more details'}
+              </button>
+            </div>
+            {showMore && (
+              <>
                 <div className="field">
-                  <label htmlFor="outing-time">Time (optional)</label>
+                  <label htmlFor="outing-title">Memory title (optional)</label>
                   <input
-                    id="outing-time"
-                    type="time"
+                    id="outing-title"
                     className="input"
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                    placeholder={subjectName || 'e.g. Friday movie night'}
                   />
                 </div>
-              </div>
+                <div className="form-row-2">
+                  <SubjectCombobox
+                    id="outing-place"
+                    label="Place (optional)"
+                    placeholder="Search or add a place..."
+                    valueId={placeId}
+                    valueName={placeName}
+                    filterKind="place"
+                    defaultCreateKind="place"
+                    onChange={setChosenPlace}
+                  />
+                  <div className="field">
+                    <label htmlFor="outing-time">Time (optional)</label>
+                    <input id="outing-time" type="time" className="input" value={time}
+                      onChange={(event) => setTime(event.target.value)} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="outing-notes">Notes (optional)</label>
+                  <textarea id="outing-notes" className="textarea" value={notes}
+                    onChange={(event) => setNotes(event.target.value)} />
+                </div>
+                <TagsPickerField tagIds={tagIds} onChange={setTagIds} />
+              </>
+            )}
+          </>
+        )}
+      </fieldset>
 
-              <div className="field">
-                <label htmlFor="outing-notes">Notes (optional)</label>
-                <textarea
-                  id="outing-notes"
-                  className="textarea"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Any details worth remembering..."
-                />
-              </div>
-
-              <TagsPickerField tagIds={tagIds} onChange={setTagIds} />
-            </>
-          )}
-        </>
-      )}
-
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-
+      {error && <div className="form-error" role="alert">{error}</div>}
       <div className="modal-footer">
-        <span className="modal-shortcut-hint" aria-hidden="true">
-          ⌘/Ctrl + Enter to save
-        </span>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
+        <span className="modal-shortcut-hint" aria-hidden="true">⌘/Ctrl + Enter to save</span>
+        <div className="flex gap-2.5">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+            {unconfirmedSave ? 'Close' : 'Cancel'}
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving
-              ? 'Saving...'
-              : existingEvent
-                ? pendingReviewCount === 2
-                  ? 'Save 2 reviews'
-                  : pendingReviewCount === 1
-                    ? 'Save review'
-                    : 'Save'
-                : pendingReviewCount === 2
-                  ? 'Save memory + 2 reviews'
-                  : pendingReviewCount === 1
-                    ? 'Save memory + review'
-                    : 'Save memory'}
+          <button ref={retryButtonRef} type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Saving…' : unconfirmedSave ? 'Retry save' : saveLabel}
           </button>
         </div>
       </div>

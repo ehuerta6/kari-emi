@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { ContentType } from '../types/domain';
 import { useStore } from '../data/store';
 import { Modal } from './modals/Modal';
@@ -33,6 +33,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   onClose,
 }) => {
   const { getSubjectTypeLabel } = useStore();
+  const [savingOuting, setSavingOuting] = useState(false);
 
   let title = 'Log memory';
   let maxWidth = 530;
@@ -54,7 +55,13 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   }
 
   return (
-    <Modal title={title} titleId="entity-modal-title" maxWidth={maxWidth} onClose={onClose}>
+    <Modal
+      title={title}
+      titleId="entity-modal-title"
+      maxWidth={maxWidth}
+      onClose={onClose}
+      dismissDisabled={savingOuting}
+    >
       {editor.kind === 'outing' && (
         <OutingLogForm
           key={editor.existingEvent?.id ?? editor.defaultSubjectId ?? editor.defaultPlaceId ?? 'new-memory'}
@@ -64,6 +71,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
           defaultPlaceId={editor.defaultPlaceId}
           defaultTitle={editor.defaultTitle}
           onClose={onClose}
+          onSavingChange={setSavingOuting}
         />
       )}
       {editor.kind === 'event' && (

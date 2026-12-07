@@ -42,11 +42,19 @@ export const EventForm: React.FC<EventFormProps> = ({
   const [time, setTime] = useState(instantToLocalTimeInput(existing?.startsAt));
   const [placeId, setPlaceId] = useState(initialPlaceId);
   const [placeName, setPlaceName] = useState(initialPlace?.name ?? '');
+  const [item, setItem] = useState(() => {
+    const selected = data.subjects.find((subject) => subject.id === existing?.subjectId);
+    return { subjectId: selected?.id ?? '', subjectName: selected?.name ?? existing?.subjectName ?? '' };
+  });
+  const [itemChanged, setItemChanged] = useState(false);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [showMore, setShowMore] = useState<boolean>(
     Boolean(
-      existing && (existing.placeId || existing.notes || existing.tagIds.length > 0 || existing.startsAt)
+      existing && (
+        existing.placeId || existing.subjectId || existing.subjectName ||
+        existing.notes || existing.tagIds.length > 0 || existing.startsAt
+      )
     ) || Boolean(defaultPlaceId)
   );
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +111,10 @@ export const EventForm: React.FC<EventFormProps> = ({
       date: date || undefined,
       startsAt,
       placeId: placeId || undefined,
+      ...(itemChanged ? {
+        subjectId: item.subjectId || undefined,
+        subjectName: item.subjectName.trim() || undefined,
+      } : {}),
       notes: notes.trim() || undefined,
       tagIds,
     };
@@ -196,6 +208,21 @@ export const EventForm: React.FC<EventFormProps> = ({
 
       {showMore && (
         <>
+          {existing && status === 'done' && (
+            <SubjectCombobox
+              id="evt-subject"
+              label="What did you do? (optional)"
+              placeholder="Search a saved item or type a name..."
+              valueId={item.subjectId}
+              valueName={item.subjectName}
+              allowFreeText
+              defaultCreateKind="movie"
+              onChange={(next) => {
+                setItem(next);
+                setItemChanged(true);
+              }}
+            />
+          )}
           <div className="field">
             <label htmlFor="evt-time">Time (optional)</label>
             <input

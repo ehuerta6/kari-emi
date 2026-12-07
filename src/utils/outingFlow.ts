@@ -18,17 +18,21 @@ export function inferEventReviewContext(
   subjectMap: Map<string, SubjectRecord>,
   currentUserId: MemberId | null
 ): EventReviewContext {
+  const featuredSubject = event.subjectId ? subjectMap.get(event.subjectId) : undefined;
   const firstReview = eventReviews[0];
   const fallbackPlace = event.placeId ? subjectMap.get(event.placeId) : undefined;
+  const defaultSubjectId = featuredSubject?.id ??
+    (firstReview ? firstReview.subjectId : event.subjectName ? undefined : fallbackPlace?.id);
+  const defaultSubjectName = featuredSubject?.name ?? firstReview?.subjectName ??
+    event.subjectName ?? fallbackPlace?.name ?? event.title;
+  const matchingReviews = eventReviews.filter((review) =>
+    review.subjectId && defaultSubjectId
+      ? review.subjectId === defaultSubjectId
+      : review.subjectName.trim().toLowerCase() === defaultSubjectName.trim().toLowerCase()
+  );
 
-  const defaultSubjectId = firstReview?.subjectId ?? fallbackPlace?.id;
-  const defaultSubjectName =
-    firstReview?.subjectName ??
-    (defaultSubjectId ? subjectMap.get(defaultSubjectId)?.name : undefined) ??
-    fallbackPlace?.name;
-
-  const hasKari = eventReviews.some((r) => r.authorId === 'kari');
-  const hasEmi = eventReviews.some((r) => r.authorId === 'emi');
+  const hasKari = matchingReviews.some((r) => r.authorId === 'kari');
+  const hasEmi = matchingReviews.some((r) => r.authorId === 'emi');
 
   let missingAuthorId: MemberId | null = null;
   if (hasKari && !hasEmi) missingAuthorId = 'emi';
@@ -80,6 +84,21 @@ export interface OutingReviewInput {
   text?: string;
   date: string;
   tagIds: string[];
+}
+
+export type OutingSubjectDraft = Pick<
+  SubjectRecord,
+  'name' | 'kind' | 'tmdbId' | 'tmdbMediaType' | 'releaseYear' | 'posterPath'
+>;
+
+export interface OutingSaveInput {
+  eventId: string;
+  event?: Pick<
+    EventRecord,
+    'title' | 'date' | 'startsAt' | 'placeId' | 'subjectId' | 'subjectName' | 'notes' | 'tagIds'
+  >;
+  subject?: OutingSubjectDraft & { id: string; parentPlaceId?: string };
+  reviews: Array<OutingReviewInput & { id: string }>;
 }
 
 export function hasMemberReviewContent(draft: MemberReviewDraft): boolean {

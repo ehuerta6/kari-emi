@@ -140,6 +140,7 @@ export const App: React.FC = () => {
   const [movieTryFilter, setMovieTryFilter] = useState<MovieTryFilter>('all');
   const [movieSortMode, setMovieSortMode] = useState<MovieSortMode>('recent');
   const [timelineFilter, setTimelineFilter] = useState<TimelineItemFilter>('all');
+  const [focusedTimelineEventId, setFocusedTimelineEventId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
   const [showTagDrawer, setShowTagDrawer] = useState(false);
@@ -260,6 +261,7 @@ export const App: React.FC = () => {
       const next = parseHashRoute(window.location.hash);
       setTab(next.tab);
       setSelectedSubjectId(next.subjectId);
+      if (next.tab !== 'timeline') setFocusedTimelineEventId(null);
       setOpenHeaderMenu(null);
       setSearchQuery('');
       setSelectedTagId(null);
@@ -332,6 +334,16 @@ export const App: React.FC = () => {
   const selectedTagId = tagFilterId && tagMap.has(tagFilterId) ? tagFilterId : null;
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
   const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e])), [data.events]);
+  const reviewsByEvent = useMemo(() => {
+    const grouped = new Map<string, typeof data.reviews>();
+    for (const review of data.reviews) {
+      if (!review.eventId) continue;
+      const group = grouped.get(review.eventId);
+      if (group) group.push(review);
+      else grouped.set(review.eventId, [review]);
+    }
+    return grouped;
+  }, [data.reviews]);
 
   // Reconcile deep-linked movie URLs if opened via legacy #/places/<movieId>
   useEffect(() => {
@@ -391,10 +403,12 @@ export const App: React.FC = () => {
     return searchableParts.some((p) => p?.toLowerCase().includes(q));
   };
 
-  const navigateTo = (next: CozyTab) => {
+  const navigateTo = (next: CozyTab, compareFilter: ReviewCompareFilter = 'all') => {
     const isChangingTab = next !== tab || Boolean(selectedSubjectId);
     setSelectedSubjectId(null);
     setTab(next);
+    setReviewCompareFilter(compareFilter);
+    setFocusedTimelineEventId(null);
     setOpenHeaderMenu(null);
     clearFilters();
     if (isChangingTab) {
@@ -428,18 +442,8 @@ export const App: React.FC = () => {
   };
 
   const openTimelineEvent = (eventId: string) => {
-    setSelectedSubjectId(null);
-    setTab('timeline');
-    setTimelineFilter('all');
-    setOpenHeaderMenu(null);
-    const nextHash = buildHashRoute('timeline', null);
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    }
-    window.setTimeout(() => {
-      const el = document.getElementById(`timeline-event-${eventId}`);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 240);
+    navigateTo('timeline');
+    setFocusedTimelineEventId(eventId);
   };
 
   const openQuickEditor = (nextEditor: EditorState) => {
@@ -537,19 +541,25 @@ export const App: React.FC = () => {
       return b.createdAt.localeCompare(a.createdAt);
     });
 
-  const doneEvents = data.events
-    .filter(
-      (e) =>
-        e.status === 'done' &&
-        matchesTagAndSearch(e.tagIds, [
-          e.title,
-          e.notes,
-          e.placeId ? subjectMap.get(e.placeId)?.name : undefined,
-        ])
-    )
-    .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
-
-  const doneEventIds = new Set(data.events.filter((e) => e.status === 'done').map((e) => e.id));
+  const datedMemories = data.events.filter((e) => e.status === 'done' && getEventCalendarDate(e));
+  const doneEventIds = new Set(datedMemories.map((e) => e.id));
+  const doneEvents = datedMemories.filter((event) => {
+    const linkedReviews = reviewsByEvent.get(event.id) ?? [];
+    return matchesTagAndSearch(
+      [...event.tagIds, ...linkedReviews.flatMap((review) => review.tagIds)],
+      [
+        event.title,
+        event.notes,
+        event.subjectId ? subjectMap.get(event.subjectId)?.name : undefined,
+        event.placeId ? subjectMap.get(event.placeId)?.name : undefined,
+        ...linkedReviews.flatMap((review) => [
+          review.subjectName,
+          review.text,
+          profiles[review.authorId].name,
+        ]),
+      ]
+    );
+  });
 
   const filteredDatedSubjects = data.subjects
     .filter((s) => {
@@ -587,18 +597,19 @@ export const App: React.FC = () => {
   );
 
   const timelineEvents = doneEvents.filter((event) => {
-    if (!getEventCalendarDate(event)) return false;
     if (timelineFilter === 'all' || timelineFilter === 'events') return true;
+    const linkedSubject = event.subjectId ? subjectMap.get(event.subjectId) : undefined;
+    if (timelineFilter === 'places') return Boolean(event.placeId || linkedSubject?.kind === 'place');
     if (timelineFilter !== 'movies') return false;
 
     return (
+      getSubjectReviewBucket(linkedSubject?.kind) === 'movies' ||
       event.tagIds.some((id) => MOVIE_TAG_NAMES.has(tagMap.get(id)?.name.toLowerCase() ?? '')) ||
-      data.reviews.some(
+      Boolean(reviewsByEvent.get(event.id)?.some(
         (review) =>
-          review.eventId === event.id &&
           review.subjectId &&
           getSubjectReviewBucket(subjectMap.get(review.subjectId)?.kind) === 'movies'
-      )
+      ))
     );
   });
   const timelineSubjects =
@@ -1136,6 +1147,7 @@ export const App: React.FC = () => {
                   )
                 }
                 onOpenSubject={openSubjectDetail}
+                onOpenEvent={openTimelineEvent}
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
               />
@@ -1166,10 +1178,9 @@ export const App: React.FC = () => {
                 onRequestDelete={setDeletePrompt}
                 onDeleteEvent={deleteEvent}
                 onDeleteReview={deleteReview}
-                onNavigateReviews={(openMissingMine) => {
-                  if (openMissingMine) setReviewCompareFilter('missing_mine');
-                  navigateTo('reviews');
-                }}
+                onNavigateReviews={(openMissingMine) =>
+                  navigateTo('reviews', openMissingMine ? 'missing_mine' : 'all')
+                }
                 onOpenDatePicker={() => setPickerMode('all')}
                 toolbar={renderCompactToolbar('Search plans or reviews...')}
               />
@@ -1225,6 +1236,7 @@ export const App: React.FC = () => {
                   standaloneReviews={timelineReviews}
                   subjectMap={subjectMap}
                   eventMap={eventMap}
+                  focusedEventId={focusedTimelineEventId}
                   resolveTags={resolveTags}
                   activeTagId={selectedTagId}
                   onTagClick={handleTagClick}

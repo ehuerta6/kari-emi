@@ -7,6 +7,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Star,
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ interface SubjectDetailViewProps {
   subject: SubjectRecord;
   onBack: () => void;
   onOpenSubject: (subjectId: string) => void;
+  onOpenEvent: (eventId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (payload: {
     title: string;
@@ -38,6 +40,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   subject,
   onBack,
   onOpenSubject,
+  onOpenEvent,
   onOpenEditor,
   onRequestDelete,
 }) => {
@@ -71,12 +74,15 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const menuItems = data.subjects
     .filter((s) => s.parentPlaceId === subject.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const linkedEvents = data.events
-    .filter((e) => e.placeId === subject.id)
-    .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
   const linkedReviews = data.reviews
     .filter((r) => r.subjectId === subject.id)
     .sort((a, b) => b.date.localeCompare(a.date));
+  const reviewedEventIds = new Set(linkedReviews.map((review) => review.eventId));
+  const linkedEvents = data.events
+    .filter((event) =>
+      event.placeId === subject.id || event.subjectId === subject.id || reviewedEventIds.has(event.id)
+    )
+    .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
   const linkedPreferences = data.preferences
     .filter((p) => p.subjectId === subject.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -188,13 +194,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             }
           >
             <Check size={13} />
-            {isWantToTry
-              ? isMovie
-                ? 'Log as watched'
-                : 'Log visit'
-              : isMovie
-                ? 'Log rewatch'
-                : 'Log visit'}
+            {isMovie
+              ? isWantToTry ? 'Log as watched' : 'Log rewatch'
+              : subject.kind === 'place' ? 'Log visit' : 'Log memory'}
           </button>
           {!isWantToTry && (
             <button
@@ -299,6 +301,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             activeTagId={null}
             onTagClick={() => {}}
             onOpenSubject={onOpenSubject}
+            onOpenEvent={onOpenEvent}
             onOpenEditor={onOpenEditor}
             onDeleteReview={(rev) =>
               onRequestDelete({
@@ -312,7 +315,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         )}
       </section>
 
-      {subject.kind === 'place' && (
+      {(subject.kind === 'place' || linkedEvents.length > 0) && (
         <section className="detail-section">
           <div className="detail-section-header">
             <h2 className="detail-section-title">
@@ -464,23 +467,25 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         <section className="detail-section">
           <div className="detail-section-header">
             <h2 className="detail-section-title">
-              Events here
+              {subject.kind === 'place' ? 'Events here' : isMovie ? 'Watch history' : 'Memories'}
               <span className="section-count">{linkedEvents.length}</span>
             </h2>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() =>
-                onOpenEditor({
-                  kind: 'event',
-                  defaultStatus: 'pending',
-                  defaultPlaceId: subject.id,
-                })
-              }
-            >
-              <Plus size={13} />
-              New plan here
-            </button>
+            {subject.kind === 'place' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  onOpenEditor({
+                    kind: 'event',
+                    defaultStatus: 'pending',
+                    defaultPlaceId: subject.id,
+                  })
+                }
+              >
+                <Plus size={13} />
+                New plan here
+              </button>
+            )}
           </div>
           {linkedEvents.length === 0 ? (
             <div className="empty-state" aria-live="polite">
@@ -492,7 +497,13 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 <article key={ev.id} className="compact-row">
                   <div className="compact-row-main">
                     <div className="compact-row-headline">
-                      <h3 className="compact-row-title">{ev.title}</h3>
+                      <h3 className="compact-row-title">
+                        {ev.status === 'done' && getEventCalendarDate(ev) ? (
+                          <button type="button" className="card-title-btn" onClick={() => onOpenEvent(ev.id)}>
+                            {ev.title}
+                          </button>
+                        ) : ev.title}
+                      </h3>
                       <span className={`status-badge ${ev.status === 'done' ? 'done' : ''}`}>
                         {ev.status === 'done' ? 'Event' : 'Plan'}
                       </span>
@@ -503,6 +514,21 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     {ev.notes && <p className="compact-row-sub">{ev.notes}</p>}
                   </div>
                   <div className="compact-row-actions">
+                    {ev.status === 'done' && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Add review for ${ev.title}`}
+                        onClick={() => onOpenEditor({
+                          kind: 'review',
+                          defaultEventId: ev.id,
+                          defaultSubjectId: subject.id,
+                        })}
+                      >
+                        <Star size={12} />
+                        Add review
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"

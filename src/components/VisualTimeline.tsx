@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ArrowDownRight,
   CalendarRange,
@@ -48,6 +48,7 @@ interface VisualTimelineProps {
   standaloneReviews: ReviewRecord[];
   subjectMap: Map<string, SubjectRecord>;
   eventMap?: Map<string, EventRecord>;
+  focusedEventId?: string | null;
   resolveTags: (ids: string[]) => TagRecord[];
   activeTagId: string | null;
   onTagClick: (tagId: string) => void;
@@ -74,6 +75,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   standaloneReviews,
   subjectMap,
   eventMap,
+  focusedEventId,
   resolveTags,
   activeTagId,
   onTagClick,
@@ -87,6 +89,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   onClearFilters,
 }) => {
   const { profiles, currentUserId, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
+
+  useEffect(() => {
+    if (!focusedEventId) return;
+    const title = document.getElementById(`timeline-event-title-${focusedEventId}`);
+    title?.focus({ preventScroll: true });
+    title?.scrollIntoView({ block: 'center' });
+  }, [focusedEventId]);
 
   const entries: TimelineEntry[] = [];
   for (const ev of events) {
@@ -238,10 +247,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               if (entry.kind === 'event') {
                 const ev = entry.event;
                 const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
+                const subject = ev.subjectId ? subjectMap.get(ev.subjectId) : undefined;
                 const linkedReviews = allReviews.filter((r) => r.eventId === ev.id);
                 const reviewCtx = inferEventReviewContext(ev, linkedReviews, subjectMap, currentUserId);
-                const primaryMovieSubject = linkedReviews
-                  .map((r) => (r.subjectId ? subjectMap.get(r.subjectId) : undefined))
+                const primaryMovieSubject = [
+                  subject,
+                  ...linkedReviews.map((r) => (r.subjectId ? subjectMap.get(r.subjectId) : undefined)),
+                ]
                   .find((sub) => sub && isMovieSubject(sub, getSubjectReviewBucket));
                 const tags = resolveTags(ev.tagIds);
                 nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
@@ -307,7 +319,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                         />
                       )}
                       <div className="min-w-0 flex-1">
-                        <h3 className="card-title">{ev.title}</h3>
+                        <h3 className="card-title" id={`timeline-event-title-${ev.id}`} tabIndex={-1}>
+                          {ev.title}
+                        </h3>
                         {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
                       </div>
                     </div>
@@ -316,16 +330,27 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
                     )}
 
-                    {place && (
+                    {(subject || place) && (
                       <div className="link-pills-row">
-                        <button
-                          type="button"
-                          className="entity-link-pill clickable"
-                          onClick={() => onOpenSubject(place.id)}
-                        >
-                          <MapPin size={11} />
-                          {place.name}
-                        </button>
+                        {subject && subject.id !== place?.id && (
+                          <button
+                            type="button"
+                            className="entity-link-pill clickable"
+                            onClick={() => onOpenSubject(subject.id)}
+                          >
+                            {formatTitleWithYear(subject.name, subject.releaseYear)}
+                          </button>
+                        )}
+                        {place && (
+                          <button
+                            type="button"
+                            className="entity-link-pill clickable"
+                            onClick={() => onOpenSubject(place.id)}
+                          >
+                            <MapPin size={11} />
+                            {place.name}
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -391,7 +416,11 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 );
               } else if (entry.kind === 'subject') {
                 const sub = entry.subject;
-                const linkedReviews = allReviews.filter((r) => r.subjectId === sub.id);
+                const linkedReviews = allReviews.filter((review) => {
+                  if (review.subjectId !== sub.id) return false;
+                  const event = review.eventId ? eventMap?.get(review.eventId) : undefined;
+                  return !event || event.status !== 'done' || !getEventCalendarDate(event);
+                });
                 const tags = resolveTags(sub.tagIds);
                 const isMovie = isMovieSubject(sub, getSubjectReviewBucket);
                 const placeLocations = getPlaceLocations(sub);

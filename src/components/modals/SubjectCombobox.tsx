@@ -6,9 +6,14 @@ import {
   searchTmdbTitles,
   type TmdbSearchMatch,
 } from '../../lib/tmdb';
-import type { SubjectKind } from '../../types/domain';
+import type { SubjectKind, SubjectRecord } from '../../types/domain';
 import { sortSubjectsNewestFirst } from '../../utils/subjects';
 import { MoviePoster } from '../MoviePoster';
+
+type SubjectDraft = Pick<
+  SubjectRecord,
+  'name' | 'kind' | 'tmdbId' | 'tmdbMediaType' | 'releaseYear' | 'posterPath'
+>;
 
 interface SubjectComboboxProps {
   id: string;
@@ -22,6 +27,8 @@ interface SubjectComboboxProps {
   required?: boolean;
   autoFocus?: boolean;
   hint?: string;
+  draftSelected?: boolean;
+  onDraftSubject?: (draft: SubjectDraft) => void;
   onChange: (next: { subjectId: string; subjectName: string }) => void;
 }
 
@@ -37,6 +44,8 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   required = false,
   autoFocus = false,
   hint,
+  draftSelected = false,
+  onDraftSubject,
   onChange,
 }) => {
   const {
@@ -47,9 +56,11 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     createSubject,
   } = useStore();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [createKind, setCreateKind] = useState<SubjectKind>(filterKind ?? defaultCreateKind);
 
   // Live TMDB search when creating a Movie/Show inline
@@ -79,10 +90,18 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     if (!trimmed) return false;
     return data.subjects.some(
       (s) =>
-        (!filterKind || s.kind === filterKind) &&
+        s.kind === effectiveCreateKind &&
         s.name.toLowerCase() === trimmed.toLowerCase()
     );
-  }, [data.subjects, filterKind, trimmed]);
+  }, [data.subjects, effectiveCreateKind, trimmed]);
+
+  const canCreate = Boolean(trimmed && !valueId && !draftSelected);
+
+  const closePopup = (restoreFocus = false) => {
+    if (restoreFocus) inputRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+    setActiveIndex(-1);
+  };
 
   // Close on outside click so interactive controls inside the panel work reliably
   useEffect(() => {
@@ -99,7 +118,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
   // Debounced TMDB lookup when typing a new movie/show inline
   useEffect(() => {
-    if (!open || !isMovieCreateKind || hasExactMatch || trimmed.length < 2) {
+    if (!open || !canCreate || !isMovieCreateKind || hasExactMatch || trimmed.length < 2) {
       setTmdbLoading(false);
       return;
     }
@@ -125,7 +144,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, isMovieCreateKind, hasExactMatch, trimmed]);
+  }, [open, canCreate, isMovieCreateKind, hasExactMatch, trimmed]);
 
   const clampedActiveIndex =
     open && activeIndex >= 0 && activeIndex < candidates.length ? activeIndex : -1;
@@ -139,7 +158,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
   const handleInputChange = (nextText: string) => {
     const normalized = nextText.trim().toLowerCase();
-    const matches = normalized
+    const matches = normalized && !onDraftSubject
       ? data.subjects.filter(
           (s) => (!filterKind || s.kind === filterKind) && s.name.toLowerCase() === normalized
         )
@@ -149,8 +168,15 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     } else {
       onChange({ subjectId: '', subjectName: nextText });
     }
+    setCreateError(null);
     setActiveIndex(-1);
     setOpen(true);
+  };
+
+  const selectSubject = (subject: SubjectRecord) => {
+    onChange({ subjectId: subject.id, subjectName: subject.name });
+    setCreateError(null);
+    closePopup(true);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -171,43 +197,38 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       } else if (candidates.length > 0) {
         setActiveIndex((prev) => (prev <= 0 ? candidates.length - 1 : prev - 1));
       }
-    } else if (e.key === 'Home' && open && candidates.length > 0) {
-      e.preventDefault();
-      setActiveIndex(0);
-    } else if (e.key === 'End' && open && candidates.length > 0) {
-      e.preventDefault();
-      setActiveIndex(candidates.length - 1);
     } else if (e.key === 'Enter' && open && clampedActiveIndex >= 0) {
       e.preventDefault();
-      const chosen = candidates[clampedActiveIndex];
-      onChange({ subjectId: chosen.id, subjectName: chosen.name });
-      setOpen(false);
-      setActiveIndex(-1);
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault();
-      e.stopPropagation();
-      setOpen(false);
-      setActiveIndex(-1);
+      selectSubject(candidates[clampedActiveIndex]);
     }
   };
 
   const handleCreateInline = async (tmdbMatch?: TmdbSearchMatch) => {
-    if ((!trimmed && !tmdbMatch) || creating) return;
+    if (!canCreate || hasExactMatch || creating) return;
+    const draft: SubjectDraft = {
+      name: tmdbMatch ? tmdbMatch.title : trimmed,
+      kind: effectiveCreateKind,
+      tmdbId: tmdbMatch?.tmdbId,
+      tmdbMediaType: tmdbMatch?.mediaType,
+      releaseYear: tmdbMatch?.releaseYear,
+      posterPath: tmdbMatch?.posterPath,
+    };
+    if (onDraftSubject) {
+      onDraftSubject(draft);
+      closePopup(true);
+      return;
+    }
+
+    inputRef.current?.focus({ preventScroll: true });
     setCreating(true);
+    setCreateError(null);
     try {
-      const created = await createSubject({
-        name: tmdbMatch ? tmdbMatch.title : trimmed,
-        kind: effectiveCreateKind,
-        tmdbId: tmdbMatch?.tmdbId,
-        tmdbMediaType: tmdbMatch?.mediaType,
-        releaseYear: tmdbMatch?.releaseYear,
-        posterPath: tmdbMatch?.posterPath,
-        tagIds: [],
-      });
+      const created = await createSubject({ ...draft, tagIds: [] });
       if (created) {
         onChange({ subjectId: created.id, subjectName: created.name });
-        setOpen(false);
-        setActiveIndex(-1);
+        closePopup(Boolean(containerRef.current?.contains(document.activeElement)));
+      } else {
+        setCreateError('Could not save this item. Try again.');
       }
     } finally {
       setCreating(false);
@@ -216,13 +237,29 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
   const visibleTmdbMatches =
     isMovieCreateKind && !hasExactMatch && tmdbQueryLoaded === trimmed ? tmdbMatches : [];
-  const showListbox = Boolean(open && (candidates.length > 0 || (trimmed && !hasExactMatch)));
+  const showListbox = open && candidates.length > 0;
+  const showCreatePanel = open && canCreate;
+  const showHint = Boolean(valueId || draftSelected || (trimmed ? allowFreeText : hint));
 
   return (
-    <div ref={containerRef} className="field" style={{ position: 'relative' }}>
-      <label htmlFor={id}>{label}</label>
+    <div
+      ref={containerRef}
+      className="field"
+      style={{ position: 'relative' }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) closePopup();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closePopup(true);
+      }}
+    >
+      <label id={`${id}-label`} htmlFor={id}>{label}</label>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <input
+          ref={inputRef}
           id={id}
           className="input select-combobox"
           style={{ paddingRight: 34 }}
@@ -232,13 +269,15 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
           onFocus={() => setOpen(true)}
           placeholder={placeholder}
           required={required}
+          readOnly={creating}
           data-autofocus={autoFocus ? '' : undefined}
           autoComplete="off"
           role="combobox"
           aria-expanded={showListbox}
-          aria-controls={`${id}-listbox`}
+          aria-controls={showListbox ? `${id}-listbox` : undefined}
           aria-autocomplete="list"
           aria-activedescendant={activeOptionId}
+          aria-describedby={showHint ? `${id}-hint` : undefined}
         />
         {valueName ? (
           <button
@@ -246,10 +285,11 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             className="icon-btn"
             style={{ position: 'absolute', right: 4, width: 26, height: 26 }}
             aria-label="Clear selection"
+            disabled={creating}
             onClick={() => {
               onChange({ subjectId: '', subjectName: '' });
-              setOpen(false);
-              setActiveIndex(-1);
+              setCreateError(null);
+              closePopup(true);
             }}
           >
             <X size={13} />
@@ -269,7 +309,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       </div>
 
       {valueId && (
-        <span className="field-hint">
+        <span className="field-hint" id={`${id}-hint`}>
           Linked to saved{' '}
           {getSubjectTypeLabel(
             data.subjects.find((s) => s.id === valueId)?.kind ?? 'other'
@@ -277,21 +317,25 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
           .
         </span>
       )}
-      {!valueId && trimmed && allowFreeText && (
-        <span className="field-hint">
-          Will be saved as plain text, or save it as a reusable item below.
+      {draftSelected && (
+        <span className="field-hint" id={`${id}-hint`}>A new reusable item will be saved with this memory.</span>
+      )}
+      {!valueId && !draftSelected && trimmed && allowFreeText && (
+        <span className="field-hint" id={`${id}-hint`}>
+          Use this name as plain text or add a reusable item.
         </span>
       )}
-      {!valueId && !trimmed && hint && <span className="field-hint">{hint}</span>}
+      {!valueId && !draftSelected && !trimmed && hint && (
+        <span className="field-hint" id={`${id}-hint`}>{hint}</span>
+      )}
 
-      {showListbox && (
+      {(showListbox || showCreatePanel) && (
         <div
-          id={`${id}-listbox`}
-          role="listbox"
           className="absolute top-[calc(100%+4px)] left-0 right-0 z-40 bg-surface border border-border-strong rounded-[14px] shadow-float p-2 flex flex-col gap-1 max-h-[300px] overflow-y-auto"
+          onMouseDown={(e) => e.preventDefault()}
         >
-          {candidates.length > 0 && (
-            <div className="flex flex-col gap-0.5">
+          {showListbox && (
+            <div id={`${id}-listbox`} role="listbox" aria-labelledby={`${id}-label`} className="flex flex-col gap-0.5">
               {candidates.map((sub, idx) => {
                 const isHighlighted = idx === clampedActiveIndex;
                 return (
@@ -299,6 +343,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                     key={sub.id}
                     id={`${id}-opt-${sub.id}`}
                     type="button"
+                    tabIndex={-1}
                     role="option"
                     aria-selected={valueId === sub.id}
                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[10px] border-0 text-left text-[0.84rem] transition-colors ${
@@ -308,11 +353,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                     }`}
                     style={{ fontWeight: valueId === sub.id ? 600 : 500 }}
                     onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => {
-                      onChange({ subjectId: sub.id, subjectName: sub.name });
-                      setOpen(false);
-                      setActiveIndex(-1);
-                    }}
+                    onClick={() => selectSubject(sub)}
                   >
                     <span className="truncate">{formatTitleWithYear(sub.name, sub.releaseYear)}</span>
                     <span className="text-[0.72rem] text-ink-muted shrink-0">
@@ -329,7 +370,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             </div>
           )}
 
-          {trimmed && !hasExactMatch && (
+          {showCreatePanel && (
             <div
               className={`flex flex-col gap-2 ${
                 candidates.length > 0 ? 'border-t border-border pt-2 mt-1' : ''
@@ -353,6 +394,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                           type="button"
                           className={`tag-chip ${active ? 'active' : ''}`}
                           aria-pressed={active}
+                          disabled={creating}
                           onClick={() => setCreateKind(t.slug)}
                         >
                           {t.label}
@@ -364,7 +406,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
               )}
 
               {isMovieCreateKind && tmdbLoading && (
-                <div className="flex items-center gap-1.5 px-1 text-[0.75rem] text-ink-muted">
+                <div role="status" className="flex items-center gap-1.5 px-1 text-[0.75rem] text-ink-muted">
                   <Loader2 size={12} className="animate-spin" />
                   Searching TMDB for “{trimmed}”...
                 </div>
@@ -400,17 +442,22 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 </div>
               )}
 
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm w-full justify-start"
-                disabled={creating}
-                onClick={() => void handleCreateInline()}
-              >
-                <Plus size={13} />
-                {creating
-                  ? 'Saving...'
-                  : `Save “${trimmed}” as ${getSubjectTypeLabel(effectiveCreateKind).toLowerCase()}`}
-              </button>
+              {hasExactMatch ? (
+                <span className="field-hint">Select the matching item above to reuse it.</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm w-full justify-start"
+                  disabled={creating}
+                  onClick={() => void handleCreateInline()}
+                >
+                  <Plus size={13} />
+                  {creating
+                    ? 'Saving...'
+                    : `${onDraftSubject ? 'Use' : 'Save'} “${trimmed}” as ${getSubjectTypeLabel(effectiveCreateKind).toLowerCase()}`}
+                </button>
+              )}
+              {createError && <span className="field-hint" role="alert">{createError}</span>}
             </div>
           )}
         </div>

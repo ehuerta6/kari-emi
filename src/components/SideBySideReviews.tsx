@@ -8,7 +8,7 @@ import type {
   SubjectRecord,
   TagRecord,
 } from '../types/domain';
-import { formatCalendarDate } from '../utils/dates';
+import { formatCalendarDate, getEventCalendarDate } from '../utils/dates';
 import { isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { HalfStarDisplay } from './HalfStarRating';
@@ -103,7 +103,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
       groupMap.set(key, group);
     } else {
       if (rev.date > group.latestDate) group.latestDate = rev.date;
-      if (!group.eventId && rev.eventId) group.eventId = rev.eventId;
+      if (rev.eventId !== group.eventId) group.eventId = undefined;
       for (const tid of rev.tagIds) {
         if (!group.tagIds.includes(tid)) group.tagIds.push(tid);
       }
@@ -218,7 +218,9 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
 
     return (
       <div className={`sbs-col sbs-col-${memberId}`}>
-        {memberReviews.map((rev, idx) => (
+        {memberReviews.map((rev, idx) => {
+          const linkedEvent = rev.eventId ? eventMap.get(rev.eventId) : undefined;
+          return (
           <div key={rev.id} className={idx > 0 ? 'sbs-multi-entry' : ''}>
             <div className="sbs-col-header">
               <div className="sbs-col-header-left">
@@ -253,9 +255,25 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
             <div className="sbs-col-body">
               <HalfStarDisplay rating={rev.rating} />
               {rev.text && <p>{rev.text}</p>}
+              {linkedEvent && (
+                <div className="sbs-meta-line">
+                  {onOpenEvent && linkedEvent.status === 'done' && getEventCalendarDate(linkedEvent) ? (
+                    <button
+                      type="button"
+                      className="inline-place-link"
+                      onClick={() => onOpenEvent(linkedEvent.id)}
+                    >
+                      {linkedEvent.title}
+                    </button>
+                  ) : (
+                    <span>{linkedEvent.title}</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   };
@@ -264,7 +282,6 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
     <div className="card-stack">
       {visibleGroups.map((group) => {
         const linkedSub = group.subjectId ? subjectMap.get(group.subjectId) : undefined;
-        const linkedEvent = group.eventId ? eventMap.get(group.eventId) : undefined;
         const groupTags = resolveTags(group.tagIds);
         const signal = getComparisonSignal(group.kariReviews, group.emiReviews);
         const isMovie = Boolean(
@@ -302,22 +319,9 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                       <span className={`sbs-consensus-pill ${signal.tone}`}>{signal.label}</span>
                     )}
                   </div>
-                  <div className="sbs-meta-line">
-                    {linkedSub && <span>{getSubjectTypeLabel(linkedSub.kind)}</span>}
-                    {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
-                    {linkedEvent &&
-                      (onOpenEvent ? (
-                        <button
-                          type="button"
-                          className="inline-place-link"
-                          onClick={() => onOpenEvent(linkedEvent.id)}
-                        >
-                          {linkedEvent.title}
-                        </button>
-                      ) : (
-                        <span>{linkedEvent.title}</span>
-                      ))}
-                  </div>
+                  {linkedSub && (
+                    <div className="sbs-meta-line">{getSubjectTypeLabel(linkedSub.kind)}</div>
+                  )}
                 </div>
               </div>
 

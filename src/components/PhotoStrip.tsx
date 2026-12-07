@@ -245,12 +245,14 @@ interface PendingPhotoPickerProps {
   files: File[];
   onChange: (nextFiles: File[]) => void;
   disabled?: boolean;
+  maxFiles?: number;
 }
 
 export const PendingPhotoPicker: React.FC<PendingPhotoPickerProps> = ({
   files,
   onChange,
   disabled = false,
+  maxFiles = MAX_ENTITY_PHOTOS,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [previews, setPreviews] = useState<Array<{ file: File; url: string }>>([]);
@@ -267,7 +269,7 @@ export const PendingPhotoPicker: React.FC<PendingPhotoPickerProps> = ({
     const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (picked.length === 0) return;
-    const remaining = Math.max(0, MAX_ENTITY_PHOTOS - files.length);
+    const remaining = Math.max(0, maxFiles - files.length);
     if (remaining === 0) return;
     onChange([...files, ...picked.slice(0, remaining)]);
   };
@@ -294,7 +296,7 @@ export const PendingPhotoPicker: React.FC<PendingPhotoPickerProps> = ({
           </div>
         ))}
 
-        {files.length < MAX_ENTITY_PHOTOS && (
+        {files.length < maxFiles && (
           <>
             <input
               ref={inputRef}
@@ -314,7 +316,7 @@ export const PendingPhotoPicker: React.FC<PendingPhotoPickerProps> = ({
               <span>
                 {files.length === 0
                   ? 'Add photo'
-                  : `${files.length}/${MAX_ENTITY_PHOTOS}`}
+                  : `${files.length}/${maxFiles}`}
               </span>
             </button>
           </>

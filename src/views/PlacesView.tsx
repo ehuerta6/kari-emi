@@ -1,7 +1,8 @@
 import React from 'react';
 import { Bookmark, Check, Dices, MapPin, Plus, RotateCcw, Star } from 'lucide-react';
+import { useStore } from '../data/store';
 import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
-import { computeSubjectRatingSummary, type PlaceSortMode } from '../utils/catalogSort';
+import { computeSubjectRatingSummary, getCompletedVisitCounts, type PlaceSortMode } from '../utils/catalogSort';
 import { getLocationHref } from '../utils/links';
 import { getPlaceLocations } from '../utils/subjects';
 import { ContentCard } from '../components/ContentCard';
@@ -67,6 +68,9 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   onOpenDatePicker,
   toolbar,
 }) => {
+  const { profiles } = useStore();
+  const visitCounts = getCompletedVisitCounts(allEvents);
+
   return (
     <div key="places" className="tab-panel-enter">
       <div className="compact-page-bar">
@@ -131,7 +135,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           onChange={(e) => onSortModeChange(e.target.value as PlaceSortMode)}
         >
           <option value="recent">Recently updated</option>
-          <option value="highest_rated">Highest rated</option>
+          <option value="highest_rated">Highest individual rating</option>
           <option value="most_visited">Most visited</option>
           <option value="az">A–Z</option>
         </select>
@@ -185,7 +189,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           {places.map((place) => {
             const summary = computeSubjectRatingSummary(place.id, allReviews);
             const menuCount = allSubjects.filter((m) => m.parentPlaceId === place.id).length;
-            const visitCount = allEvents.filter((e) => e.placeId === place.id).length;
+            const visitCount = visitCounts.get(place.id) ?? 0;
             const placeLocations = getPlaceLocations(place);
             const isWantToTry = place.tryStatus === 'want_to_try';
             const statsParts: string[] = [];
@@ -221,7 +225,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
                   })
                 }
               >
-                {(isWantToTry || summary.averageRating !== undefined) && (
+                {(isWantToTry || summary.kariRating !== undefined || summary.emiRating !== undefined) && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {isWantToTry && (
                       <span className="want-to-try-badge">
@@ -229,9 +233,19 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
                         Want to try
                       </span>
                     )}
-                    {summary.averageRating !== undefined && (
-                      <span className="status-badge done">{summary.averageRating}★ avg</span>
-                    )}
+                    {(['kari', 'emi'] as const).map((memberId) => {
+                      const score = memberId === 'kari' ? summary.kariRating : summary.emiRating;
+                      if (score === undefined) return null;
+                      return (
+                        <span className="movie-rating-pill" key={memberId}>
+                          <span className={`sbs-avatar-dot ${memberId} !w-4 !h-4 !text-[0.6rem]`} aria-hidden="true">
+                            {profiles[memberId].name.charAt(0).toUpperCase()}
+                          </span>
+                          <span className="sr-only">{profiles[memberId].name} rated </span>
+                          {score}★
+                        </span>
+                      );
+                    })}
                     {summary.consensus && (
                       <span className={`sbs-consensus-pill ${summary.consensus.tone}`}>
                         {summary.consensus.label}

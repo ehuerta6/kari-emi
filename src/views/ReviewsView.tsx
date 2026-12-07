@@ -143,7 +143,7 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
           {(
             [
               ['all', 'Everyone', compareCounts.all],
-              ['both', 'Both rated', compareCounts.both],
+              ['both', 'Both reviewed', compareCounts.both],
               ['missing_mine', 'Missing mine', compareCounts.missing_mine],
               ['waiting', 'Waiting', compareCounts.waiting],
             ] as const
