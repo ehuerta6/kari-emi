@@ -17,16 +17,17 @@ insert into public.tags (id, name) values
   ('tag-gifts', 'gifts')
 on conflict (id) do nothing;
 
-insert into public.subjects (id, name, kind, parent_place_id, location, notes, date, created_by, updated_by) values
-  ('sub-taco-bell', 'Taco Bell', 'place', null, '214 Mesa Ave, Downtown', 'Our go-to late-night craving spot.', '2026-10-01', 'emi', 'emi'),
-  ('sub-crunchwrap', 'Crunchwrap Supreme', 'menu_item', 'sub-taco-bell', null, 'Extra crunchy when ordered fresh.', '2026-10-01', 'kari', 'kari'),
-  ('sub-cafe-nube', 'Cafe Nube', 'place', null, '480 Laurel St, Arts District', 'Quiet corner table by the window and solid oat matcha.', '2026-10-12', 'kari', 'kari'),
-  ('sub-past-lives', 'Past Lives', 'movie', null, null, 'Watched on a rainy Friday night.', '2026-11-05', 'emi', 'emi')
+insert into public.subjects (id, name, kind, parent_place_id, location, notes, created_by, updated_by) values
+  ('sub-taco-bell', 'Taco Bell', 'place', null, '214 Mesa Ave, Downtown', 'Our go-to late-night craving spot.', 'emi', 'emi'),
+  ('sub-crunchwrap', 'Crunchwrap Supreme', 'menu_item', 'sub-taco-bell', null, 'Extra crunchy when ordered fresh.', 'kari', 'kari'),
+  ('sub-cafe-nube', 'Cafe Nube', 'place', null, '480 Laurel St, Arts District', 'Quiet corner table by the window and solid oat matcha.', 'kari', 'kari'),
+  ('sub-past-lives', 'Past Lives', 'movie', null, null, 'Watched on a rainy Friday night.', 'emi', 'emi')
 on conflict (id) do nothing;
 
 insert into public.events (id, title, status, date, starts_at, place_id, notes, created_by, updated_by) values
   ('evt-1', 'Sunday matcha & walk', 'pending', '2026-12-13', '2026-12-13T17:30:00Z', 'sub-cafe-nube', 'Bring our books and try the seasonal pastry.', 'kari', 'kari'),
   ('evt-2', 'Movie night at home', 'pending', '2026-12-18', null, null, 'Popcorn + pick something from our watchlist.', 'emi', 'emi'),
+  ('evt-plan-someday', 'Try handmade ramen downtown', 'pending', null, null, null, 'Whenever we have a free evening.', 'kari', 'kari'),
   ('evt-3', 'Late-night Taco Bell run', 'done', '2026-11-29', '2026-11-30T04:15:00Z', 'sub-taco-bell', 'Split a box and rated the Crunchwrap right in the car.', 'emi', 'emi'),
   ('evt-4', 'Rainy Friday cinema', 'done', '2026-11-05', '2026-11-06T02:45:00Z', null, 'Talked about the ending for an hour afterward.', 'kari', 'kari')
 on conflict (id) do nothing;
@@ -38,15 +39,15 @@ insert into public.reviews (id, author_id, subject_name, subject_id, event_id, r
   ('rev-4', 'emi', 'Cafe Nube', 'sub-cafe-nube', null, 4.5, 'Best cortado in the neighborhood and calm playlist.', '2026-10-12', 'emi', 'emi')
 on conflict (id) do nothing;
 
-insert into public.preferences (id, person_id, title, subject_id, subject_name, note, date, created_by, updated_by) values
-  ('pref-1', 'kari', 'Iced matcha with oat milk', 'sub-cafe-nube', 'Cafe Nube', 'Light ice and just a tiny splash of vanilla.', '2026-10-12', 'kari', 'kari'),
-  ('pref-2', 'emi', 'Extra Diablo sauce packets', 'sub-taco-bell', 'Taco Bell', 'Always grab at least three packets.', '2026-11-29', 'emi', 'emi')
+insert into public.preferences (id, person_id, title, category, subject_id, subject_name, note, created_by, updated_by) values
+  ('pref-1', 'kari', 'Iced matcha with oat milk', 'coffee', 'sub-cafe-nube', 'Cafe Nube', 'Light ice and just a tiny splash of vanilla.', 'kari', 'kari'),
+  ('pref-2', 'emi', 'Extra Diablo sauce packets', 'food', 'sub-taco-bell', 'Taco Bell', 'Always grab at least three packets.', 'emi', 'emi')
 on conflict (id) do nothing;
 
-insert into public.wishlist (id, title, recipient_id, status, occasion, url, notes, date, created_by, updated_by) values
-  ('wish-1', 'Handmade stoneware matcha bowl', 'kari', 'pending', 'Birthday', null, 'Warm cream or speckled clay glaze.', '2026-11-20', 'kari', 'kari'),
-  ('wish-2', 'Gooseneck pour-over kettle', 'emi', 'pending', 'Anniversary', null, 'Matte black electric version.', '2026-11-22', 'emi', 'emi'),
-  ('wish-3', 'Cozy linen throw blanket', 'kari', 'acquired', 'Housewarming', null, 'Already on the living room couch.', '2026-10-08', 'emi', 'emi')
+insert into public.wishlist (id, title, recipient_id, status, occasion, url, notes, created_by, updated_by) values
+  ('wish-1', 'Handmade stoneware matcha bowl', 'kari', 'pending', 'Birthday', null, 'Warm cream or speckled clay glaze.', 'kari', 'kari'),
+  ('wish-2', 'Gooseneck pour-over kettle', 'emi', 'pending', 'Anniversary', null, 'Matte black electric version.', 'emi', 'emi'),
+  ('wish-3', 'Cozy linen throw blanket', 'kari', 'acquired', 'Housewarming', null, 'Already on the living room couch.', 'emi', 'emi')
 on conflict (id) do nothing;
 
 insert into public.entity_tags (entity_type, entity_id, tag_id) values

@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
-import {
-  SUBJECT_KIND_LABELS,
-  type MemberId,
-  type ReviewRecord,
-} from '../../types/domain';
+import type { MemberId, ReviewRecord } from '../../types/domain';
 import { formatEventDateTime, getTodayLocalDate } from '../../utils/dates';
 import { HalfStarPicker } from '../HalfStarRating';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
+import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
 interface ReviewFormProps {
@@ -45,8 +43,10 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   const [rating, setRating] = useState<number | undefined>(existing?.rating);
   const [text, setText] = useState(existing?.text ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
+  const [showMore, setShowMore] = useState<boolean>(
+    Boolean(existing && (existing.eventId || existing.tagIds.length > 0)) || Boolean(defaultEventId)
+  );
   const [error, setError] = useState<string | null>(null);
-
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
@@ -88,85 +88,44 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       className="form-grid"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
-          submit();
+          void submit();
         }
       }}
     >
-      <div className="form-row-2">
-        <div className="field">
-          <label htmlFor="rev-author">Author</label>
-          <select
-            id="rev-author"
-            className="select"
-            value={authorId}
-            onChange={(e) => setAuthorId(e.target.value as MemberId)}
-          >
-            <option value="kari">{profiles.kari.name}</option>
-            <option value="emi">{profiles.emi.name}</option>
-          </select>
-        </div>
-        <DateFieldWithQuickPicks id="rev-date" value={date} onChange={setDate} />
-      </div>
-
       <div className="field">
-        <label htmlFor="rev-subject-select">Link to a saved place or thing (optional)</label>
+        <label htmlFor="rev-author">Author *</label>
         <select
-          id="rev-subject-select"
+          id="rev-author"
           className="select"
-          value={subjectId}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            setSubjectId(nextId);
-            const found = data.subjects.find((s) => s.id === nextId);
-            if (found) setSubjectName(found.name);
-          }}
+          value={authorId}
+          onChange={(e) => setAuthorId(e.target.value as MemberId)}
         >
-          <option value="">None (just type a name)</option>
-          {data.subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({SUBJECT_KIND_LABELS[s.kind]})
-            </option>
-          ))}
+          <option value="kari">{profiles.kari.name}</option>
+          <option value="emi">{profiles.emi.name}</option>
         </select>
       </div>
 
-      <div className="field">
-        <label htmlFor="rev-subject-name">What are you reviewing? (required)</label>
-        <input
-          id="rev-subject-name"
-          className="input"
-          value={subjectName}
-          onChange={(e) => setSubjectName(e.target.value)}
-          placeholder="e.g. Crunchwrap Supreme, Past Lives..."
-          required
-          data-autofocus
-        />
-        <span className="field-hint">
-          Even if the reusable subject is deleted later, this name stays visible.
-        </span>
-      </div>
-
-      <div className="field">
-        <label htmlFor="rev-event">Link to an event (optional)</label>
-        <select
-          id="rev-event"
-          className="select"
-          value={eventId}
-          onChange={(e) => setEventId(e.target.value)}
-        >
-          <option value="">No linked event</option>
-          {data.events.map((ev) => (
-            <option key={ev.id} value={ev.id}>
-              {ev.title} ({formatEventDateTime(ev.date, ev.startsAt)})
-            </option>
-          ))}
-        </select>
-      </div>
+      <SubjectCombobox
+        id="rev-subject"
+        label="What are you reviewing? *"
+        placeholder="Search, create, or type any place, dish, or movie..."
+        valueId={subjectId}
+        valueName={subjectName}
+        defaultCreateKind="place"
+        allowFreeText
+        required
+        autoFocus
+        hint="Pick a saved Place/Thing, create one inline, or just type any name."
+        onChange={(next) => {
+          setSubjectId(next.subjectId);
+          setSubjectName(next.subjectName);
+        }}
+      />
 
       <div className="field">
         <label>Rating (optional, half-star steps)</label>
@@ -184,13 +143,51 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         />
       </div>
 
-      <TagsPickerField
-        tagIds={tagIds}
-        onChange={setTagIds}
-        existingAudit={
-          existing ? { createdAt: existing.createdAt, createdBy: existing.createdBy } : undefined
-        }
-      />
+      <div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ paddingLeft: 4 }}
+          onClick={() => setShowMore((prev) => !prev)}
+          aria-expanded={showMore}
+        >
+          {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          {showMore ? 'Hide details' : 'More details (date, linked event, tags)'}
+        </button>
+      </div>
+
+      {showMore && (
+        <>
+          <DateFieldWithQuickPicks id="rev-date" value={date} onChange={setDate} />
+
+          <div className="field">
+            <label htmlFor="rev-event">Link to an event (optional)</label>
+            <select
+              id="rev-event"
+              className="select"
+              value={eventId}
+              onChange={(e) => setEventId(e.target.value)}
+            >
+              <option value="">No linked event</option>
+              {data.events.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.title} ({formatEventDateTime(ev.date, ev.startsAt)})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <TagsPickerField
+            tagIds={tagIds}
+            onChange={setTagIds}
+            existingAudit={
+              existing
+                ? { createdAt: existing.createdAt, createdBy: existing.createdBy }
+                : undefined
+            }
+          />
+        </>
+      )}
 
       {error && (
         <div className="form-error" role="alert">
@@ -207,7 +204,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : 'Save card'}
+            {existing ? 'Save changes' : 'Save review'}
           </button>
         </div>
       </div>

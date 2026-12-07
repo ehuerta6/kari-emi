@@ -5,7 +5,7 @@ import type { MemberId, TagRecord } from '../types/domain';
 
 interface ContentCardProps {
   typeLabel?: string;
-  dateLabel: string;
+  dateLabel?: string;
   title: string;
   onTitleClick?: () => void;
   tags: TagRecord[];
@@ -47,7 +47,7 @@ export const ContentCard: React.FC<ContentCardProps> = ({
       <div className="card-top">
         <div className="card-meta-left">
           {typeLabel && <span className="type-pill">{typeLabel}</span>}
-          <span className="card-date">{dateLabel}</span>
+          {dateLabel && <span className="card-date">{dateLabel}</span>}
         </div>
 
         <div className="card-actions reveal-actions">

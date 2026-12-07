@@ -39,6 +39,8 @@ describe('date utilities', () => {
     expect(formatted).toMatch(/9:15\s*PM/i);
 
     expect(formatEventDateTime('2026-11-29')).toBe('Nov 29, 2026');
+    expect(formatEventDateTime(undefined)).toBe('Someday');
+    expect(getEventCalendarDate({ date: undefined })).toBe('');
     expect(formatInstantTimeLocal(undefined)).toBe('');
   });
 

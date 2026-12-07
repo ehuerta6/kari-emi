@@ -36,4 +36,27 @@ describe('INITIAL_MOCK_DATA referential integrity', () => {
       }
     }
   });
+
+  it('supports undated Someday pending plans while keeping done memories dated', () => {
+    const somedayPlans = INITIAL_MOCK_DATA.events.filter(
+      (e) => e.status === 'pending' && !e.date
+    );
+    expect(somedayPlans.length).toBeGreaterThanOrEqual(1);
+    for (const ev of INITIAL_MOCK_DATA.events) {
+      if (ev.status === 'done') {
+        expect(ev.date).toBeTruthy();
+      }
+    }
+  });
+
+  it('assigns valid categories to preferences and valid statuses to wishlist items', () => {
+    const validCategories = new Set(['food', 'coffee', 'gifts', 'sizes', 'avoid', 'other']);
+    const validStatuses = new Set(['pending', 'reserved', 'acquired']);
+    for (const pref of INITIAL_MOCK_DATA.preferences) {
+      expect(validCategories.has(pref.category ?? 'other')).toBe(true);
+    }
+    for (const wish of INITIAL_MOCK_DATA.wishlist) {
+      expect(validStatuses.has(wish.status)).toBe(true);
+    }
+  });
 });

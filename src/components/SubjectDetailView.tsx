@@ -10,8 +10,12 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import { SUBJECT_KIND_LABELS, type SubjectRecord } from '../types/domain';
-import { getEventCalendarDate, formatCalendarDate, formatEventDateTime } from '../utils/dates';
+import {
+  PREFERENCE_CATEGORY_LABELS,
+  SUBJECT_KIND_LABELS,
+  type SubjectRecord,
+} from '../types/domain';
+import { formatEventDateTime, getEventCalendarDate } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
 import { SideBySideReviews } from './SideBySideReviews';
 import type { EditorState } from './EntityFormModal';
@@ -55,7 +59,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const parentPlace = subject.parentPlaceId
     ? subjectMap.get(subject.parentPlaceId)
     : undefined;
-  const menuItems = data.subjects.filter((s) => s.parentPlaceId === subject.id);
+  const menuItems = data.subjects
+    .filter((s) => s.parentPlaceId === subject.id)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const linkedEvents = data.events
     .filter((e) => e.placeId === subject.id)
     .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
@@ -64,7 +70,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
     .sort((a, b) => b.date.localeCompare(a.date));
   const linkedPreferences = data.preferences
     .filter((p) => p.subjectId === subject.id)
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return (
     <div>
@@ -82,7 +88,6 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         <div style={{ minWidth: 0, flex: '1 1 260px' }}>
           <div className="card-meta-left" style={{ marginBottom: 6 }}>
             <span className="type-pill">{SUBJECT_KIND_LABELS[subject.kind]}</span>
-            <span className="card-date">{formatCalendarDate(subject.date)}</span>
           </div>
           <h1 className="page-title">{subject.name}</h1>
           {subject.notes && <p className="detail-notes">{subject.notes}</p>}
@@ -155,9 +160,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 detailMessage:
                   'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
                 onConfirm: async () => {
-                  if (!(await deleteSubject(subject.id))) return false;
-                  onBack();
-                  return true;
+                  const deleted = await deleteSubject(subject.id);
+                  if (deleted) onBack();
+                  return deleted;
                 },
               })
             }
@@ -261,7 +266,6 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                           {item.name}
                         </button>
                       </h3>
-                      <span className="compact-row-meta">{formatCalendarDate(item.date)}</span>
                     </div>
                     {item.notes && <p className="compact-row-sub">{item.notes}</p>}
                   </div>
@@ -328,7 +332,10 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     </span>
                     <h3 className="compact-row-title">{pref.title}</h3>
                     <span className="compact-row-meta">
-                      {profiles[pref.personId].name} · {formatCalendarDate(pref.date)}
+                      {profiles[pref.personId].name}
+                      {pref.category && pref.category !== 'other'
+                        ? ` · ${PREFERENCE_CATEGORY_LABELS[pref.category]}`
+                        : ''}
                     </span>
                   </div>
                   {pref.note && <p className="compact-row-sub">{pref.note}</p>}
@@ -411,7 +418,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => toggleEventStatus(ev.id)}
+                      onClick={() => void toggleEventStatus(ev.id)}
                     >
                       <Check size={12} />
                       {ev.status === 'pending' ? 'Done' : 'To plans'}

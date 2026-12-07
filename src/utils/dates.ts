@@ -94,11 +94,11 @@ export function instantToLocalTimeInput(startsAt?: string): string {
   return `${h}:${m}`;
 }
 
-/** Calendar day the viewer sees. All-day dates are already local calendar values. */
+/** Calendar day the viewer sees. Returns empty string for undated "Someday" plans. */
 export function getEventCalendarDate(event: Pick<EventRecord, 'date' | 'startsAt'>): string {
-  if (!event.startsAt) return event.date;
+  if (!event.startsAt) return event.date ?? '';
   const instant = new Date(event.startsAt);
-  return Number.isNaN(instant.getTime()) ? event.date : formatDateObjLocal(instant);
+  return Number.isNaN(instant.getTime()) ? (event.date ?? '') : formatDateObjLocal(instant);
 }
 
 export function getEditedEventStartsAt(
@@ -106,7 +106,7 @@ export function getEditedEventStartsAt(
   time: string,
   existing?: Pick<EventRecord, 'date' | 'startsAt'>
 ): string | undefined {
-  if (!time) return undefined;
+  if (!date || !time) return undefined;
   if (
     existing?.startsAt &&
     date === getEventCalendarDate(existing) &&
@@ -145,7 +145,9 @@ export function findThrowbackMemory(
   const todayD = now.getDate();
 
   for (const ev of doneEvents) {
-    const [y, m, d] = getEventCalendarDate(ev).split('-').map(Number);
+    const cal = getEventCalendarDate(ev);
+    if (!cal) continue;
+    const [y, m, d] = cal.split('-').map(Number);
     if (!y || !m || !d) continue;
     if (m === todayM && d === todayD && y < todayY) {
       const years = todayY - y;
@@ -157,7 +159,9 @@ export function findThrowbackMemory(
   }
 
   for (const ev of doneEvents) {
-    const [y, m, d] = getEventCalendarDate(ev).split('-').map(Number);
+    const cal = getEventCalendarDate(ev);
+    if (!cal) continue;
+    const [y, m, d] = cal.split('-').map(Number);
     if (!y || !m || !d) continue;
     const monthsDiff = (todayY - y) * 12 + (todayM - m);
     if (monthsDiff === 1 && Math.abs(d - todayD) <= 2) {
@@ -176,7 +180,7 @@ export function findThrowbackMemory(
 /**
  * Formats an all-day YYYY-MM-DD calendar date without timezone shifting.
  */
-export function formatCalendarDate(dateStr: string): string {
+export function formatCalendarDate(dateStr?: string): string {
   if (!dateStr) return '';
   const parts = dateStr.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
@@ -188,9 +192,10 @@ export function formatCalendarDate(dateStr: string): string {
 /**
  * Formats an event's date & optional instant:
  * - If `startsAt` (UTC instant) is set, displays both date and time in the viewer's device timezone.
- * - If all-day (`startsAt` omitted), displays the calendar date without timezone conversion.
+ * - If all-day (`startsAt` omitted) and `dateStr` is set, displays the calendar date without timezone conversion.
+ * - If undated (`dateStr` omitted), returns "Someday".
  */
-export function formatEventDateTime(dateStr: string, startsAt?: string): string {
+export function formatEventDateTime(dateStr?: string, startsAt?: string): string {
   if (startsAt) {
     const d = new Date(startsAt);
     if (!Number.isNaN(d.getTime())) {
@@ -206,13 +211,14 @@ export function formatEventDateTime(dateStr: string, startsAt?: string): string 
       return `${localDate} · ${localTime}`;
     }
   }
+  if (!dateStr) return 'Someday';
   return formatCalendarDate(dateStr);
 }
 
 /**
  * Returns YYYY-MM grouping key for visual timeline month flags.
  */
-export function getMonthYearKey(dateStr: string): string {
+export function getMonthYearKey(dateStr?: string): string {
   if (!dateStr || dateStr.length < 7) return 'unknown';
   return dateStr.slice(0, 7);
 }
@@ -220,8 +226,8 @@ export function getMonthYearKey(dateStr: string): string {
 /**
  * Formats YYYY-MM-DD into "November 2026" for timeline milestone flags.
  */
-export function formatMonthYearFlag(dateStr: string): string {
-  if (!dateStr) return '';
+export function formatMonthYearFlag(dateStr?: string): string {
+  if (!dateStr) return 'Undated';
   const parts = dateStr.split('-').map(Number);
   if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return dateStr;
   const [year, month] = parts;
@@ -232,7 +238,7 @@ export function formatMonthYearFlag(dateStr: string): string {
 /**
  * Formats YYYY-MM-DD (or local date of a timed instant) into concise "Nov 29" for timeline nodes.
  */
-export function formatTimelineNodeDate(dateStr: string, startsAt?: string): string {
+export function formatTimelineNodeDate(dateStr?: string, startsAt?: string): string {
   if (startsAt) {
     const d = new Date(startsAt);
     if (!Number.isNaN(d.getTime())) {

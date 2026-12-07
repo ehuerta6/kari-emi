@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
 import {
   SUBJECT_KIND_LABELS,
   type SubjectKind,
   type SubjectRecord,
 } from '../../types/domain';
-import { getTodayLocalDate } from '../../utils/dates';
-import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
+import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
 interface SubjectFormProps {
@@ -25,28 +25,28 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   onClose,
 }) => {
   const { data, createSubject, updateSubject } = useStore();
+  const initialParentId = existing?.parentPlaceId ?? defaultParentPlaceId;
+  const initialParent = initialParentId
+    ? data.subjects.find((s) => s.id === initialParentId)
+    : undefined;
+
   const [name, setName] = useState(existing?.name ?? defaultName);
   const [kind, setKind] = useState<SubjectKind>(existing?.kind ?? defaultKind);
-  const [date, setDate] = useState(existing?.date ?? getTodayLocalDate());
-  const [parentPlaceId, setParentPlaceId] = useState(
-    existing?.parentPlaceId ?? defaultParentPlaceId
-  );
+  const [parentPlaceId, setParentPlaceId] = useState(initialParentId);
+  const [parentPlaceName, setParentPlaceName] = useState(initialParent?.name ?? '');
   const [location, setLocation] = useState(existing?.location ?? '');
+  const [date, setDate] = useState(existing?.date ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
+  const [showMore, setShowMore] = useState<boolean>(
+    Boolean(existing && (existing.notes || existing.date || existing.tagIds.length > 0))
+  );
   const [error, setError] = useState<string | null>(null);
-
-  const places = data.subjects.filter((s) => s.kind === 'place');
-
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     if (saving) return;
     setError(null);
-    if (!date) {
-      setError('Date is required.');
-      return;
-    }
     if (!name.trim()) {
       setError('Add a name for this place or thing.');
       return;
@@ -56,8 +56,8 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       kind,
       parentPlaceId: kind === 'menu_item' && parentPlaceId ? parentPlaceId : undefined,
       location: kind === 'place' ? location.trim() || undefined : undefined,
+      date: date.trim() || undefined,
       notes: notes.trim() || undefined,
-      date,
       tagIds,
     };
     setSaving(true);
@@ -77,31 +77,31 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       className="form-grid"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
-          submit();
+          void submit();
         }
       }}
     >
-      <div className="field">
-        <label htmlFor="sub-name">Name</label>
-        <input
-          id="sub-name"
-          className="input"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Taco Bell, Crunchwrap Supreme, Past Lives..."
-          required
-          data-autofocus
-        />
-      </div>
-
       <div className="form-row-2">
         <div className="field">
-          <label htmlFor="sub-kind">Type</label>
+          <label htmlFor="sub-name">Name *</label>
+          <input
+            id="sub-name"
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Taco Bell, Crunchwrap, Past Lives..."
+            required
+            data-autofocus
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="sub-kind">Type *</label>
           <select
             id="sub-kind"
             className="select"
@@ -115,31 +115,22 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             ))}
           </select>
         </div>
-        <DateFieldWithQuickPicks
-          id="sub-date"
-          value={date}
-          onChange={setDate}
-          showQuickPicks={false}
-        />
       </div>
 
       {kind === 'menu_item' && (
-        <div className="field">
-          <label htmlFor="sub-parent">Parent place (optional)</label>
-          <select
-            id="sub-parent"
-            className="select"
-            value={parentPlaceId}
-            onChange={(e) => setParentPlaceId(e.target.value)}
-          >
-            <option value="">No parent place</option>
-            {places.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SubjectCombobox
+          id="sub-parent"
+          label="Parent place (optional)"
+          placeholder="Search or create a place..."
+          valueId={parentPlaceId}
+          valueName={parentPlaceName}
+          filterKind="place"
+          defaultCreateKind="place"
+          onChange={(next) => {
+            setParentPlaceId(next.subjectId);
+            setParentPlaceName(next.subjectName);
+          }}
+        />
       )}
 
       {kind === 'place' && (
@@ -155,24 +146,65 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         </div>
       )}
 
-      <div className="field">
-        <label htmlFor="sub-notes">Notes (optional)</label>
-        <textarea
-          id="sub-notes"
-          className="textarea"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Anything worth remembering about this place or thing..."
-        />
+      <div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ paddingLeft: 4 }}
+          onClick={() => setShowMore((prev) => !prev)}
+          aria-expanded={showMore}
+        >
+          {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          {showMore ? 'Hide details' : 'More details (date for Timeline, notes, tags)'}
+        </button>
       </div>
 
-      <TagsPickerField
-        tagIds={tagIds}
-        onChange={setTagIds}
-        existingAudit={
-          existing ? { createdAt: existing.createdAt, createdBy: existing.createdBy } : undefined
-        }
-      />
+      {showMore && (
+        <>
+          <div className="field">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="sub-date">Date (optional — shows on Timeline)</label>
+              {date && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm !min-h-0 !py-0.5 text-[0.75rem]"
+                  onClick={() => setDate('')}
+                >
+                  Clear date
+                </button>
+              )}
+            </div>
+            <input
+              id="sub-date"
+              type="date"
+              className="input"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="sub-notes">Notes (optional)</label>
+            <textarea
+              id="sub-notes"
+              className="textarea"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Anything worth remembering about this place or thing..."
+            />
+          </div>
+
+          <TagsPickerField
+            tagIds={tagIds}
+            onChange={setTagIds}
+            existingAudit={
+              existing
+                ? { createdAt: existing.createdAt, createdBy: existing.createdBy }
+                : undefined
+            }
+          />
+        </>
+      )}
 
       {error && (
         <div className="form-error" role="alert">
@@ -189,7 +221,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : 'Save card'}
+            {existing ? 'Save changes' : 'Save place or thing'}
           </button>
         </div>
       </div>

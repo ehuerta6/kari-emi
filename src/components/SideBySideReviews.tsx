@@ -29,6 +29,7 @@ interface SideBySideReviewsProps {
   hasActiveFilters?: boolean;
   onClearFilters?: () => void;
   hideDetailsLink?: boolean;
+  maxGroups?: number;
 }
 
 interface ReviewGroup {
@@ -73,6 +74,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   hasActiveFilters = false,
   onClearFilters,
   hideDetailsLink = false,
+  maxGroups,
 }) => {
   const { profiles, currentUserId } = useStore();
   const groupMap = new Map<string, ReviewGroup>();
@@ -127,7 +129,9 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
     return true;
   });
 
-  if (groups.length === 0) {
+  const visibleGroups = maxGroups ? groups.slice(0, maxGroups) : groups;
+
+  if (visibleGroups.length === 0) {
     const isCelebratory =
       (compareFilter === 'missing_mine' || compareFilter === 'waiting') && !hasActiveFilters;
 
@@ -254,7 +258,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
 
   return (
     <div className="card-stack">
-      {groups.map((group) => {
+      {visibleGroups.map((group) => {
         const linkedSub = group.subjectId ? subjectMap.get(group.subjectId) : undefined;
         const linkedEvent = group.eventId ? eventMap.get(group.eventId) : undefined;
         const groupTags = resolveTags(group.tagIds);
