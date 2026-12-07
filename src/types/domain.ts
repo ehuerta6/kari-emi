@@ -27,8 +27,8 @@ export interface BaseCard {
 export interface EventRecord extends BaseCard {
   title: string;
   status: 'pending' | 'done';
-  /** Optional local time HH:MM */
-  time?: string;
+  /** Optional UTC instant (ISO-8601) for timed events; rendered in viewer's device timezone */
+  startsAt?: string;
   /** Optional link to a reusable Subject (typically kind === 'place') */
   placeId?: string;
   notes?: string;

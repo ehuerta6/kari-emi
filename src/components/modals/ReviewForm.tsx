@@ -5,7 +5,7 @@ import {
   type MemberId,
   type ReviewRecord,
 } from '../../types/domain';
-import { getTodayLocalDate } from '../../utils/dates';
+import { formatEventDateTime, getTodayLocalDate } from '../../utils/dates';
 import { HalfStarPicker } from '../HalfStarRating';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { TagsPickerField } from './TagsPickerField';
@@ -47,7 +47,10 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
@@ -56,10 +59,6 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
     const finalSubjectName = subjectName.trim();
     if (!finalSubjectName) {
       setError('Name what you are reviewing (a place, menu item, movie, or anything else).');
-      return;
-    }
-    if (rating === undefined && !text.trim()) {
-      setError('Add either a star rating or a short note before saving.');
       return;
     }
     const payload = {
@@ -72,12 +71,16 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       date,
       tagIds,
     };
-    if (existing) {
-      updateReview(existing.id, payload);
-    } else {
-      createReview(payload);
+    setSaving(true);
+    try {
+      const saved = existing
+        ? await updateReview(existing.id, payload)
+        : await createReview(payload);
+      if (saved) onClose();
+      else setError('Could not save this card. Check your connection and try again.');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -141,7 +144,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
           onChange={(e) => setSubjectName(e.target.value)}
           placeholder="e.g. Crunchwrap Supreme, Past Lives..."
           required
-          autoFocus
+          data-autofocus
         />
         <span className="field-hint">
           Even if the reusable subject is deleted later, this name stays visible.
@@ -159,7 +162,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
           <option value="">No linked event</option>
           {data.events.map((ev) => (
             <option key={ev.id} value={ev.id}>
-              {ev.title} ({ev.date})
+              {ev.title} ({formatEventDateTime(ev.date, ev.startsAt)})
             </option>
           ))}
         </select>
@@ -171,7 +174,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       </div>
 
       <div className="field">
-        <label htmlFor="rev-text">Your thoughts (optional if rated)</label>
+        <label htmlFor="rev-text">Your thoughts (optional)</label>
         <textarea
           id="rev-text"
           className="textarea"
@@ -203,7 +206,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : 'Save card'}
           </button>
         </div>

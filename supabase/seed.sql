@@ -24,11 +24,11 @@ insert into public.subjects (id, name, kind, parent_place_id, location, notes, d
   ('sub-past-lives', 'Past Lives', 'movie', null, null, 'Watched on a rainy Friday night.', '2026-11-05', 'emi', 'emi')
 on conflict (id) do nothing;
 
-insert into public.events (id, title, status, date, time, place_id, notes, created_by, updated_by) values
-  ('evt-1', 'Sunday matcha & walk', 'pending', '2026-12-13', '10:30', 'sub-cafe-nube', 'Bring our books and try the seasonal pastry.', 'kari', 'kari'),
-  ('evt-2', 'Movie night at home', 'pending', '2026-12-18', '20:00', null, 'Popcorn + pick something from our watchlist.', 'emi', 'emi'),
-  ('evt-3', 'Late-night Taco Bell run', 'done', '2026-11-29', '21:15', 'sub-taco-bell', 'Split a box and rated the Crunchwrap right in the car.', 'emi', 'emi'),
-  ('evt-4', 'Rainy Friday cinema', 'done', '2026-11-05', '19:45', null, 'Talked about the ending for an hour afterward.', 'kari', 'kari')
+insert into public.events (id, title, status, date, starts_at, place_id, notes, created_by, updated_by) values
+  ('evt-1', 'Sunday matcha & walk', 'pending', '2026-12-13', '2026-12-13T17:30:00Z', 'sub-cafe-nube', 'Bring our books and try the seasonal pastry.', 'kari', 'kari'),
+  ('evt-2', 'Movie night at home', 'pending', '2026-12-18', null, null, 'Popcorn + pick something from our watchlist.', 'emi', 'emi'),
+  ('evt-3', 'Late-night Taco Bell run', 'done', '2026-11-29', '2026-11-30T04:15:00Z', 'sub-taco-bell', 'Split a box and rated the Crunchwrap right in the car.', 'emi', 'emi'),
+  ('evt-4', 'Rainy Friday cinema', 'done', '2026-11-05', '2026-11-06T02:45:00Z', null, 'Talked about the ending for an hour afterward.', 'kari', 'kari')
 on conflict (id) do nothing;
 
 insert into public.reviews (id, author_id, subject_name, subject_id, event_id, rating, text, date, created_by, updated_by) values

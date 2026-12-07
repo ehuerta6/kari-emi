@@ -2,15 +2,21 @@
 
 A private shared space for two people to keep upcoming plans, timeline memories, side-by-side reviews, preferences, wishlist items, and reusable places/things together.
 
-Built with React 19, TypeScript, Vite 6, and Tailwind CSS v4.
+Built with React 19, TypeScript, Vite 6, Tailwind CSS v4, and Supabase (Auth + PostgreSQL with Row Level Security), with deployment configured for Vercel.
+
+## Environment variables (Supabase)
+
+In production (Vercel) or when testing against a local Supabase instance, configure only the browser-safe variables (never expose a service-role key):
+
+- `VITE_SUPABASE_URL` — Supabase project URL
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key. The legacy `VITE_SUPABASE_ANON_KEY` is accepted as a fallback.
+
+In local development (`npm run dev`), if those variables are unset, the app falls back to isolated local demo mode backed by `localStorage`. In production builds (`npm run build`), demo mode is disabled and Supabase configuration is required.
 
 ## Local development (isolated from production)
 
-By default the app runs against isolated local mock data so local debugging and PR testing never touch production Supabase.
-
 ```bash
 npm install
-npm run db:seed   # creates local-db/db.json (gitignored)
 npm run dev       # http://localhost:5173
 ```
 
@@ -20,17 +26,24 @@ npm run dev       # http://localhost:5173
 npm run db:seed            # initialize local mock DB (safe no-op if present)
 npm run db:reset           # reset local mock DB back to clean seed data
 npm run db:stats           # print record counts in local-db/db.json
-npm run db:supabase:reset  # reset local Supabase (requires local Supabase CLI; blocks remote URLs)
+npm run db:supabase:reset  # reset the local PostgreSQL stack (requires Supabase CLI and Docker)
+supabase test db           # run RLS and transaction checks against local PostgreSQL
 npm run typecheck          # TypeScript check (tsc --noEmit)
 npm test                   # Vitest unit & mock-data integrity tests
 npm run build              # production build (dist/)
 npm run check              # full local verification (typecheck + test + build)
 ```
 
-## CI/CD & deployment
+## CI/CD & deployment (Vercel)
 
-- **CI (`.github/workflows/ci.yml`):** Runs local DB seed verification, `npm run typecheck`, `npm test`, and `npm run build` on pull requests and pushes to `main`.
-- **Deploy (`.github/workflows/deploy.yml`):** Builds `dist/` with relative paths (`base: './'`) and deploys automatically to GitHub Pages on pushes to `main` (enable **Settings → Pages → Source: GitHub Actions**).
+- **CI (`.github/workflows/ci.yml`):** Runs the mock seed, TypeScript, Vitest, production build, and isolated Supabase migration and database tests on pull requests and pushes to `main`.
+- **Deploy (`.github/workflows/deploy.yml` + `vercel.json`):** Runs `npm run check` on pushes to `main` and deploys the static Vite SPA to **Vercel** when `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY` secrets are configured. The legacy anon-key secret is accepted as a fallback.
+
+## Supabase setup
+
+For local Auth and database development, run `supabase start` and point Vite at the local URL and publishable key that the CLI prints. Create two users in local Studio and map their Auth UUIDs to the seeded `kari` and `emi` rows in `public.members` as an administrator. The SQL seed contains mock cards and profiles.
+
+For the hosted environment, apply the migration without the mock seed. In [Supabase Auth settings](https://supabase.com/docs/guides/auth/general-configuration), disable public signup and anonymous sign-ins. Create Kari and Emi through the dashboard and insert their corresponding `kari` and `emi` rows in `public.members` with the Auth UUIDs. Set the Site URL to the app origin and add the app's exact `/reset-password` URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls). Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) for password recovery to both addresses.
 
 ## Documentation
 

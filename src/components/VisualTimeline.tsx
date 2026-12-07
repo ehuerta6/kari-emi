@@ -5,10 +5,11 @@ import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../typ
 import {
   findThrowbackMemory,
   formatCalendarDate,
+  formatInstantTimeLocal,
   formatMonthYearFlag,
-  formatTimeOnly,
   formatTimelineNodeDate,
   getMonthYearKey,
+  getEventCalendarDate,
 } from '../utils/dates';
 import type { EditorState } from './EntityFormModal';
 
@@ -91,14 +92,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
 
   const buckets: MonthBucket[] = [];
   for (const ev of events) {
-    const key = getMonthYearKey(ev.date);
+    const key = getMonthYearKey(getEventCalendarDate(ev));
     const last = buckets[buckets.length - 1];
     if (last && last.monthKey === key) {
       last.events.push(ev);
     } else {
       buckets.push({
         monthKey: key,
-        label: formatMonthYearFlag(ev.date),
+        label: formatMonthYearFlag(getEventCalendarDate(ev)),
         events: [ev],
       });
     }
@@ -126,7 +127,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               {throwback.label}
             </span>
             <strong className="throwback-title">{throwback.event.title}</strong>
-            <span className="throwback-date">{formatCalendarDate(throwback.event.date)}</span>
+            <span className="throwback-date">{formatCalendarDate(getEventCalendarDate(throwback.event))}</span>
           </div>
           <button
             type="button"
@@ -175,8 +176,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
               const linkedReviews = reviews.filter((r) => r.eventId === ev.id);
               const tags = resolveTags(ev.tagIds);
-              const nodeDay = formatTimelineNodeDate(ev.date);
-              const nodeTime = formatTimeOnly(ev.time);
+              const nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
+              const nodeTime = formatInstantTimeLocal(ev.startsAt);
 
               const cardElement = (
                 <article

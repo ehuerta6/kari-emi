@@ -10,11 +10,25 @@ export const TagsManagerModal: React.FC<{ onClose: () => void }> = ({ onClose })
   const [editValue, setEditValue] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+
+  const save = async (action: () => Promise<unknown>, onSaved: () => void) => {
+    if (saving) return;
+    setSaving(true);
+    setError(false);
+    try {
+      if (await action()) onSaved();
+      else setError(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    createTag(newName);
-    setNewName('');
+    void save(() => createTag(newName), () => setNewName(''));
   };
 
   return (
@@ -32,11 +46,13 @@ export const TagsManagerModal: React.FC<{ onClose: () => void }> = ({ onClose })
           placeholder="New tag (e.g. weekend, dessert)"
           aria-label="New tag name"
         />
-        <button type="submit" className="btn btn-primary btn-sm">
+        <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
           <Plus size={14} />
           Create
         </button>
       </form>
+
+      {error && <p className="form-error" role="alert">Could not save that tag change. Try again.</p>}
 
       <div className="card-stack" style={{ gap: 8 }}>
         {data.tags.map((tag) => (
@@ -64,10 +80,8 @@ export const TagsManagerModal: React.FC<{ onClose: () => void }> = ({ onClose })
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    renameTag(tag.id, editValue);
-                    setEditingId(null);
-                  }}
+                  disabled={saving || !editValue.trim()}
+                  onClick={() => void save(() => renameTag(tag.id, editValue), () => setEditingId(null))}
                 >
                   Save
                 </button>
@@ -82,10 +96,8 @@ export const TagsManagerModal: React.FC<{ onClose: () => void }> = ({ onClose })
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
-                    onClick={() => {
-                      deleteTag(tag.id);
-                      setConfirmDeleteId(null);
-                    }}
+                    disabled={saving}
+                    onClick={() => void save(() => deleteTag(tag.id), () => setConfirmDeleteId(null))}
                   >
                     Confirm delete
                   </button>

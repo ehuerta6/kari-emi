@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../data/store';
 import { SUBJECT_KIND_LABELS, type SubjectRecord } from '../types/domain';
-import { formatCalendarDate, formatEventDateTime } from '../utils/dates';
+import { getEventCalendarDate, formatCalendarDate, formatEventDateTime } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
 import { SideBySideReviews } from './SideBySideReviews';
 import type { EditorState } from './EntityFormModal';
@@ -25,7 +25,7 @@ interface SubjectDetailViewProps {
     title: string;
     typeLabel: string;
     detailMessage?: string;
-    onConfirm: () => void;
+    onConfirm: () => Promise<boolean>;
   }) => void;
 }
 
@@ -58,7 +58,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const menuItems = data.subjects.filter((s) => s.parentPlaceId === subject.id);
   const linkedEvents = data.events
     .filter((e) => e.placeId === subject.id)
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
   const linkedReviews = data.reviews
     .filter((r) => r.subjectId === subject.id)
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -154,9 +154,10 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 typeLabel: SUBJECT_KIND_LABELS[subject.kind],
                 detailMessage:
                   'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
-                onConfirm: () => {
-                  deleteSubject(subject.id);
+                onConfirm: async () => {
+                  if (!(await deleteSubject(subject.id))) return false;
                   onBack();
+                  return true;
                 },
               })
             }
@@ -402,7 +403,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                       </span>
                     </div>
                     <div className="compact-row-meta-line">
-                      <span>{formatEventDateTime(ev.date, ev.time)}</span>
+                      <span>{formatEventDateTime(ev.date, ev.startsAt)}</span>
                     </div>
                     {ev.notes && <p className="compact-row-sub">{ev.notes}</p>}
                   </div>

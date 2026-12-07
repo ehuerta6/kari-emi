@@ -66,8 +66,73 @@ export function getThisWeekendLocalDate(): string {
 }
 
 /**
+ * Converts a local YYYY-MM-DD date and HH:MM time into an ISO-8601 UTC instant
+ * so timed events convert cleanly across viewer timezones.
+ */
+export function localDateTimeToInstant(dateStr: string, timeStr: string): string | undefined {
+  if (!dateStr || !timeStr) return undefined;
+  const dateParts = dateStr.split('-').map(Number);
+  const timeParts = timeStr.split(':').map(Number);
+  if (dateParts.length !== 3 || timeParts.length < 2) return undefined;
+  const [y, m, d] = dateParts;
+  const [h, min] = timeParts;
+  if ([y, m, d, h, min].some(Number.isNaN)) return undefined;
+  const local = new Date(y, m - 1, d, h, min, 0, 0);
+  if (Number.isNaN(local.getTime())) return undefined;
+  return local.toISOString();
+}
+
+/**
+ * Extracts local HH:MM from a stored UTC instant for pre-filling `<input type="time">`.
+ */
+export function instantToLocalTimeInput(startsAt?: string): string {
+  if (!startsAt) return '';
+  const d = new Date(startsAt);
+  if (Number.isNaN(d.getTime())) return '';
+  const h = String(d.getHours()).padStart(2, '0');
+  const m = String(d.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+/** Calendar day the viewer sees. All-day dates are already local calendar values. */
+export function getEventCalendarDate(event: Pick<EventRecord, 'date' | 'startsAt'>): string {
+  if (!event.startsAt) return event.date;
+  const instant = new Date(event.startsAt);
+  return Number.isNaN(instant.getTime()) ? event.date : formatDateObjLocal(instant);
+}
+
+export function getEditedEventStartsAt(
+  date: string,
+  time: string,
+  existing?: Pick<EventRecord, 'date' | 'startsAt'>
+): string | undefined {
+  if (!time) return undefined;
+  if (
+    existing?.startsAt &&
+    date === getEventCalendarDate(existing) &&
+    time === instantToLocalTimeInput(existing.startsAt)
+  ) {
+    return existing.startsAt;
+  }
+  return localDateTimeToInstant(date, time);
+}
+
+/**
+ * Formats a UTC instant's time in the viewer's local device timezone (e.g. "9:15 PM").
+ */
+export function formatInstantTimeLocal(startsAt?: string): string {
+  if (!startsAt) return '';
+  const d = new Date(startsAt);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/**
  * Picks a meaningful throwback memory from done events:
- * prioritizes 1 year ago, 1 month ago, same day-of-month, or falls back to an older memory.
+ * prioritizes 1 year ago, 1 month ago, or falls back to an older memory.
  */
 export function findThrowbackMemory(
   doneEvents: EventRecord[]
@@ -80,7 +145,7 @@ export function findThrowbackMemory(
   const todayD = now.getDate();
 
   for (const ev of doneEvents) {
-    const [y, m, d] = ev.date.split('-').map(Number);
+    const [y, m, d] = getEventCalendarDate(ev).split('-').map(Number);
     if (!y || !m || !d) continue;
     if (m === todayM && d === todayD && y < todayY) {
       const years = todayY - y;
@@ -92,7 +157,7 @@ export function findThrowbackMemory(
   }
 
   for (const ev of doneEvents) {
-    const [y, m, d] = ev.date.split('-').map(Number);
+    const [y, m, d] = getEventCalendarDate(ev).split('-').map(Number);
     if (!y || !m || !d) continue;
     const monthsDiff = (todayY - y) * 12 + (todayM - m);
     if (monthsDiff === 1 && Math.abs(d - todayD) <= 2) {
@@ -100,7 +165,6 @@ export function findThrowbackMemory(
     }
   }
 
-  // Fallback: pick a deterministic past memory (oldest or middle) if there are multiple memories
   if (doneEvents.length >= 2) {
     const oldest = doneEvents[doneEvents.length - 1];
     return { event: oldest, label: 'Memory throwback' };
@@ -122,25 +186,27 @@ export function formatCalendarDate(dateStr: string): string {
 }
 
 /**
- * Formats HH:MM into 12-hour local display time.
+ * Formats an event's date & optional instant:
+ * - If `startsAt` (UTC instant) is set, displays both date and time in the viewer's device timezone.
+ * - If all-day (`startsAt` omitted), displays the calendar date without timezone conversion.
  */
-export function formatTimeOnly(timeStr?: string): string {
-  if (!timeStr) return '';
-  const [hRaw, mRaw] = timeStr.split(':').map(Number);
-  if (Number.isNaN(hRaw) || Number.isNaN(mRaw)) return timeStr;
-  const period = hRaw >= 12 ? 'PM' : 'AM';
-  const hour12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
-  const minPad = String(mRaw).padStart(2, '0');
-  return `${hour12}:${minPad} ${period}`;
-}
-
-/**
- * Formats an event's calendar date and optional HH:MM time in local display format.
- */
-export function formatEventDateTime(dateStr: string, timeStr?: string): string {
-  const base = formatCalendarDate(dateStr);
-  if (!timeStr) return base;
-  return `${base} · ${formatTimeOnly(timeStr)}`;
+export function formatEventDateTime(dateStr: string, startsAt?: string): string {
+  if (startsAt) {
+    const d = new Date(startsAt);
+    if (!Number.isNaN(d.getTime())) {
+      const localDate = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+      const localTime = d.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      return `${localDate} · ${localTime}`;
+    }
+  }
+  return formatCalendarDate(dateStr);
 }
 
 /**
@@ -164,9 +230,15 @@ export function formatMonthYearFlag(dateStr: string): string {
 }
 
 /**
- * Formats YYYY-MM-DD into concise "Nov 29" for timeline nodes.
+ * Formats YYYY-MM-DD (or local date of a timed instant) into concise "Nov 29" for timeline nodes.
  */
-export function formatTimelineNodeDate(dateStr: string): string {
+export function formatTimelineNodeDate(dateStr: string, startsAt?: string): string {
+  if (startsAt) {
+    const d = new Date(startsAt);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+  }
   if (!dateStr) return '';
   const parts = dateStr.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;

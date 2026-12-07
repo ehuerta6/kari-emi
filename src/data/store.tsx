@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   MEMBERS,
   type AppDataState,
@@ -7,25 +7,25 @@ import {
   type MemberProfile,
   type PreferenceRecord,
   type ReviewRecord,
+  type SubjectKind,
   type SubjectRecord,
   type TagRecord,
   type WishlistRecord,
 } from '../types/domain';
+import { isLocalDemoMode, supabase } from '../lib/supabase';
 import { INITIAL_MOCK_DATA } from './mockData';
 
-const STORAGE_KEY = 'kari_emi_mvp_data_en_v3';
+const STORAGE_KEY = 'kari_emi_mvp_data_en_v4';
 const SESSION_KEY = 'kari_emi_mvp_session_v1';
-
-const MOCK_CREDENTIALS: Record<string, { memberId: MemberId; password: string }> = {
-  'kari@kariemi.app': { memberId: 'kari', password: 'kari123' },
-  'emi@kariemi.app': { memberId: 'emi', password: 'emi123' },
-};
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function loadInitialData(): AppDataState {
+function loadLocalMockData(): AppDataState {
+  if (!isLocalDemoMode) {
+    return { events: [], subjects: [], reviews: [], preferences: [], wishlist: [], tags: [] };
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -40,7 +40,8 @@ function loadInitialData(): AppDataState {
   return INITIAL_MOCK_DATA;
 }
 
-function loadInitialSession(): MemberId | null {
+function loadLocalSession(): MemberId | null {
+  if (!isLocalDemoMode) return null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw === 'kari' || raw === 'emi') return raw;
@@ -50,58 +51,305 @@ function loadInitialSession(): MemberId | null {
   return null;
 }
 
+export const PASSWORD_RESET_PATH = '/reset-password';
+
+type EntityTagType = 'event' | 'subject' | 'review' | 'preference' | 'wishlist';
+
 export interface StoreContextValue {
   data: AppDataState;
   profiles: Record<MemberId, MemberProfile>;
   currentUserId: MemberId | null;
-  login: (email: string, password: string) => { ok: boolean; error?: string };
+  authLoading: boolean;
+  recoveringPassword: boolean;
+  changeRecoveredPassword: (password: string) => Promise<string | null>;
+  isLocalDemo: boolean;
+  isBackendConfigured: boolean;
+  syncError: string | null;
+  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   quickLogin: (memberId: MemberId) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   switchMember: (memberId: MemberId) => void;
-  updateProfile: (memberId: MemberId, patch: { name: string; shortBio: string }) => void;
-  requestPasswordReset: (email: string) => { ok: boolean; message: string };
+  updateProfile: (memberId: MemberId, patch: { name: string; shortBio: string }) => Promise<boolean>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
   resetDemoData: () => void;
 
   // Events
-  createEvent: (input: Omit<EventRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>) => EventRecord;
-  updateEvent: (id: string, patch: Partial<Omit<EventRecord, 'id' | 'createdBy' | 'createdAt'>>) => void;
-  toggleEventStatus: (id: string) => void;
-  deleteEvent: (id: string) => void;
+  createEvent: (
+    input: Omit<EventRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<EventRecord | null>;
+  updateEvent: (
+    id: string,
+    patch: Partial<Omit<EventRecord, 'id' | 'createdBy' | 'createdAt'>>
+  ) => Promise<boolean>;
+  toggleEventStatus: (id: string) => Promise<boolean>;
+  deleteEvent: (id: string) => Promise<boolean>;
 
   // Subjects
-  createSubject: (input: Omit<SubjectRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>) => SubjectRecord;
-  updateSubject: (id: string, patch: Partial<Omit<SubjectRecord, 'id' | 'createdBy' | 'createdAt'>>) => void;
-  deleteSubject: (id: string) => void;
+  createSubject: (
+    input: Omit<SubjectRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<SubjectRecord | null>;
+  updateSubject: (
+    id: string,
+    patch: Partial<Omit<SubjectRecord, 'id' | 'createdBy' | 'createdAt'>>
+  ) => Promise<boolean>;
+  deleteSubject: (id: string) => Promise<boolean>;
 
   // Reviews
-  createReview: (input: Omit<ReviewRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>) => ReviewRecord;
-  updateReview: (id: string, patch: Partial<Omit<ReviewRecord, 'id' | 'createdBy' | 'createdAt'>>) => void;
-  deleteReview: (id: string) => void;
+  createReview: (
+    input: Omit<ReviewRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<ReviewRecord | null>;
+  updateReview: (
+    id: string,
+    patch: Partial<Omit<ReviewRecord, 'id' | 'createdBy' | 'createdAt'>>
+  ) => Promise<boolean>;
+  deleteReview: (id: string) => Promise<boolean>;
 
   // Preferences
-  createPreference: (input: Omit<PreferenceRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>) => PreferenceRecord;
-  updatePreference: (id: string, patch: Partial<Omit<PreferenceRecord, 'id' | 'createdBy' | 'createdAt'>>) => void;
-  deletePreference: (id: string) => void;
+  createPreference: (
+    input: Omit<PreferenceRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<PreferenceRecord | null>;
+  updatePreference: (
+    id: string,
+    patch: Partial<Omit<PreferenceRecord, 'id' | 'createdBy' | 'createdAt'>>
+  ) => Promise<boolean>;
+  deletePreference: (id: string) => Promise<boolean>;
 
   // Wishlist
-  createWishlist: (input: Omit<WishlistRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>) => WishlistRecord;
-  updateWishlist: (id: string, patch: Partial<Omit<WishlistRecord, 'id' | 'createdBy' | 'createdAt'>>) => void;
-  toggleWishlistStatus: (id: string) => void;
-  deleteWishlist: (id: string) => void;
+  createWishlist: (
+    input: Omit<WishlistRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<WishlistRecord | null>;
+  updateWishlist: (
+    id: string,
+    patch: Partial<Omit<WishlistRecord, 'id' | 'createdBy' | 'createdAt'>>
+  ) => Promise<boolean>;
+  deleteWishlist: (id: string) => Promise<boolean>;
 
   // Tags
-  createTag: (name: string) => TagRecord;
-  renameTag: (id: string, name: string) => void;
-  deleteTag: (id: string) => void;
+  createTag: (name: string) => Promise<TagRecord | null>;
+  renameTag: (id: string, name: string) => Promise<boolean>;
+  deleteTag: (id: string) => Promise<boolean>;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<AppDataState>(loadInitialData);
-  const [currentUserId, setCurrentUserId] = useState<MemberId | null>(loadInitialSession);
+  const [data, setData] = useState<AppDataState>(loadLocalMockData);
+  const [currentUserId, setCurrentUserId] = useState<MemberId | null>(loadLocalSession);
+  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase));
+  const [recoveringPassword, setRecoveringPassword] = useState(
+    () => window.location.pathname === PASSWORD_RESET_PATH
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
 
+  const loadRemoteData = useCallback(async (authUserId: string, isCurrent: () => boolean) => {
+    if (!supabase) return;
+    setSyncError(null);
+
+    const [
+      membersRes,
+      tagsRes,
+      subjectsRes,
+      eventsRes,
+      reviewsRes,
+      preferencesRes,
+      wishlistRes,
+      entityTagsRes,
+    ] = await Promise.all([
+      supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
+      supabase.from('tags').select('id, name').order('name'),
+      supabase.from('subjects').select('*').order('date', { ascending: false }),
+      supabase.from('events').select('*').order('date', { ascending: false }),
+      supabase.from('reviews').select('*').order('date', { ascending: false }),
+      supabase.from('preferences').select('*').order('date', { ascending: false }),
+      supabase.from('wishlist').select('*').order('date', { ascending: false }),
+      supabase.from('entity_tags').select('entity_type, entity_id, tag_id'),
+    ]);
+
+    if (!isCurrent()) return false;
+    if (membersRes.error) {
+      setSyncError('Could not verify your account. Try signing in again.');
+      return false;
+    }
+
+    const memberRows = membersRes.data ?? [];
+    const matched = memberRows.find((m) => m.auth_user_id === authUserId);
+    if (!matched || (matched.id !== 'kari' && matched.id !== 'emi')) {
+      setSyncError('This is a private space for Kari and Emi only.');
+      await supabase.auth.signOut({ scope: 'local' });
+      return false;
+    }
+
+    if ([tagsRes, subjectsRes, eventsRes, reviewsRes, preferencesRes, wishlistRes, entityTagsRes]
+      .some((result) => result.error)) {
+      setSyncError('Could not load your shared cards. Try signing in again.');
+      return false;
+    }
+
+    const tagLookup = new Map<string, string[]>();
+    for (const row of entityTagsRes.data ?? []) {
+      const key = `${row.entity_type}:${row.entity_id}`;
+      const list = tagLookup.get(key) ?? [];
+      list.push(row.tag_id);
+      tagLookup.set(key, list);
+    }
+
+    const remoteProfiles: Record<MemberId, MemberProfile> = {
+      kari: { ...MEMBERS.kari },
+      emi: { ...MEMBERS.emi },
+    };
+    for (const row of memberRows) {
+      if (row.id === 'kari' || row.id === 'emi') {
+        const memberId: MemberId = row.id;
+        remoteProfiles[memberId] = {
+          id: memberId,
+          name: row.name,
+          email: row.email,
+          shortBio: row.short_bio ?? '',
+        };
+      }
+    }
+
+    setData({
+      profiles: remoteProfiles,
+      tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
+      subjects: (subjectsRes.data ?? []).map((s) => ({
+        id: s.id,
+        name: s.name,
+        kind: s.kind as SubjectKind,
+        parentPlaceId: s.parent_place_id ?? undefined,
+        location: s.location ?? undefined,
+        notes: s.notes ?? undefined,
+        date: s.date,
+        tagIds: tagLookup.get(`subject:${s.id}`) ?? [],
+        createdBy: s.created_by as MemberId,
+        updatedBy: s.updated_by as MemberId,
+        createdAt: s.created_at,
+        updatedAt: s.updated_at,
+      })),
+      events: (eventsRes.data ?? []).map((e) => ({
+        id: e.id,
+        title: e.title,
+        status: e.status as 'pending' | 'done',
+        date: e.date,
+        startsAt: e.starts_at ?? undefined,
+        placeId: e.place_id ?? undefined,
+        notes: e.notes ?? undefined,
+        tagIds: tagLookup.get(`event:${e.id}`) ?? [],
+        createdBy: e.created_by as MemberId,
+        updatedBy: e.updated_by as MemberId,
+        createdAt: e.created_at,
+        updatedAt: e.updated_at,
+      })),
+      reviews: (reviewsRes.data ?? []).map((r) => ({
+        id: r.id,
+        authorId: r.author_id as MemberId,
+        subjectName: r.subject_name,
+        subjectId: r.subject_id ?? undefined,
+        eventId: r.event_id ?? undefined,
+        rating: r.rating !== null && r.rating !== undefined ? Number(r.rating) : undefined,
+        text: r.text ?? undefined,
+        date: r.date,
+        tagIds: tagLookup.get(`review:${r.id}`) ?? [],
+        createdBy: r.created_by as MemberId,
+        updatedBy: r.updated_by as MemberId,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      })),
+      preferences: (preferencesRes.data ?? []).map((p) => ({
+        id: p.id,
+        personId: p.person_id as MemberId,
+        title: p.title,
+        subjectId: p.subject_id ?? undefined,
+        subjectName: p.subject_name ?? undefined,
+        note: p.note ?? '',
+        date: p.date,
+        tagIds: tagLookup.get(`preference:${p.id}`) ?? [],
+        createdBy: p.created_by as MemberId,
+        updatedBy: p.updated_by as MemberId,
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+      })),
+      wishlist: (wishlistRes.data ?? []).map((w) => ({
+        id: w.id,
+        title: w.title,
+        recipientId: w.recipient_id as MemberId,
+        status: w.status as 'pending' | 'acquired',
+        occasion: w.occasion ?? undefined,
+        url: w.url ?? undefined,
+        notes: w.notes ?? undefined,
+        date: w.date,
+        tagIds: tagLookup.get(`wishlist:${w.id}`) ?? [],
+        createdBy: w.created_by as MemberId,
+        updatedBy: w.updated_by as MemberId,
+        createdAt: w.created_at,
+        updatedAt: w.updated_at,
+      })),
+    });
+    setCurrentUserId(matched.id);
+    return true;
+  }, []);
+
+  // Subscribe to Supabase Auth session when configured
   useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+    let request = 0;
+    let loadingOrLoadedId: string | undefined;
+    let pending: number | undefined;
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') setRecoveringPassword(true);
+
+      const userId = session?.user.id;
+      if (!userId) {
+        ++request;
+        window.clearTimeout(pending);
+        loadingOrLoadedId = undefined;
+        setCurrentUserId(null);
+        setData(loadLocalMockData());
+        setAuthLoading(false);
+        return;
+      }
+      if (userId === loadingOrLoadedId) return;
+
+      loadingOrLoadedId = userId;
+      const task = ++request;
+      window.clearTimeout(pending);
+      setCurrentUserId(null);
+      setData(loadLocalMockData());
+      setAuthLoading(true);
+      // Run outside Supabase's auth callback, where its session lock may be held.
+      pending = window.setTimeout(async () => {
+        const isCurrent = () => active && task === request;
+        try {
+          if (!(await loadRemoteData(userId, isCurrent)) && isCurrent()) {
+            loadingOrLoadedId = undefined;
+          }
+        } catch {
+          if (isCurrent()) {
+            loadingOrLoadedId = undefined;
+            setSyncError('Could not load your shared cards. Try signing in again.');
+          }
+        } finally {
+          if (isCurrent()) setAuthLoading(false);
+        }
+      }, 0);
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(pending);
+      listener.subscription.unsubscribe();
+    };
+  }, [loadRemoteData]);
+
+  // Persist local mock data ONLY in local dev mode
+  useEffect(() => {
+    if (!isLocalDemoMode) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch {
@@ -110,6 +358,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [data]);
 
   useEffect(() => {
+    if (!isLocalDemoMode) return;
     try {
       if (currentUserId) {
         localStorage.setItem(SESSION_KEY, currentUserId);
@@ -121,32 +370,93 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [currentUserId]);
 
+  // PostgREST builders are lazy. Await the request and check both errors and
+  // missing rows (for example after the other member already deleted a card).
+  const writeRemote = async (
+    request: PromiseLike<{ error: unknown; data: unknown }>,
+    requireRow = false
+  ): Promise<boolean> => {
+    setSyncError(null);
+    try {
+      const { error, data: result } = await request;
+      if (!error && (!requireRow || result !== null)) return true;
+    } catch {
+      // Network failures can reject outright depending on the client.
+    }
+    setSyncError('That change could not be saved. Check your connection and try again.');
+    return false;
+  };
+
+  const saveRemoteCard = (
+    type: EntityTagType,
+    id: string,
+    fields: Record<string, unknown>,
+    tags: string[] | undefined,
+    create = false
+  ) => {
+    if (!supabase) return Promise.resolve(isLocalDemoMode);
+    return writeRemote(supabase.rpc('save_card', {
+      card_type: type,
+      card_id: id,
+      card_fields: fields,
+      card_tags: tags ?? null,
+      create_card: create,
+    }));
+  };
+
+  const deleteRemote = (table: string, id: string) => {
+    if (!supabase) return Promise.resolve(isLocalDemoMode);
+    return writeRemote(supabase.from(table).delete().eq('id', id).select('id').maybeSingle(), true);
+  };
+
   const actor = (): MemberId => currentUserId ?? 'kari';
 
-  const login = (email: string, password: string) => {
+  const login: StoreContextValue['login'] = async (email, password) => {
     const normalized = email.trim().toLowerCase();
-    const record = MOCK_CREDENTIALS[normalized];
-    if (!record) {
+
+    if (supabase) {
+      const { data: authData, error } = await supabase.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (error || !authData.user) {
+        return { ok: false, error: error?.message ?? 'Invalid email or password.' };
+      }
+      return { ok: true };
+    }
+
+    if (!isLocalDemoMode) {
       return {
         ok: false,
-        error: 'This is a private space for Kari and Emi only.',
+        error: 'Supabase is not configured for this deployment. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
       };
     }
-    if (record.password !== password) {
-      return {
-        ok: false,
-        error: 'Incorrect password. Use the quick demo buttons or request a password reset.',
-      };
+
+    // Local dev-only demo login (never reachable in production builds)
+    if (normalized === 'kari@kariemi.app') {
+      setCurrentUserId('kari');
+      return { ok: true };
     }
-    setCurrentUserId(record.memberId);
-    return { ok: true };
+    if (normalized === 'emi@kariemi.app') {
+      setCurrentUserId('emi');
+      return { ok: true };
+    }
+    return { ok: false, error: 'This is a private space for Kari and Emi only.' };
   };
 
   const quickLogin = (memberId: MemberId) => {
+    if (!isLocalDemoMode) return;
     setCurrentUserId(memberId);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    if (supabase) {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) {
+        setSyncError('Could not sign out. Try again.');
+        return;
+      }
+    }
     setCurrentUserId(null);
   };
 
@@ -156,10 +466,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const switchMember = (memberId: MemberId) => {
+    if (!isLocalDemoMode) return;
     setCurrentUserId(memberId);
   };
 
-  const updateProfile: StoreContextValue['updateProfile'] = (memberId, patch) => {
+  const updateProfile: StoreContextValue['updateProfile'] = async (memberId, patch) => {
+    if (supabase && !(await writeRemote(
+      supabase.from('members').update({ name: patch.name, short_bio: patch.shortBio })
+        .eq('id', memberId).select('id').maybeSingle(),
+      true
+    ))) return false;
     setData((prev) => {
       const currentProfiles = {
         kari: { ...MEMBERS.kari, ...(prev.profiles?.kari ?? {}) },
@@ -177,28 +493,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         },
       };
     });
+    return true;
   };
 
-  const requestPasswordReset = (email: string) => {
+  const requestPasswordReset: StoreContextValue['requestPasswordReset'] = async (email) => {
     const normalized = email.trim().toLowerCase();
-    if (!MOCK_CREDENTIALS[normalized]) {
+    if (supabase) {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
+        redirectTo: new URL(PASSWORD_RESET_PATH, window.location.origin).href,
+      });
+      if (error) {
+        return { ok: false, message: error.message };
+      }
       return {
-        ok: false,
-        message: 'Only Kari and Emi accounts can request password recovery.',
+        ok: true,
+        message: 'If this email belongs to Kari or Emi, a password recovery link has been sent.',
       };
+    }
+
+    if (!isLocalDemoMode) {
+      return { ok: false, message: 'Supabase Auth is not configured.' };
+    }
+    if (normalized !== 'kari@kariemi.app' && normalized !== 'emi@kariemi.app') {
+      return { ok: false, message: 'Only Kari and Emi accounts can request password recovery.' };
     }
     return {
       ok: true,
-      message: `Simulated recovery link sent to ${normalized}. In production this is handled by Supabase Auth.`,
+      message: `Local dev mode: simulated recovery link for ${normalized}.`,
     };
   };
 
+  const changeRecoveredPassword = async (password: string): Promise<string | null> => {
+    if (!supabase || !currentUserId || !recoveringPassword) {
+      return 'This link is no longer valid. Request a new one from sign in.';
+    }
+    const { error } = await supabase.auth.updateUser({ password });
+    return error?.message ?? null;
+  };
+
   const resetDemoData = () => {
+    if (!isLocalDemoMode) return;
     setData(INITIAL_MOCK_DATA);
   };
 
   // --- Events ---
-  const createEvent: StoreContextValue['createEvent'] = (input) => {
+  const createEvent: StoreContextValue['createEvent'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
     const next: EventRecord = {
@@ -209,51 +548,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
+    if (!(await saveRemoteCard('event', next.id, {
+      title: next.title,
+      status: next.status,
+      date: next.date,
+      starts_at: next.startsAt ?? null,
+      place_id: next.placeId ?? null,
+      notes: next.notes ?? null,
+    }, next.tagIds, true))) return null;
     setData((prev) => ({ ...prev, events: [next, ...prev.events] }));
+
     return next;
   };
 
-  const updateEvent: StoreContextValue['updateEvent'] = (id, patch) => {
+  const updateEvent: StoreContextValue['updateEvent'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if (patch.status !== undefined) dbPatch.status = patch.status;
+    if (patch.date !== undefined) dbPatch.date = patch.date;
+    if ('startsAt' in patch) dbPatch.starts_at = patch.startsAt ?? null;
+    if ('placeId' in patch) dbPatch.place_id = patch.placeId ?? null;
+    if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
+    if (!(await saveRemoteCard('event', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
       ...prev,
       events: prev.events.map((e) =>
         e.id === id ? { ...e, ...patch, updatedBy: who, updatedAt: now } : e
       ),
     }));
+    return true;
   };
 
-  const toggleEventStatus: StoreContextValue['toggleEventStatus'] = (id) => {
-    const now = new Date().toISOString();
-    const who = actor();
-    setData((prev) => ({
-      ...prev,
-      events: prev.events.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              status: e.status === 'pending' ? 'done' : 'pending',
-              updatedBy: who,
-              updatedAt: now,
-            }
-          : e
-      ),
-    }));
+  const toggleEventStatus: StoreContextValue['toggleEventStatus'] = async (id) => {
+    const existing = data.events.find((e) => e.id === id);
+    if (!existing) return false;
+    return updateEvent(id, { status: existing.status === 'pending' ? 'done' : 'pending' });
   };
 
-  const deleteEvent: StoreContextValue['deleteEvent'] = (id) => {
+  const deleteEvent: StoreContextValue['deleteEvent'] = async (id) => {
+    if (!(await deleteRemote('events', id))) return false;
     setData((prev) => ({
       ...prev,
       events: prev.events.filter((e) => e.id !== id),
-      reviews: prev.reviews.map((r) =>
-        r.eventId === id ? { ...r, eventId: undefined } : r
-      ),
+      reviews: prev.reviews.map((r) => (r.eventId === id ? { ...r, eventId: undefined } : r)),
     }));
+    return true;
   };
 
   // --- Subjects ---
-  const createSubject: StoreContextValue['createSubject'] = (input) => {
+  const createSubject: StoreContextValue['createSubject'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
     const next: SubjectRecord = {
@@ -264,22 +609,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
+    if (!(await saveRemoteCard('subject', next.id, {
+      name: next.name,
+      kind: next.kind,
+      parent_place_id: next.parentPlaceId ?? null,
+      location: next.location ?? null,
+      notes: next.notes ?? null,
+      date: next.date,
+    }, next.tagIds, true))) return null;
     setData((prev) => ({ ...prev, subjects: [next, ...prev.subjects] }));
+
     return next;
   };
 
-  const updateSubject: StoreContextValue['updateSubject'] = (id, patch) => {
+  const updateSubject: StoreContextValue['updateSubject'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.name !== undefined) dbPatch.name = patch.name;
+    if (patch.kind !== undefined) dbPatch.kind = patch.kind;
+    if ('parentPlaceId' in patch) dbPatch.parent_place_id = patch.parentPlaceId ?? null;
+    if ('location' in patch) dbPatch.location = patch.location ?? null;
+    if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
+    if (patch.date !== undefined) dbPatch.date = patch.date;
+    if (!(await saveRemoteCard('subject', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects.map((s) =>
         s.id === id ? { ...s, ...patch, updatedBy: who, updatedAt: now } : s
       ),
     }));
+    return true;
   };
 
-  const deleteSubject: StoreContextValue['deleteSubject'] = (id) => {
+  const deleteSubject: StoreContextValue['deleteSubject'] = async (id) => {
+    if (!(await deleteRemote('subjects', id))) return false;
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects
@@ -291,10 +655,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         p.subjectId === id ? { ...p, subjectId: undefined } : p
       ),
     }));
+    return true;
   };
 
   // --- Reviews ---
-  const createReview: StoreContextValue['createReview'] = (input) => {
+  const createReview: StoreContextValue['createReview'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
     const next: ReviewRecord = {
@@ -305,30 +670,49 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
+    if (!(await saveRemoteCard('review', next.id, {
+      author_id: next.authorId,
+      subject_name: next.subjectName,
+      subject_id: next.subjectId ?? null,
+      event_id: next.eventId ?? null,
+      rating: next.rating ?? null,
+      text: next.text ?? null,
+      date: next.date,
+    }, next.tagIds, true))) return null;
     setData((prev) => ({ ...prev, reviews: [next, ...prev.reviews] }));
+
     return next;
   };
 
-  const updateReview: StoreContextValue['updateReview'] = (id, patch) => {
+  const updateReview: StoreContextValue['updateReview'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.authorId !== undefined) dbPatch.author_id = patch.authorId;
+    if (patch.subjectName !== undefined) dbPatch.subject_name = patch.subjectName;
+    if ('subjectId' in patch) dbPatch.subject_id = patch.subjectId ?? null;
+    if ('eventId' in patch) dbPatch.event_id = patch.eventId ?? null;
+    if ('rating' in patch) dbPatch.rating = patch.rating ?? null;
+    if ('text' in patch) dbPatch.text = patch.text ?? null;
+    if (patch.date !== undefined) dbPatch.date = patch.date;
+    if (!(await saveRemoteCard('review', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
       ...prev,
       reviews: prev.reviews.map((r) =>
         r.id === id ? { ...r, ...patch, updatedBy: who, updatedAt: now } : r
       ),
     }));
+    return true;
   };
 
-  const deleteReview: StoreContextValue['deleteReview'] = (id) => {
-    setData((prev) => ({
-      ...prev,
-      reviews: prev.reviews.filter((r) => r.id !== id),
-    }));
+  const deleteReview: StoreContextValue['deleteReview'] = async (id) => {
+    if (!(await deleteRemote('reviews', id))) return false;
+    setData((prev) => ({ ...prev, reviews: prev.reviews.filter((r) => r.id !== id) }));
+    return true;
   };
 
   // --- Preferences ---
-  const createPreference: StoreContextValue['createPreference'] = (input) => {
+  const createPreference: StoreContextValue['createPreference'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
     const next: PreferenceRecord = {
@@ -339,30 +723,47 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
+    if (!(await saveRemoteCard('preference', next.id, {
+      person_id: next.personId,
+      title: next.title,
+      subject_id: next.subjectId ?? null,
+      subject_name: next.subjectName ?? null,
+      note: next.note,
+      date: next.date,
+    }, next.tagIds, true))) return null;
     setData((prev) => ({ ...prev, preferences: [next, ...prev.preferences] }));
+
     return next;
   };
 
-  const updatePreference: StoreContextValue['updatePreference'] = (id, patch) => {
+  const updatePreference: StoreContextValue['updatePreference'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.personId !== undefined) dbPatch.person_id = patch.personId;
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if ('subjectId' in patch) dbPatch.subject_id = patch.subjectId ?? null;
+    if ('subjectName' in patch) dbPatch.subject_name = patch.subjectName ?? null;
+    if (patch.note !== undefined) dbPatch.note = patch.note;
+    if (patch.date !== undefined) dbPatch.date = patch.date;
+    if (!(await saveRemoteCard('preference', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
       ...prev,
       preferences: prev.preferences.map((p) =>
         p.id === id ? { ...p, ...patch, updatedBy: who, updatedAt: now } : p
       ),
     }));
+    return true;
   };
 
-  const deletePreference: StoreContextValue['deletePreference'] = (id) => {
-    setData((prev) => ({
-      ...prev,
-      preferences: prev.preferences.filter((p) => p.id !== id),
-    }));
+  const deletePreference: StoreContextValue['deletePreference'] = async (id) => {
+    if (!(await deleteRemote('preferences', id))) return false;
+    setData((prev) => ({ ...prev, preferences: prev.preferences.filter((p) => p.id !== id) }));
+    return true;
   };
 
   // --- Wishlist ---
-  const createWishlist: StoreContextValue['createWishlist'] = (input) => {
+  const createWishlist: StoreContextValue['createWishlist'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
     const next: WishlistRecord = {
@@ -373,66 +774,74 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: now,
       updatedAt: now,
     };
+    if (!(await saveRemoteCard('wishlist', next.id, {
+      title: next.title,
+      recipient_id: next.recipientId,
+      status: next.status,
+      occasion: next.occasion ?? null,
+      url: next.url ?? null,
+      notes: next.notes ?? null,
+      date: next.date,
+    }, next.tagIds, true))) return null;
     setData((prev) => ({ ...prev, wishlist: [next, ...prev.wishlist] }));
+
     return next;
   };
 
-  const updateWishlist: StoreContextValue['updateWishlist'] = (id, patch) => {
+  const updateWishlist: StoreContextValue['updateWishlist'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if (patch.recipientId !== undefined) dbPatch.recipient_id = patch.recipientId;
+    if (patch.status !== undefined) dbPatch.status = patch.status;
+    if ('occasion' in patch) dbPatch.occasion = patch.occasion ?? null;
+    if ('url' in patch) dbPatch.url = patch.url ?? null;
+    if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
+    if (patch.date !== undefined) dbPatch.date = patch.date;
+    if (!(await saveRemoteCard('wishlist', id, dbPatch, patch.tagIds))) return false;
     setData((prev) => ({
       ...prev,
       wishlist: prev.wishlist.map((w) =>
         w.id === id ? { ...w, ...patch, updatedBy: who, updatedAt: now } : w
       ),
     }));
+    return true;
   };
 
-  const toggleWishlistStatus: StoreContextValue['toggleWishlistStatus'] = (id) => {
-    const now = new Date().toISOString();
-    const who = actor();
-    setData((prev) => ({
-      ...prev,
-      wishlist: prev.wishlist.map((w) =>
-        w.id === id
-          ? {
-              ...w,
-              status: w.status === 'pending' ? 'acquired' : 'pending',
-              updatedBy: who,
-              updatedAt: now,
-            }
-          : w
-      ),
-    }));
-  };
-
-  const deleteWishlist: StoreContextValue['deleteWishlist'] = (id) => {
-    setData((prev) => ({
-      ...prev,
-      wishlist: prev.wishlist.filter((w) => w.id !== id),
-    }));
+  const deleteWishlist: StoreContextValue['deleteWishlist'] = async (id) => {
+    if (!(await deleteRemote('wishlist', id))) return false;
+    setData((prev) => ({ ...prev, wishlist: prev.wishlist.filter((w) => w.id !== id) }));
+    return true;
   };
 
   // --- Tags ---
-  const createTag: StoreContextValue['createTag'] = (rawName) => {
+  const createTag: StoreContextValue['createTag'] = async (rawName) => {
     const clean = rawName.trim().toLowerCase();
     const existing = data.tags.find((t) => t.name.toLowerCase() === clean);
     if (existing) return existing;
     const next: TagRecord = { id: uid('tag'), name: clean };
+    if (supabase && !(await writeRemote(supabase.from('tags').insert(next)))) return null;
     setData((prev) => ({ ...prev, tags: [...prev.tags, next] }));
     return next;
   };
 
-  const renameTag: StoreContextValue['renameTag'] = (id, rawName) => {
+  const renameTag: StoreContextValue['renameTag'] = async (id, rawName) => {
     const clean = rawName.trim().toLowerCase();
-    if (!clean) return;
+    if (!clean) return false;
+    if (supabase && !(await writeRemote(
+      supabase.from('tags').update({ name: clean }).eq('id', id).select('id').maybeSingle(),
+      true
+    ))) return false;
     setData((prev) => ({
       ...prev,
       tags: prev.tags.map((t) => (t.id === id ? { ...t, name: clean } : t)),
     }));
+    return true;
   };
 
-  const deleteTag: StoreContextValue['deleteTag'] = (id) => {
+  const deleteTag: StoreContextValue['deleteTag'] = async (id) => {
+    if (!(await deleteRemote('tags', id))) return false;
     setData((prev) => ({
       ...prev,
       tags: prev.tags.filter((t) => t.id !== id),
@@ -448,6 +857,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         tagIds: w.tagIds.filter((tid) => tid !== id),
       })),
     }));
+    return true;
   };
 
   return (
@@ -456,6 +866,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         data,
         profiles,
         currentUserId,
+        authLoading,
+        recoveringPassword,
+        changeRecoveredPassword,
+        isLocalDemo: isLocalDemoMode,
+        isBackendConfigured: Boolean(supabase),
+        syncError,
         login,
         quickLogin,
         logout,
@@ -478,7 +894,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         deletePreference,
         createWishlist,
         updateWishlist,
-        toggleWishlistStatus,
         deleteWishlist,
         createTag,
         renameTag,

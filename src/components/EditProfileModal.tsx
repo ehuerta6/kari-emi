@@ -15,25 +15,38 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   onClose,
   onSaved,
 }) => {
-  const { profiles, updateProfile, resetDemoData } = useStore();
+  const { profiles, isLocalDemo, updateProfile, resetDemoData } = useStore();
   const profile = profiles[memberId];
 
   const [name, setName] = useState(profile.name);
   const [shortBio, setShortBio] = useState(profile.shortBio);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
+    setError(null);
     const cleanName = name.trim();
     if (!cleanName) {
       setError('Display name cannot be empty.');
       return;
     }
-    updateProfile(memberId, {
-      name: cleanName,
-      shortBio: shortBio.trim(),
-    });
-    onSaved?.(cleanName);
-    onClose();
+    setSaving(true);
+    try {
+      const saved = await updateProfile(memberId, {
+        name: cleanName,
+        shortBio: shortBio.trim(),
+      });
+      if (!saved) {
+        setError('Could not save your profile. Try again.');
+        return;
+      }
+      onSaved?.(cleanName);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -60,8 +73,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
             required
-            autoFocus
-          />
+            data-autofocus
+            />
         </div>
 
         <div className="field">
@@ -87,23 +100,28 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
         )}
 
-        <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              resetDemoData();
-              onClose();
-            }}
-          >
-            <RotateCcw size={13} />
-            Reset demo data
-          </button>
+        <div
+          className="modal-footer"
+          style={{ justifyContent: isLocalDemo ? 'space-between' : 'flex-end' }}
+        >
+          {isLocalDemo && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                resetDemoData();
+                onClose();
+              }}
+            >
+              <RotateCcw size={13} />
+              Reset demo data
+            </button>
+          )}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={saving}>
               Save profile
             </button>
           </div>

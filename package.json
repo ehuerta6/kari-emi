@@ -11,7 +11,7 @@
     "db:seed": "node scripts/check-local-env.mjs && node scripts/seed-local-db.mjs",
     "db:reset": "node scripts/check-local-env.mjs && node scripts/seed-local-db.mjs --reset",
     "db:stats": "node scripts/seed-local-db.mjs --stats",
-    "db:supabase:reset": "node scripts/check-local-env.mjs && supabase db reset",
+    "db:supabase:reset": "node scripts/check-local-env.mjs && supabase db reset --local",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4173",
     "check": "npm run typecheck && npm test && npm run build"
@@ -19,6 +19,7 @@
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

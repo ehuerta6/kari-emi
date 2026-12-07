@@ -29,7 +29,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
@@ -49,12 +52,16 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       date,
       tagIds,
     };
-    if (existing) {
-      updateWishlist(existing.id, payload);
-    } else {
-      createWishlist(payload);
+    setSaving(true);
+    try {
+      const saved = existing
+        ? await updateWishlist(existing.id, payload)
+        : await createWishlist(payload);
+      if (saved) onClose();
+      else setError('Could not save this card. Check your connection and try again.');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -80,7 +87,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Handmade ceramic mug"
           required
-          autoFocus
+          data-autofocus
         />
         <span className="field-hint">
           Wishlist items are shared—both of you can see and edit everything.
@@ -178,7 +185,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : 'Save card'}
           </button>
         </div>

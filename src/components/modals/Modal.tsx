@@ -1,6 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
 interface ModalProps {
   title: string;
   titleId: string;
@@ -17,22 +26,59 @@ export const Modal: React.FC<ModalProps> = ({
   children,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef(onClose);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+
+    // Ensure initial focus lands inside the modal dialog
+    if (panel && !panel.contains(document.activeElement)) {
+      const explicitTarget = panel.querySelector<HTMLElement>('[data-autofocus]');
+      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (explicitTarget ?? firstFocusable ?? panel).focus();
+    }
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        closeRef.current();
+        return;
+      }
+
+      if (e.key === 'Tab' && panel) {
+        const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panel.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || active === first || !panel.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !panel.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
@@ -44,6 +90,7 @@ export const Modal: React.FC<ModalProps> = ({
     >
       <div
         ref={panelRef}
+        tabIndex={-1}
         className="modal-panel"
         style={{ maxWidth }}
         onClick={(e) => e.stopPropagation()}

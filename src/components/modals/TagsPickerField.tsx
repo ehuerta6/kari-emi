@@ -17,19 +17,29 @@ export const TagsPickerField: React.FC<TagsPickerFieldProps> = ({
 }) => {
   const { data, profiles, createTag } = useStore();
   const [newTagInput, setNewTagInput] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState(false);
 
   const toggleTag = (id: string) => {
     onChange(tagIds.includes(id) ? tagIds.filter((x) => x !== id) : [...tagIds, id]);
   };
 
-  const handleAddInlineTag = () => {
+  const handleAddInlineTag = async () => {
     const clean = newTagInput.trim();
-    if (!clean) return;
-    const created = createTag(clean);
-    if (!tagIds.includes(created.id)) {
-      onChange([...tagIds, created.id]);
+    if (!clean || adding) return;
+    setAdding(true);
+    setAddError(false);
+    try {
+      const created = await createTag(clean);
+      if (!created) {
+        setAddError(true);
+        return;
+      }
+      if (!tagIds.includes(created.id)) onChange([...tagIds, created.id]);
+      setNewTagInput('');
+    } finally {
+      setAdding(false);
     }
-    setNewTagInput('');
   };
 
   return (
@@ -43,6 +53,7 @@ export const TagsPickerField: React.FC<TagsPickerFieldProps> = ({
               <button
                 key={t.id}
                 type="button"
+                disabled={adding}
                 className={`tag-chip ${active ? 'active' : ''}`}
                 onClick={() => toggleTag(t.id)}
                 aria-pressed={active}
@@ -66,12 +77,14 @@ export const TagsPickerField: React.FC<TagsPickerFieldProps> = ({
             }}
             placeholder="New tag..."
             aria-label="New tag"
+            disabled={adding}
           />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddInlineTag}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddInlineTag} disabled={adding}>
             <Plus size={14} />
             Add
           </button>
         </div>
+        {addError && <p role="alert">Could not add that tag. Try again.</p>}
       </div>
 
       {existingAudit && (

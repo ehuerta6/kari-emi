@@ -3,26 +3,40 @@ import { Lock, Mail, ArrowRight, KeyRound, Coffee } from 'lucide-react';
 import { useStore } from '../data/store';
 
 export const LoginScreen: React.FC = () => {
-  const { login, quickLogin, requestPasswordReset } = useStore();
+  const {
+    login,
+    quickLogin,
+    requestPasswordReset,
+    isLocalDemo,
+    isBackendConfigured,
+    syncError,
+  } = useStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showReset, setShowReset] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetFeedback, setResetFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = login(email, password);
-    if (!res.ok) {
-      setError(res.error ?? 'Could not sign in.');
+    setSubmitting(true);
+    try {
+      const res = await login(email, password);
+      if (!res.ok) {
+        setError(res.error ?? 'Could not sign in.');
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleResetSubmit = (e: React.FormEvent) => {
+  const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setResetFeedback(requestPasswordReset(resetEmail));
+    const res = await requestPasswordReset(resetEmail);
+    setResetFeedback(res);
   };
 
   return (
@@ -30,7 +44,7 @@ export const LoginScreen: React.FC = () => {
       <div className="login-card">
         <span className="login-badge">
           <Coffee size={14} />
-          Just the two of us
+          {isLocalDemo ? 'Local dev mode · Mock data' : 'Just the two of us'}
         </span>
 
         <h1 className="login-title">
@@ -40,28 +54,38 @@ export const LoginScreen: React.FC = () => {
           A cozy private corner for our plans, memories, reviews, and favorites.
         </p>
 
-        <div className="quick-login-row">
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => quickLogin('kari')}
-            data-testid="quick-login-kari"
-          >
-            <strong>Sign in as Kari</strong>
-            <span>kari@kariemi.app</span>
-          </button>
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => quickLogin('emi')}
-            data-testid="quick-login-emi"
-          >
-            <strong>Sign in as Emi</strong>
-            <span>emi@kariemi.app</span>
-          </button>
-        </div>
+        {!isBackendConfigured && !isLocalDemo && (
+          <div className="form-error" role="alert" style={{ marginBottom: 16 }}>
+            Supabase Auth is not configured for this build. Set <code>VITE_SUPABASE_URL</code> and{' '}
+            <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in Vercel environment variables.
+          </div>
+        )}
 
-        <div className="divider-label">or use email and password</div>
+        {isLocalDemo && (
+          <>
+            <div className="quick-login-row">
+              <button
+                type="button"
+                className="quick-login-btn"
+                onClick={() => quickLogin('kari')}
+                data-testid="quick-login-kari"
+              >
+                <strong>Enter as Kari</strong>
+                <span>Local mock session</span>
+              </button>
+              <button
+                type="button"
+                className="quick-login-btn"
+                onClick={() => quickLogin('emi')}
+                data-testid="quick-login-emi"
+              >
+                <strong>Enter as Emi</strong>
+                <span>Local mock session</span>
+              </button>
+            </div>
+            <div className="divider-label">or test email form</div>
+          </>
+        )}
 
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="field">
@@ -70,9 +94,10 @@ export const LoginScreen: React.FC = () => {
               id="login-email"
               type="email"
               className="input"
-              placeholder="kari@kariemi.app"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
               required
             />
           </div>
@@ -86,22 +111,27 @@ export const LoginScreen: React.FC = () => {
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              required
+              autoComplete="current-password"
+              required={!isLocalDemo}
             />
             <span className="field-hint">
-              Local demo: kari123 / emi123. Only Kari and Emi have access.
+              Private access for Kari and Emi only. Public sign-up is disabled.
             </span>
           </div>
 
-          {error && (
+          {(error || syncError) && (
             <div className="form-error" role="alert">
-              {error}
+              {error ?? syncError}
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary">
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting || (!isBackendConfigured && !isLocalDemo)}
+          >
             <Lock size={15} />
-            Sign in
+            {submitting ? 'Signing in...' : 'Sign in'}
             <ArrowRight size={15} />
           </button>
         </form>
@@ -123,7 +153,7 @@ export const LoginScreen: React.FC = () => {
         {showReset && (
           <form
             className="form-grid"
-            style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}
+            style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--color-border)' }}
             onSubmit={handleResetSubmit}
           >
             <div className="field">

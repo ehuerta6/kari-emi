@@ -24,8 +24,9 @@ import {
   type MemberId,
   type SubjectKind,
 } from './types/domain';
-import { formatCalendarDate, formatEventDateTime, getTodayLocalDate } from './utils/dates';
+import { getEventCalendarDate, formatCalendarDate, formatEventDateTime, getTodayLocalDate } from './utils/dates';
 import { getLocationHref } from './utils/links';
+import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { ContentCard } from './components/ContentCard';
 import { SideBySideReviews, type ReviewCompareFilter } from './components/SideBySideReviews';
@@ -41,13 +42,13 @@ interface DeletePrompt {
   title: string;
   typeLabel: string;
   detailMessage?: string;
-  onConfirm: () => void;
+  onConfirm: () => Promise<boolean>;
 }
 
 interface ToastState {
   id: number;
   message: string;
-  onUndo?: () => void;
+  onUndo?: () => Promise<boolean>;
 }
 
 function parseHashRoute(): { tab: CozyTab; subjectId: string | null } {
@@ -76,10 +77,14 @@ export const App: React.FC = () => {
     data,
     profiles,
     currentUserId,
+    authLoading,
+    recoveringPassword,
+    isLocalDemo,
+    syncError,
     logout,
     switchMember,
     createEvent,
-    toggleEventStatus,
+    updateEvent,
     deleteEvent,
     deleteReview,
     deleteSubject,
@@ -94,6 +99,7 @@ export const App: React.FC = () => {
   const [showTagDrawer, setShowTagDrawer] = useState(false);
   const [subjectKindFilter, setSubjectKindFilter] = useState<'all' | SubjectKind>('all');
   const [quickPlanTitle, setQuickPlanTitle] = useState('');
+  const [addingPlan, setAddingPlan] = useState(false);
 
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [showTagsModal, setShowTagsModal] = useState(false);
@@ -102,7 +108,7 @@ export const App: React.FC = () => {
   const toastTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const showToast = useCallback((message: string, onUndo?: () => void) => {
+  const showToast = useCallback((message: string, onUndo?: () => Promise<boolean>) => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -162,6 +168,21 @@ export const App: React.FC = () => {
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
   const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e])), [data.events]);
 
+  if (authLoading) {
+    return (
+      <div className="login-page">
+        <div className="login-card" role="status" aria-live="polite" style={{ textAlign: 'center' }}>
+          <p className="brand-mark" style={{ marginBottom: 8 }}>
+            {profiles.kari.name} <span>+</span> {profiles.emi.name}
+          </p>
+          <p className="login-sub" style={{ marginBottom: 0 }}>Checking your session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (recoveringPassword) return <ResetPasswordScreen />;
+
   if (!currentUserId) {
     return <LoginScreen />;
   }
@@ -215,23 +236,37 @@ export const App: React.FC = () => {
     setSelectedTagId((prev) => (prev === tagId ? null : tagId));
   };
 
-  const handleQuickAddPlan = (e: React.FormEvent) => {
+  const handleQuickAddPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = quickPlanTitle.trim();
-    if (!title) return;
-    const created = createEvent({
-      title,
-      status: 'pending',
-      date: getTodayLocalDate(),
-      tagIds: selectedTagId ? [selectedTagId] : [],
-    });
-    setQuickPlanTitle('');
-    showToast(`Added “${created.title}” to Upcoming plans`, () => deleteEvent(created.id));
+    if (!title || addingPlan) return;
+    setAddingPlan(true);
+    try {
+      const created = await createEvent({
+        title,
+        status: 'pending',
+        date: getTodayLocalDate(),
+        tagIds: selectedTagId ? [selectedTagId] : [],
+      });
+      if (!created) return;
+      setQuickPlanTitle('');
+      showToast(`Added “${created.title}” to Upcoming plans`, async () => {
+        setDeletePrompt({
+          title: created.title,
+          typeLabel: 'Pending plan',
+          onConfirm: () => deleteEvent(created.id),
+        });
+        return true;
+      });
+    } finally {
+      setAddingPlan(false);
+    }
   };
 
-  const handleCompletePlan = (id: string, title: string) => {
-    toggleEventStatus(id);
-    showToast(`Moved “${title}” to Timeline`, () => toggleEventStatus(id));
+  const handleCompletePlan = async (id: string, title: string) => {
+    if (await updateEvent(id, { status: 'done' })) {
+      showToast(`Moved “${title}” to Timeline`, () => updateEvent(id, { status: 'pending' }));
+    }
   };
 
   const pendingEvents = data.events
@@ -244,7 +279,7 @@ export const App: React.FC = () => {
           e.placeId ? subjectMap.get(e.placeId)?.name : undefined,
         ])
     )
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort((a, b) => getEventCalendarDate(a).localeCompare(getEventCalendarDate(b)));
 
   const doneEvents = data.events
     .filter(
@@ -256,7 +291,7 @@ export const App: React.FC = () => {
           e.placeId ? subjectMap.get(e.placeId)?.name : undefined,
         ])
     )
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));
 
   const filteredReviews = data.reviews
     .filter((r) =>
@@ -408,21 +443,27 @@ export const App: React.FC = () => {
           </nav>
 
           <div className="header-right">
-            <button
-              type="button"
-              className="member-switch-pill"
-              title={`Switch to ${profiles[otherMemberId].name}`}
-              onClick={() => switchMember(otherMemberId)}
-            >
-              <ArrowLeftRight size={13} />
-              {currentMember.name}
-            </button>
+            {isLocalDemo ? (
+              <button
+                type="button"
+                className="member-switch-pill"
+                title={`Switch to ${profiles[otherMemberId].name} (local demo)`}
+                onClick={() => switchMember(otherMemberId)}
+              >
+                <ArrowLeftRight size={13} />
+                {currentMember.name}
+              </button>
+            ) : (
+              <span className="member-switch-pill" title={`Signed in as ${currentMember.name}`}>
+                {currentMember.name}
+              </span>
+            )}
             <button
               type="button"
               className="icon-btn"
               title="Sign out"
               aria-label="Sign out"
-              onClick={logout}
+              onClick={() => void logout()}
             >
               <LogOut size={15} />
             </button>
@@ -431,6 +472,11 @@ export const App: React.FC = () => {
       </header>
 
       <main className="cozy-main">
+        {syncError && (
+          <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+            {syncError}
+          </div>
+        )}
         {activeSubject ? (
           <SubjectDetailView
             subject={activeSubject}
@@ -495,9 +541,10 @@ export const App: React.FC = () => {
                     onChange={(e) => setQuickPlanTitle(e.target.value)}
                     placeholder="Add a quick plan for today..."
                     aria-label="Quick add plan"
+                    disabled={addingPlan}
                   />
                   {quickPlanTitle.trim() && (
-                    <button type="submit" className="btn btn-primary btn-sm">
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={addingPlan}>
                       Add
                     </button>
                   )}
@@ -557,7 +604,7 @@ export const App: React.FC = () => {
                               <h3 className="compact-row-title">{ev.title}</h3>
                             </div>
                             <div className="compact-row-meta-line">
-                              <span>{formatEventDateTime(ev.date, ev.time)}</span>
+                              <span>{formatEventDateTime(ev.date, ev.startsAt)}</span>
                               {place && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -898,9 +945,8 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="cozy-toast-undo"
-                onClick={() => {
-                  toast.onUndo?.();
-                  setToast(null);
+                onClick={async () => {
+                  if (await toast.onUndo?.()) setToast((current) => current?.id === toast.id ? null : current);
                 }}
               >
                 Undo
@@ -963,10 +1009,8 @@ export const App: React.FC = () => {
           itemTypeLabel={deletePrompt.typeLabel}
           detailMessage={deletePrompt.detailMessage}
           onCancel={() => setDeletePrompt(null)}
-          onConfirm={() => {
-            deletePrompt.onConfirm();
-            setDeletePrompt(null);
-          }}
+          onConfirm={deletePrompt.onConfirm}
+          onDeleted={() => setDeletePrompt(null)}
         />
       )}
     </div>

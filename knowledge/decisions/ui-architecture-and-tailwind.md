@@ -21,4 +21,4 @@ Early single-column card stacks created excessive vertical scrolling, hid wishli
 ## Consequences
 
 - Adding new views or components uses semantic Tailwind theme tokens (`bg-surface`, `text-ink`, `bg-blue`, `bg-brown`) without CSS drift.
-- Static deployment works on both root domains and subpaths (`base: './'` + hash routing).
+- Vercel serves the app at the root path. Hash routing keeps navigation between app views.

@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { useStore } from '../../data/store';
 import type { EventRecord } from '../../types/domain';
-import { getTodayLocalDate } from '../../utils/dates';
+import {
+  getTodayLocalDate,
+  instantToLocalTimeInput,
+  getEditedEventStartsAt,
+  getEventCalendarDate,
+} from '../../utils/dates';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { TagsPickerField } from './TagsPickerField';
 
@@ -23,8 +28,8 @@ export const EventForm: React.FC<EventFormProps> = ({
   const { data, profiles, createEvent, updateEvent } = useStore();
   const [title, setTitle] = useState(existing?.title ?? defaultTitle);
   const [status, setStatus] = useState<'pending' | 'done'>(existing?.status ?? defaultStatus);
-  const [date, setDate] = useState(existing?.date ?? getTodayLocalDate());
-  const [time, setTime] = useState(existing?.time ?? '');
+  const [date, setDate] = useState(existing ? getEventCalendarDate(existing) : getTodayLocalDate());
+  const [time, setTime] = useState(instantToLocalTimeInput(existing?.startsAt));
   const [placeId, setPlaceId] = useState(existing?.placeId ?? defaultPlaceId);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
@@ -32,7 +37,10 @@ export const EventForm: React.FC<EventFormProps> = ({
 
   const places = data.subjects.filter((s) => s.kind === 'place');
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
@@ -42,21 +50,31 @@ export const EventForm: React.FC<EventFormProps> = ({
       setError('Give this event a title.');
       return;
     }
+    const cleanTime = time.trim();
+    const startsAt = getEditedEventStartsAt(date, cleanTime, existing);
+    if (cleanTime && !startsAt) {
+      setError('Choose a valid date and time.');
+      return;
+    }
     const payload = {
       title: title.trim(),
       status,
       date,
-      time: time.trim() || undefined,
+      startsAt,
       placeId: placeId || undefined,
       notes: notes.trim() || undefined,
       tagIds,
     };
-    if (existing) {
-      updateEvent(existing.id, payload);
-    } else {
-      createEvent(payload);
+    setSaving(true);
+    try {
+      const saved = existing
+        ? await updateEvent(existing.id, payload)
+        : await createEvent(payload);
+      if (saved) onClose();
+      else setError('Could not save this card. Check your connection and try again.');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -82,7 +100,7 @@ export const EventForm: React.FC<EventFormProps> = ({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Taco Bell run or Sunday coffee"
           required
-          autoFocus
+          data-autofocus
         />
         <span className="field-hint">
           Every event is shared between {profiles.kari.name} and {profiles.emi.name}.
@@ -100,6 +118,7 @@ export const EventForm: React.FC<EventFormProps> = ({
             value={time}
             onChange={(e) => setTime(e.target.value)}
           />
+          <span className="field-hint">Shown in each viewer's local timezone.</span>
         </div>
       </div>
 
@@ -168,7 +187,7 @@ export const EventForm: React.FC<EventFormProps> = ({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : 'Save card'}
           </button>
         </div>

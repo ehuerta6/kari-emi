@@ -38,7 +38,10 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 
   const places = data.subjects.filter((s) => s.kind === 'place');
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
@@ -57,12 +60,16 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       date,
       tagIds,
     };
-    if (existing) {
-      updateSubject(existing.id, payload);
-    } else {
-      createSubject(payload);
+    setSaving(true);
+    try {
+      const saved = existing
+        ? await updateSubject(existing.id, payload)
+        : await createSubject(payload);
+      if (saved) onClose();
+      else setError('Could not save this card. Check your connection and try again.');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -88,7 +95,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Taco Bell, Crunchwrap Supreme, Past Lives..."
           required
-          autoFocus
+          data-autofocus
         />
       </div>
 
@@ -181,7 +188,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : 'Save card'}
           </button>
         </div>

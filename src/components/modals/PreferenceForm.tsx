@@ -40,7 +40,10 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
@@ -59,12 +62,16 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
       date,
       tagIds,
     };
-    if (existing) {
-      updatePreference(existing.id, payload);
-    } else {
-      createPreference(payload);
+    setSaving(true);
+    try {
+      const saved = existing
+        ? await updatePreference(existing.id, payload)
+        : await createPreference(payload);
+      if (saved) onClose();
+      else setError('Could not save this card. Check your connection and try again.');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -111,7 +118,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Iced matcha with oat milk and light ice"
           required
-          autoFocus
+          data-autofocus
         />
       </div>
 
@@ -170,7 +177,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : 'Save card'}
           </button>
         </div>
