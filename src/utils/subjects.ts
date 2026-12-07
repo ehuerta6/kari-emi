@@ -196,6 +196,24 @@ export function findDuplicateAuthorReview(
 }
 
 /**
+ * Returns the newest review written by `authorId` from a list of reviews
+ * (so rewatches / revisits always display the most recent rating).
+ */
+export function getLatestReviewByAuthor(
+  reviews: ReviewRecord[],
+  authorId: MemberId
+): ReviewRecord | undefined {
+  const byAuthor = reviews.filter((r) => r.authorId === authorId);
+  if (byAuthor.length === 0) return undefined;
+  return byAuthor.sort(
+    (a, b) =>
+      compareIsoDesc(a.date, b.date) ||
+      compareIsoDesc(a.updatedAt, b.updatedAt) ||
+      compareIsoDesc(a.createdAt, b.createdAt)
+  )[0];
+}
+
+/**
  * Computes the automatic review date when the user has not manually edited the date.
  * Precedence: linked event date > linked subject date > fallback (today).
  */

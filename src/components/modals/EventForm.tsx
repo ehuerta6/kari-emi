@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { EventRecord } from '../../types/domain';
@@ -28,7 +28,7 @@ export const EventForm: React.FC<EventFormProps> = ({
   defaultTitle = '',
   onClose,
 }) => {
-  const { data, profiles, createEvent, updateEvent } = useStore();
+  const { data, createEvent, updateEvent } = useStore();
   const initialPlaceId = existing?.placeId ?? defaultPlaceId;
   const initialPlace = initialPlaceId
     ? data.subjects.find((s) => s.id === initialPlaceId)
@@ -45,13 +45,35 @@ export const EventForm: React.FC<EventFormProps> = ({
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [showMore, setShowMore] = useState<boolean>(
-    Boolean(existing && (existing.placeId || existing.notes || existing.tagIds.length > 0)) ||
-      Boolean(defaultPlaceId)
+    Boolean(
+      existing && (existing.placeId || existing.notes || existing.tagIds.length > 0 || existing.startsAt)
+    ) || Boolean(defaultPlaceId)
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const autoFilledDateRef = useRef(false);
 
   const isDateRequired = status === 'done';
+
+  const handleDateChange = (nextDate: string) => {
+    autoFilledDateRef.current = false;
+    setDate(nextDate);
+    if (!nextDate) {
+      setTime('');
+    }
+  };
+
+  const handleStatusChange = (next: 'pending' | 'done') => {
+    setStatus(next);
+    if (next === 'done' && !date) {
+      autoFilledDateRef.current = true;
+      setDate(getTodayLocalDate());
+    } else if (next === 'pending' && autoFilledDateRef.current) {
+      autoFilledDateRef.current = false;
+      setDate('');
+      setTime('');
+    }
+  };
 
   const submit = async () => {
     if (saving) return;
@@ -66,6 +88,7 @@ export const EventForm: React.FC<EventFormProps> = ({
     }
     const cleanTime = time.trim();
     if (cleanTime && !date) {
+      setShowMore(true);
       setError('Pick a date before setting a time.');
       return;
     }
@@ -110,62 +133,53 @@ export const EventForm: React.FC<EventFormProps> = ({
       }}
     >
       <div className="field">
+        <label>Type</label>
+        <div className="segmented w-fit" role="group" aria-label="Event type">
+          <button
+            type="button"
+            className={`segmented-btn ${status === 'pending' ? 'active' : ''}`}
+            aria-pressed={status === 'pending'}
+            onClick={() => handleStatusChange('pending')}
+          >
+            Plan / Idea
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${status === 'done' ? 'active' : ''}`}
+            aria-pressed={status === 'done'}
+            onClick={() => handleStatusChange('done')}
+          >
+            Past event
+          </button>
+        </div>
+      </div>
+
+      <div className="field">
         <label htmlFor="evt-title">Title *</label>
         <input
           id="evt-title"
           className="input"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Taco Bell run or Sunday coffee"
+          placeholder={
+            status === 'done'
+              ? 'e.g. Saturday sushi night, Road trip to Ruidoso...'
+              : 'e.g. Sunday coffee, Pottery class...'
+          }
           required
           data-autofocus
         />
-        <span className="field-hint">
-          Shared between {profiles.kari.name} and {profiles.emi.name}.
-        </span>
       </div>
 
-      <div className="form-row-2">
-        <DateFieldWithQuickPicks
-          id="evt-date"
-          label={isDateRequired ? 'Date *' : 'Date (optional — leave blank for Someday)'}
-          value={date}
-          onChange={setDate}
-          required={isDateRequired}
-          allowSomeday={!isDateRequired}
-        />
-        <div className="field">
-          <label htmlFor="evt-time">Time (optional)</label>
-          <input
-            id="evt-time"
-            type="time"
-            className="input"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            disabled={!date}
-          />
-          <span className="field-hint">
-            {date ? "Shown in each viewer's local timezone." : 'Pick a date first to add a time.'}
-          </span>
-        </div>
-      </div>
-
-      <div className="field">
-        <label htmlFor="evt-status">Status</label>
-        <select
-          id="evt-status"
-          className="select"
-          value={status}
-          onChange={(e) => {
-            const next = e.target.value as 'pending' | 'done';
-            setStatus(next);
-            if (next === 'done' && !date) setDate(getTodayLocalDate());
-          }}
-        >
-          <option value="pending">Pending (Upcoming plans / Someday)</option>
-          <option value="done">Done (Past event)</option>
-        </select>
-      </div>
+      <DateFieldWithQuickPicks
+        id="evt-date"
+        label={isDateRequired ? 'Date *' : 'Date (leave blank for Someday)'}
+        value={date}
+        onChange={handleDateChange}
+        required={isDateRequired}
+        allowSomeday={!isDateRequired}
+        presetMode={status === 'done' ? 'past' : 'future'}
+      />
 
       <div>
         <button
@@ -176,12 +190,25 @@ export const EventForm: React.FC<EventFormProps> = ({
           aria-expanded={showMore}
         >
           {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          {showMore ? 'Hide details' : 'More details (place, notes, tags)'}
+          {showMore ? 'Hide details' : 'More details (time, place, notes, tags)'}
         </button>
       </div>
 
       {showMore && (
         <>
+          <div className="field">
+            <label htmlFor="evt-time">Time (optional)</label>
+            <input
+              id="evt-time"
+              type="time"
+              className="input max-w-[180px]"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              disabled={!date}
+            />
+            {!date && <span className="field-hint">Pick a date first to add a time.</span>}
+          </div>
+
           <SubjectCombobox
             id="evt-place"
             label="Place (optional)"
@@ -246,7 +273,7 @@ export const EventForm: React.FC<EventFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : status === 'done' ? 'Save event' : 'Save plan'}
+            {existing ? 'Save changes' : status === 'done' ? 'Save event' : date ? 'Save plan' : 'Save idea'}
           </button>
         </div>
       </div>

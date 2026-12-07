@@ -173,16 +173,20 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       }}
     >
       <div className="field">
-        <label htmlFor="rev-author">Author *</label>
-        <select
-          id="rev-author"
-          className="select"
-          value={authorId}
-          onChange={(e) => setAuthorId(e.target.value as MemberId)}
-        >
-          <option value="kari">{profiles.kari.name}</option>
-          <option value="emi">{profiles.emi.name}</option>
-        </select>
+        <label>Who is reviewing?</label>
+        <div className="segmented w-fit" role="group" aria-label="Review author">
+          {(['kari', 'emi'] as const).map((memberId) => (
+            <button
+              key={memberId}
+              type="button"
+              className={`segmented-btn ${authorId === memberId ? 'active' : ''}`}
+              aria-pressed={authorId === memberId}
+              onClick={() => setAuthorId(memberId)}
+            >
+              {profiles[memberId].name}
+            </button>
+          ))}
+        </div>
       </div>
 
       <SubjectCombobox

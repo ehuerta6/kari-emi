@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type SkeletonTab = 'home' | 'timeline' | 'places' | 'reviews' | 'profiles' | 'manage';
+export type SkeletonTab = 'home' | 'timeline' | 'places' | 'movies' | 'reviews' | 'profiles' | 'manage';
 
 const Bone: React.FC<{ className?: string }> = ({ className = '' }) => (
   <div className={`skeleton-bone ${className}`} aria-hidden="true" />
@@ -372,6 +372,7 @@ export const TabSkeleton: React.FC<{ tab: SkeletonTab }> = ({ tab }) => {
     case 'timeline':
       return <TimelineTabSkeleton />;
     case 'places':
+    case 'movies':
       return <PlacesTabSkeleton />;
     case 'reviews':
       return <ReviewsTabSkeleton />;

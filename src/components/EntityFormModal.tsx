@@ -35,6 +35,9 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   const isEditing = Boolean(editor.existing);
 
   let title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
+  if (editor.kind === 'event' && !isEditing) {
+    title = editor.defaultStatus === 'done' ? 'Log past event' : 'New plan or idea';
+  }
   if (editor.kind === 'subject' && editor.lockKind) {
     const kindSlug = editor.existing?.kind ?? editor.defaultKind ?? 'place';
     const label = getSubjectTypeLabel(kindSlug).toLowerCase();

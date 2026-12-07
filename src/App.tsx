@@ -1,8 +1,10 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  CalendarPlus,
   CalendarRange,
   ChevronDown,
+  Film,
   Home,
   LayoutDashboard,
   LogOut,
@@ -18,6 +20,7 @@ import {
 import { useStore } from './data/store';
 import type { EventRecord, MemberId, SubjectRecord, TryStatus } from './types/domain';
 import { getEventCalendarDate, getTodayLocalDate } from './utils/dates';
+import { buildHashRoute, parseHashRoute, type CozyTab } from './utils/hashRoute';
 import { matchesSubjectQuery, type DatePickerMode } from './utils/subjects';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
@@ -28,6 +31,7 @@ import type { EditorState } from './components/EntityFormModal';
 import { AppShellSkeleton, TabSkeleton } from './components/TabSkeletons';
 import { HomeView } from './views/HomeView';
 import { PlacesView, type PlaceTryFilter } from './views/PlacesView';
+import { MoviesView, type MovieTryFilter } from './views/MoviesView';
 import { ReviewsView, type ReviewCategoryFilter } from './views/ReviewsView';
 
 const VisualTimeline = lazy(() =>
@@ -55,8 +59,6 @@ const DateNightPickerModal = lazy(() =>
   import('./components/DateNightPickerModal').then((m) => ({ default: m.DateNightPickerModal }))
 );
 
-type CozyTab = 'home' | 'timeline' | 'places' | 'reviews' | 'profiles' | 'manage';
-
 const MOVIE_TAG_NAMES = new Set(['movie', 'movies', 'cine', 'cinema', 'película', 'películas']);
 
 interface DeletePrompt {
@@ -73,27 +75,7 @@ interface ToastState {
   onUndo?: () => Promise<boolean>;
 }
 
-function parseHashRoute(): { tab: CozyTab; subjectId: string | null } {
-  const raw = window.location.hash.replace(/^#\/?/, '').trim();
-  if (!raw || raw === 'home') return { tab: 'home', subjectId: null };
-  if (raw === 'timeline') return { tab: 'timeline', subjectId: null };
-  if (raw === 'reviews') return { tab: 'reviews', subjectId: null };
-  if (raw === 'profiles') return { tab: 'profiles', subjectId: null };
-  if (raw === 'manage') return { tab: 'manage', subjectId: null };
-  if (raw === 'places') return { tab: 'places', subjectId: null };
-  if (raw.startsWith('places/')) {
-    const id = decodeURIComponent(raw.slice('places/'.length));
-    return { tab: 'places', subjectId: id || null };
-  }
-  return { tab: 'home', subjectId: null };
-}
-
-function buildHashRoute(tab: CozyTab, subjectId: string | null): string {
-  if (tab === 'places' && subjectId) {
-    return `#/places/${encodeURIComponent(subjectId)}`;
-  }
-  return `#/${tab}`;
-}
+type OpenHeaderMenu = 'add' | 'account' | null;
 
 export const App: React.FC = () => {
   const {
@@ -117,12 +99,13 @@ export const App: React.FC = () => {
     deleteSubject,
   } = useStore();
 
-  const initialRoute = useMemo(() => parseHashRoute(), []);
+  const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
   const [tab, setTab] = useState<CozyTab>(initialRoute.tab);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(initialRoute.subjectId);
   const [reviewCompareFilter, setReviewCompareFilter] = useState<ReviewCompareFilter>('all');
   const [reviewCategoryFilter, setReviewCategoryFilter] = useState<ReviewCategoryFilter>('all');
   const [placeTryFilter, setPlaceTryFilter] = useState<PlaceTryFilter>('all');
+  const [movieTryFilter, setMovieTryFilter] = useState<MovieTryFilter>('all');
   const [timelineFilter, setTimelineFilter] = useState<TimelineItemFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
@@ -136,12 +119,23 @@ export const App: React.FC = () => {
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [pickerMode, setPickerMode] = useState<DatePickerMode | null>(null);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+
+  // Mutually exclusive header menus (+ Add & Account) with full keyboard navigation
+  const [openHeaderMenu, setOpenHeaderMenu] = useState<OpenHeaderMenu>(null);
+  const quickAddWrapRef = useRef<HTMLDivElement | null>(null);
+  const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const quickAddMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountWrapRef = useRef<HTMLDivElement | null>(null);
+  const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const quickAddOpen = openHeaderMenu === 'add';
+  const accountMenuOpen = openHeaderMenu === 'account';
 
   const showToast = useCallback(
     (
@@ -168,29 +162,68 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Close mobile account menu on outside click or Escape
+  // Focus first menuitem when a header menu opens, and close on outside pointerdown
   useEffect(() => {
-    if (!accountMenuOpen) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
-        setAccountMenuOpen(false);
+    if (!openHeaderMenu) return;
+
+    const activeMenuRef = openHeaderMenu === 'add' ? quickAddMenuRef : accountMenuRef;
+    const activeWrapRef = openHeaderMenu === 'add' ? quickAddWrapRef : accountWrapRef;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const firstItem = activeMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+      firstItem?.focus();
+    });
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (activeWrapRef.current && !activeWrapRef.current.contains(e.target as Node)) {
+        setOpenHeaderMenu(null);
       }
     };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAccountMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleEsc);
+
+    document.addEventListener('pointerdown', handlePointerDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleEsc);
+      window.cancelAnimationFrame(rafId);
+      document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [accountMenuOpen]);
+  }, [openHeaderMenu]);
+
+  const handleMenuKeyDown = (
+    e: React.KeyboardEvent<HTMLDivElement>,
+    menuRef: React.RefObject<HTMLDivElement | null>,
+    triggerRef: React.RefObject<HTMLButtonElement | null>
+  ) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
+    );
+    if (items.length === 0) return;
+
+    const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(currentIdx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(currentIdx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpenHeaderMenu(null);
+      triggerRef.current?.focus();
+    } else if (e.key === 'Tab') {
+      setOpenHeaderMenu(null);
+    }
+  };
 
   // Browser Back/Forward sync via URL hash
   useEffect(() => {
     const handleHashChange = () => {
-      const next = parseHashRoute();
+      const next = parseHashRoute(window.location.hash);
       setTab(next.tab);
       setSelectedSubjectId(next.subjectId);
       setSearchQuery('');
@@ -201,15 +234,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Global "/" (local search) and Cmd/Ctrl+K (global search) shortcuts
+  // Global "/" (local search), "n" (quick + Add menu), and Cmd/Ctrl+K (global search) shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setOpenHeaderMenu(null);
         setShowGlobalSearch((prev) => !prev);
         return;
       }
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (editor || showTagsModal || showGlobalSearch || pickerMode || deletePrompt) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -221,12 +256,24 @@ export const App: React.FC = () => {
       ) {
         return;
       }
-      if (searchInputRef.current) {
+      if (e.key === '/') {
+        if (searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+        } else {
+          e.preventDefault();
+          setOpenHeaderMenu(null);
+          setShowGlobalSearch(true);
+        }
+      } else if (e.key.toLowerCase() === 'n' && !e.shiftKey) {
         e.preventDefault();
-        searchInputRef.current.focus();
-      } else {
-        e.preventDefault();
-        setShowGlobalSearch(true);
+        setOpenHeaderMenu((prev) => {
+          const next = prev === 'add' ? null : 'add';
+          if (next === null) {
+            window.requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
+          }
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -238,6 +285,22 @@ export const App: React.FC = () => {
   const selectedTagId = tagFilterId && tagMap.has(tagFilterId) ? tagFilterId : null;
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
   const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e])), [data.events]);
+
+  // Reconcile deep-linked movie URLs if opened via legacy #/places/<movieId>
+  useEffect(() => {
+    if (!selectedSubjectId) return;
+    const target = subjectMap.get(selectedSubjectId);
+    if (!target) return;
+    const expectedTab: CozyTab =
+      getSubjectReviewBucket(target.kind) === 'movies' ? 'movies' : 'places';
+    if (tab !== expectedTab) {
+      setTab(expectedTab);
+      const nextHash = buildHashRoute(expectedTab, selectedSubjectId);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    }
+  }, [selectedSubjectId, subjectMap, tab, getSubjectReviewBucket]);
 
   if (authLoading) {
     return <AppShellSkeleton tab={tab} />;
@@ -257,6 +320,7 @@ export const App: React.FC = () => {
       selectedTagId ||
       (tab === 'reviews' && reviewCategoryFilter !== 'all') ||
       (tab === 'places' && placeTryFilter !== 'all') ||
+      (tab === 'movies' && movieTryFilter !== 'all') ||
       (tab === 'timeline' && timelineFilter !== 'all')
   );
 
@@ -265,6 +329,7 @@ export const App: React.FC = () => {
     setSelectedTagId(null);
     setReviewCategoryFilter('all');
     setPlaceTryFilter('all');
+    setMovieTryFilter('all');
     setTimelineFilter('all');
     setShowTagDrawer(false);
   };
@@ -283,7 +348,7 @@ export const App: React.FC = () => {
     const isChangingTab = next !== tab || Boolean(selectedSubjectId);
     setSelectedSubjectId(null);
     setTab(next);
-    setAccountMenuOpen(false);
+    setOpenHeaderMenu(null);
     clearFilters();
     if (isChangingTab) {
       if (tabTimerRef.current) window.clearTimeout(tabTimerRef.current);
@@ -297,17 +362,27 @@ export const App: React.FC = () => {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo(0, 0);
   };
 
   const openSubjectDetail = (subjectId: string) => {
+    const target = subjectMap.get(subjectId);
+    if (!target) return;
+    const destTab: CozyTab =
+      getSubjectReviewBucket(target.kind) === 'movies' ? 'movies' : 'places';
     setSelectedSubjectId(subjectId);
-    setTab('places');
-    const nextHash = buildHashRoute('places', subjectId);
+    setTab(destTab);
+    setOpenHeaderMenu(null);
+    const nextHash = buildHashRoute(destTab, subjectId);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo(0, 0);
+  };
+
+  const openQuickEditor = (nextEditor: EditorState) => {
+    setOpenHeaderMenu(null);
+    setEditor(nextEditor);
   };
 
   const handleTagClick = (tagId: string) => {
@@ -341,7 +416,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleScheduleIdea = async (ev: EventRecord, date: string) => {
+  const handleScheduleIdea = async (ev: EventRecord, date: string): Promise<boolean> => {
     const prevDate = ev.date;
     if (!(await updateEvent(ev.id, { date }))) return false;
     showToast(`Scheduled “${ev.title}” for ${date}`, () =>
@@ -379,11 +454,12 @@ export const App: React.FC = () => {
 
   const handleToggleTryStatus = async (subject: SubjectRecord, nextStatus: TryStatus) => {
     const previous = subject.tryStatus ?? 'tried';
+    const isMovie = getSubjectReviewBucket(subject.kind) === 'movies';
     if (await updateSubject(subject.id, { tryStatus: nextStatus })) {
       showToast(
         nextStatus === 'tried'
-          ? `Marked “${subject.name}” as tried`
-          : `Moved “${subject.name}” to Want to try`,
+          ? `Marked “${subject.name}” as ${isMovie ? 'watched' : 'tried'}`
+          : `Moved “${subject.name}” to ${isMovie ? 'Watchlist' : 'Want to try'}`,
         () => updateSubject(subject.id, { tryStatus: previous })
       );
     }
@@ -512,16 +588,39 @@ export const App: React.FC = () => {
       if (placeTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
       return true;
     })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+  // Movies & Shows in the dedicated Movies tab
+  const searchAndTagFilteredMovies = data.subjects.filter((s) => {
+    if (getSubjectReviewBucket(s.kind) !== 'movies') return false;
+    if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+    return matchesSubjectQuery(s, searchQuery, tagNameMap);
+  });
+  const watchlistMoviesCount = searchAndTagFilteredMovies.filter(
+    (m) => m.tryStatus === 'want_to_try'
+  ).length;
+  const watchedMoviesCount = searchAndTagFilteredMovies.length - watchlistMoviesCount;
+
+  const subjectRecencyKey = (s: SubjectRecord) => s.date || s.updatedAt || '';
+
+  const filteredMovies = searchAndTagFilteredMovies
+    .filter((s) => {
+      if (movieTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
+      if (movieTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
+      return true;
+    })
+    .sort((a, b) => subjectRecencyKey(b).localeCompare(subjectRecencyKey(a)));
 
   const reviewedSubjectIds = new Set(
     data.reviews.map((r) => r.subjectId).filter((id): id is string => Boolean(id))
   );
+  // Non-place, non-movie catalog items (e.g. dishes/other) waiting for a review
   const unreviewedCatalogItems = data.subjects
     .filter((s) => {
-      if (s.kind === 'place') return false;
+      const bucket = getSubjectReviewBucket(s.kind);
+      if (s.kind === 'place' || bucket === 'places' || bucket === 'movies') return false;
       if (reviewedSubjectIds.has(s.id)) return false;
-      if (reviewCategoryFilter !== 'all' && getSubjectReviewBucket(s.kind) !== reviewCategoryFilter) {
+      if (reviewCategoryFilter !== 'all' && bucket !== reviewCategoryFilter) {
         return false;
       }
       if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
@@ -533,7 +632,7 @@ export const App: React.FC = () => {
         Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
       );
     })
-    .sort((a, b) => (b.date ?? b.updatedAt).localeCompare(a.date ?? a.updatedAt));
+    .sort((a, b) => subjectRecencyKey(b).localeCompare(subjectRecencyKey(a)));
 
   const activeSubject = selectedSubjectId ? subjectMap.get(selectedSubjectId) : undefined;
   const coupleLabel = `${profiles.kari.name} & ${profiles.emi.name}`;
@@ -589,6 +688,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`tag-chip ${selectedTagId === null ? 'active' : ''}`}
+            aria-pressed={selectedTagId === null}
             onClick={() => setSelectedTagId(null)}
           >
             All tags
@@ -598,6 +698,7 @@ export const App: React.FC = () => {
               key={t.id}
               type="button"
               className={`tag-chip ${selectedTagId === t.id ? 'active' : ''}`}
+              aria-pressed={selectedTagId === t.id}
               onClick={() => handleTagClick(t.id)}
             >
               #{t.name}
@@ -621,90 +722,197 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <header className="cozy-header">
         <div className="cozy-header-inner">
-          <p className="brand-mark">
+          <button
+            type="button"
+            className="brand-mark border-0 bg-transparent p-0 cursor-pointer shrink-0"
+            onClick={() => navigateTo('home')}
+            aria-label="Go to Home"
+          >
             {profiles.kari.name} <span>+</span> {profiles.emi.name}
-          </p>
+          </button>
 
+          {/* Option A: 5 clean content tabs */}
           <nav className="cozy-nav" aria-label="Primary navigation">
             <button
               type="button"
               className={`cozy-nav-btn ${tab === 'home' ? 'active' : ''}`}
+              aria-current={tab === 'home' ? 'page' : undefined}
               onClick={() => navigateTo('home')}
             >
-              <Home size={14} />
+              <Home size={14} aria-hidden="true" />
               Home
             </button>
             <button
               type="button"
               className={`cozy-nav-btn ${tab === 'timeline' ? 'active' : ''}`}
+              aria-current={tab === 'timeline' ? 'page' : undefined}
               onClick={() => navigateTo('timeline')}
             >
-              <CalendarRange size={14} />
+              <CalendarRange size={14} aria-hidden="true" />
               Timeline
             </button>
             <button
               type="button"
               className={`cozy-nav-btn ${tab === 'places' ? 'active' : ''}`}
+              aria-current={tab === 'places' ? 'page' : undefined}
               onClick={() => navigateTo('places')}
             >
-              <MapPin size={14} />
+              <MapPin size={14} aria-hidden="true" />
               Places
             </button>
             <button
               type="button"
-              className={`cozy-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
-              onClick={() => navigateTo('reviews')}
+              className={`cozy-nav-btn ${tab === 'movies' ? 'active' : ''}`}
+              aria-current={tab === 'movies' ? 'page' : undefined}
+              onClick={() => navigateTo('movies')}
             >
-              <Star size={14} />
-              Reviews
+              <Film size={14} aria-hidden="true" />
+              Movies
             </button>
             <button
               type="button"
-              className={`cozy-nav-btn ${tab === 'profiles' ? 'active' : ''}`}
-              onClick={() => navigateTo('profiles')}
+              className={`cozy-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
+              aria-current={tab === 'reviews' ? 'page' : undefined}
+              onClick={() => navigateTo('reviews')}
             >
-              <Users size={14} />
-              {coupleLabel}
+              <Star size={14} aria-hidden="true" />
+              Reviews
             </button>
           </nav>
 
           <div className="header-right">
+            {/* Global + Add button (always accessible on desktop & mobile) */}
+            <div className="quick-add-menu-wrap" ref={quickAddWrapRef}>
+              <button
+                ref={quickAddTriggerRef}
+                type="button"
+                className="header-add-btn"
+                aria-expanded={quickAddOpen}
+                aria-haspopup="menu"
+                aria-controls={quickAddOpen ? 'quick-add-menu' : undefined}
+                aria-keyshortcuts="n"
+                aria-label="Quick add"
+                title="Add anything (N)"
+                onClick={() => setOpenHeaderMenu((prev) => (prev === 'add' ? null : 'add'))}
+              >
+                <Plus size={14} aria-hidden="true" focusable="false" />
+                <span>Add</span>
+              </button>
+
+              {quickAddOpen && (
+                <div
+                  id="quick-add-menu"
+                  ref={quickAddMenuRef}
+                  className="account-menu-dropdown"
+                  role="menu"
+                  aria-label="Create new"
+                  onKeyDown={(e) => handleMenuKeyDown(e, quickAddMenuRef, quickAddTriggerRef)}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="account-menu-item"
+                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'pending' })}
+                  >
+                    <CalendarPlus size={14} aria-hidden="true" />
+                    Plan / Idea
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="account-menu-item"
+                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'done' })}
+                  >
+                    <CalendarRange size={14} aria-hidden="true" />
+                    Past event
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="account-menu-item"
+                    onClick={() => openQuickEditor({ kind: 'review' })}
+                  >
+                    <Star size={14} aria-hidden="true" />
+                    Review
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="account-menu-item"
+                    onClick={() =>
+                      openQuickEditor({ kind: 'subject', defaultKind: 'movie', lockKind: true })
+                    }
+                  >
+                    <Film size={14} aria-hidden="true" />
+                    Movie / Show
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="account-menu-item"
+                    onClick={() =>
+                      openQuickEditor({ kind: 'subject', defaultKind: 'place', lockKind: true })
+                    }
+                  >
+                    <MapPin size={14} aria-hidden="true" />
+                    Place
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn shrink-0"
               title="Search everything (⌘/Ctrl + K)"
               aria-label="Search everything"
-              onClick={() => setShowGlobalSearch(true)}
+              onClick={() => {
+                setOpenHeaderMenu(null);
+                setShowGlobalSearch(true);
+              }}
             >
-              <Search size={15} />
+              <Search size={15} aria-hidden="true" />
             </button>
 
-            {/* Desktop controls (>= 960px) */}
+            {/* Desktop controls (>= 960px): Kari & Emi profile pill + Manage + Sign out */}
             <div className="header-desktop-controls">
               <button
                 type="button"
+                className={`member-switch-pill ${tab === 'profiles' ? 'active' : ''}`}
+                aria-current={tab === 'profiles' ? 'page' : undefined}
+                title={`${coupleLabel} — profiles, preferences, wishlist & recap`}
+                aria-label={coupleLabel}
+                onClick={() => navigateTo('profiles')}
+              >
+                <Users size={13} aria-hidden="true" />
+                {coupleLabel}
+              </button>
+              <button
+                type="button"
                 className={`header-manage-btn ${tab === 'manage' ? 'active' : ''}`}
-                title="Manage Space (tags, types & admin dashboard)"
-                aria-label="Manage Space"
+                aria-current={tab === 'manage' ? 'page' : undefined}
+                title="Manage (tags, types & admin dashboard)"
+                aria-label="Manage"
                 onClick={() => navigateTo('manage')}
               >
-                <LayoutDashboard size={14} />
+                <LayoutDashboard size={14} aria-hidden="true" />
                 <span>Manage</span>
               </button>
-              {isLocalDemo ? (
+              {isLocalDemo && (
                 <button
                   type="button"
-                  className="member-switch-pill"
+                  className="icon-btn"
                   title={`Switch to ${profiles[otherMemberId].name} (local demo)`}
+                  aria-label={`Switch to ${profiles[otherMemberId].name}`}
                   onClick={() => switchMember(otherMemberId)}
                 >
-                  <ArrowLeftRight size={13} />
-                  {currentMember.name}
+                  <ArrowLeftRight size={14} aria-hidden="true" />
                 </button>
-              ) : (
-                <span className="member-switch-pill" title={`Signed in as ${currentMember.name}`}>
-                  {currentMember.name}
-                </span>
               )}
               <button
                 type="button"
@@ -713,62 +921,86 @@ export const App: React.FC = () => {
                 aria-label="Sign out"
                 onClick={() => void logout()}
               >
-                <LogOut size={15} />
+                <LogOut size={15} aria-hidden="true" />
               </button>
             </div>
 
             {/* Compact mobile/tablet account dropdown (< 960px) */}
-            <div className="account-menu-wrap" ref={accountMenuRef}>
+            <div className="account-menu-wrap" ref={accountWrapRef}>
               <button
+                ref={accountTriggerRef}
                 type="button"
-                className="account-menu-trigger"
+                className={`account-menu-trigger ${tab === 'profiles' || tab === 'manage' ? 'active' : ''}`}
                 aria-expanded={accountMenuOpen}
                 aria-haspopup="menu"
-                aria-label="Account and space options"
-                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                aria-controls={accountMenuOpen ? 'account-menu' : undefined}
+                aria-label="Profiles and space options"
+                onClick={() => setOpenHeaderMenu((prev) => (prev === 'account' ? null : 'account'))}
               >
                 <span className={`sbs-avatar-dot ${currentUserId}`}>
                   {currentMember.name.charAt(0).toUpperCase()}
                 </span>
                 <span>{currentMember.name}</span>
-                <ChevronDown size={13} />
+                <ChevronDown size={13} aria-hidden="true" />
               </button>
 
               {accountMenuOpen && (
-                <div className="account-menu-dropdown" role="menu">
+                <div
+                  id="account-menu"
+                  ref={accountMenuRef}
+                  className="account-menu-dropdown"
+                  role="menu"
+                  aria-label="Profiles and space options"
+                  onKeyDown={(e) => handleMenuKeyDown(e, accountMenuRef, accountTriggerRef)}
+                >
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
+                    aria-current={tab === 'profiles' ? 'page' : undefined}
+                    className={`account-menu-item ${tab === 'profiles' ? 'active' : ''}`}
+                    onClick={() => navigateTo('profiles')}
+                  >
+                    <Users size={14} aria-hidden="true" />
+                    {coupleLabel}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    aria-current={tab === 'manage' ? 'page' : undefined}
                     className={`account-menu-item ${tab === 'manage' ? 'active' : ''}`}
                     onClick={() => navigateTo('manage')}
                   >
-                    <LayoutDashboard size={14} />
-                    Manage Space
+                    <LayoutDashboard size={14} aria-hidden="true" />
+                    Manage
                   </button>
                   {isLocalDemo && (
                     <button
                       type="button"
                       role="menuitem"
+                      tabIndex={-1}
                       className="account-menu-item"
                       onClick={() => {
                         switchMember(otherMemberId);
-                        setAccountMenuOpen(false);
+                        setOpenHeaderMenu(null);
                       }}
                     >
-                      <ArrowLeftRight size={14} />
+                      <ArrowLeftRight size={14} aria-hidden="true" />
                       Switch to {profiles[otherMemberId].name}
                     </button>
                   )}
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="account-menu-item danger"
                     onClick={() => {
-                      setAccountMenuOpen(false);
+                      setOpenHeaderMenu(null);
                       void logout();
                     }}
                   >
-                    <LogOut size={14} />
+                    <LogOut size={14} aria-hidden="true" />
                     Sign out
                   </button>
                 </div>
@@ -791,7 +1023,15 @@ export const App: React.FC = () => {
             {activeSubject ? (
               <SubjectDetailView
                 subject={activeSubject}
-                onBack={() => navigateTo(activeSubject.kind === 'place' ? 'places' : 'reviews')}
+                onBack={() =>
+                  navigateTo(
+                    activeSubject.kind === 'place'
+                      ? 'places'
+                      : getSubjectReviewBucket(activeSubject.kind) === 'movies'
+                        ? 'movies'
+                        : 'reviews'
+                  )
+                }
                 onOpenSubject={openSubjectDetail}
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
@@ -936,6 +1176,31 @@ export const App: React.FC = () => {
                 onOpenDatePicker={() => setPickerMode('places')}
                 toolbar={renderCompactToolbar('Search cafes, restaurants, or neighborhoods...')}
               />
+            ) : tab === 'movies' ? (
+              <MoviesView
+                movies={filteredMovies}
+                allMoviesCount={searchAndTagFilteredMovies.length}
+                watchlistCount={watchlistMoviesCount}
+                watchedCount={watchedMoviesCount}
+                tryFilter={movieTryFilter}
+                onTryFilterChange={setMovieTryFilter}
+                allReviews={data.reviews}
+                profiles={profiles}
+                getSubjectTypeLabel={getSubjectTypeLabel}
+                resolveTags={resolveTags}
+                selectedTagId={selectedTagId}
+                searchQuery={searchQuery}
+                hasActiveFilters={hasActiveFilters}
+                onTagClick={handleTagClick}
+                onClearFilters={clearFilters}
+                onOpenSubject={openSubjectDetail}
+                onOpenEditor={setEditor}
+                onRequestDelete={setDeletePrompt}
+                onDeleteSubject={deleteSubject}
+                onToggleTryStatus={handleToggleTryStatus}
+                onOpenDatePicker={() => setPickerMode('movies')}
+                toolbar={renderCompactToolbar('Search movies, shows, or release years...')}
+              />
             ) : tab === 'reviews' ? (
               <ReviewsView
                 filteredReviews={filteredReviews}
@@ -960,7 +1225,6 @@ export const App: React.FC = () => {
                 onDeleteReview={deleteReview}
                 onDeleteSubject={deleteSubject}
                 onToggleTryStatus={handleToggleTryStatus}
-                onOpenDatePicker={() => setPickerMode('movies')}
                 toolbar={renderCompactToolbar('Search dishes, movies, places, or notes...')}
               />
             ) : tab === 'profiles' ? (
@@ -1029,47 +1293,52 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation (5 clean top-level tabs) */}
+      {/* Mobile Bottom Navigation (5 clean content tabs — Option A) */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
           className={`mobile-nav-btn ${tab === 'home' ? 'active' : ''}`}
+          aria-current={tab === 'home' ? 'page' : undefined}
           onClick={() => navigateTo('home')}
         >
-          <Home size={18} />
+          <Home size={18} aria-hidden="true" />
           <span>Home</span>
         </button>
         <button
           type="button"
           className={`mobile-nav-btn ${tab === 'timeline' ? 'active' : ''}`}
+          aria-current={tab === 'timeline' ? 'page' : undefined}
           onClick={() => navigateTo('timeline')}
         >
-          <CalendarRange size={18} />
+          <CalendarRange size={18} aria-hidden="true" />
           <span>Timeline</span>
         </button>
         <button
           type="button"
           className={`mobile-nav-btn ${tab === 'places' ? 'active' : ''}`}
+          aria-current={tab === 'places' ? 'page' : undefined}
           onClick={() => navigateTo('places')}
         >
-          <MapPin size={18} />
+          <MapPin size={18} aria-hidden="true" />
           <span>Places</span>
         </button>
         <button
           type="button"
-          className={`mobile-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
-          onClick={() => navigateTo('reviews')}
+          className={`mobile-nav-btn ${tab === 'movies' ? 'active' : ''}`}
+          aria-current={tab === 'movies' ? 'page' : undefined}
+          onClick={() => navigateTo('movies')}
         >
-          <Star size={18} />
-          <span>Reviews</span>
+          <Film size={18} aria-hidden="true" />
+          <span>Movies</span>
         </button>
         <button
           type="button"
-          className={`mobile-nav-btn ${tab === 'profiles' ? 'active' : ''}`}
-          onClick={() => navigateTo('profiles')}
+          className={`mobile-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
+          aria-current={tab === 'reviews' ? 'page' : undefined}
+          onClick={() => navigateTo('reviews')}
         >
-          <Users size={18} />
-          <span>{coupleLabel}</span>
+          <Star size={18} aria-hidden="true" />
+          <span>Reviews</span>
         </button>
       </nav>
 
