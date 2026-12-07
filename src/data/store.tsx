@@ -1,16 +1,22 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  DEFAULT_TAXONOMIES,
   MEMBERS,
+  PREFERENCE_CATEGORY_LABELS,
+  SUBJECT_KIND_LABELS,
   type AppDataState,
   type EventRecord,
   type MemberId,
   type MemberProfile,
   type PreferenceCategory,
   type PreferenceRecord,
+  type ReviewBucket,
   type ReviewRecord,
   type SubjectKind,
   type SubjectRecord,
   type TagRecord,
+  type TaxonomyGroupKey,
+  type TaxonomyRecord,
   type WishlistRecord,
   type WishlistStatus,
 } from '../types/domain';
@@ -135,6 +141,24 @@ export interface StoreContextValue {
   createTag: (name: string) => Promise<TagRecord | null>;
   renameTag: (id: string, name: string) => Promise<{ ok: boolean; mergedInto?: string }>;
   deleteTag: (id: string) => Promise<boolean>;
+
+  // Dynamic Types & Categories (Taxonomies)
+  taxonomies: TaxonomyRecord[];
+  subjectTypes: TaxonomyRecord[];
+  preferenceCategories: TaxonomyRecord[];
+  getSubjectTypeLabel: (slug: string) => string;
+  getPreferenceCategoryLabel: (slug: string) => string;
+  getSubjectReviewBucket: (slug?: string) => ReviewBucket;
+  createTaxonomy: (
+    groupKey: TaxonomyGroupKey,
+    label: string,
+    reviewBucket?: ReviewBucket
+  ) => Promise<TaxonomyRecord | null>;
+  updateTaxonomy: (
+    id: string,
+    patch: { label: string; reviewBucket?: ReviewBucket }
+  ) => Promise<boolean>;
+  deleteTaxonomy: (id: string) => Promise<boolean>;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -163,6 +187,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       preferencesRes,
       wishlistRes,
       entityTagsRes,
+      taxonomiesRes,
     ] = await Promise.all([
       supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
       supabase.from('tags').select('id, name').order('name'),
@@ -172,6 +197,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from('preferences').select('*').order('updated_at', { ascending: false }),
       supabase.from('wishlist').select('*').order('updated_at', { ascending: false }),
       supabase.from('entity_tags').select('entity_type, entity_id, tag_id'),
+      supabase.from('app_taxonomies').select('*').order('sort_order', { ascending: true }),
     ]);
 
     if (!isCurrent()) return false;
@@ -221,8 +247,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
+    const remoteTaxonomies: TaxonomyRecord[] =
+      !taxonomiesRes.error && taxonomiesRes.data && taxonomiesRes.data.length > 0
+        ? taxonomiesRes.data.map((row) => ({
+            id: row.id,
+            groupKey: row.group_key as TaxonomyGroupKey,
+            slug: row.slug,
+            label: row.label,
+            reviewBucket: (row.review_bucket as ReviewBucket | null) ?? undefined,
+            isSystem: Boolean(row.is_system),
+            sortOrder: Number(row.sort_order ?? 100),
+          }))
+        : DEFAULT_TAXONOMIES;
+
     setData({
       profiles: remoteProfiles,
+      taxonomies: remoteTaxonomies,
       tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
       subjects: (subjectsRes.data ?? []).map((s) => ({
         id: s.id,
@@ -982,6 +1022,186 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
+  // --- Dynamic Types & Categories (Taxonomies) ---
+  const taxonomies = useMemo<TaxonomyRecord[]>(
+    () =>
+      data.taxonomies && data.taxonomies.length > 0
+        ? [...data.taxonomies].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+        : DEFAULT_TAXONOMIES,
+    [data.taxonomies]
+  );
+
+  const subjectTypes = useMemo(
+    () => taxonomies.filter((t) => t.groupKey === 'subject_kind'),
+    [taxonomies]
+  );
+
+  const preferenceCategories = useMemo(
+    () => taxonomies.filter((t) => t.groupKey === 'preference_category'),
+    [taxonomies]
+  );
+
+  const getSubjectTypeLabel = useCallback(
+    (slug: string): string => {
+      const found = subjectTypes.find((t) => t.slug === slug);
+      if (found) return found.label;
+      if (SUBJECT_KIND_LABELS[slug]) return SUBJECT_KIND_LABELS[slug];
+      return slug.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    },
+    [subjectTypes]
+  );
+
+  const getPreferenceCategoryLabel = useCallback(
+    (slug: string): string => {
+      const found = preferenceCategories.find((t) => t.slug === slug);
+      if (found) return found.label;
+      if (PREFERENCE_CATEGORY_LABELS[slug]) return PREFERENCE_CATEGORY_LABELS[slug];
+      return slug.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    },
+    [preferenceCategories]
+  );
+
+  const getSubjectReviewBucket = useCallback(
+    (slug?: string): ReviewBucket => {
+      if (!slug) return 'other';
+      const found = subjectTypes.find((t) => t.slug === slug);
+      if (found?.reviewBucket) return found.reviewBucket;
+      if (slug === 'menu_item') return 'food';
+      if (slug === 'movie') return 'movies';
+      if (slug === 'place') return 'places';
+      return 'other';
+    },
+    [subjectTypes]
+  );
+
+  const createTaxonomy: StoreContextValue['createTaxonomy'] = async (
+    groupKey,
+    rawLabel,
+    reviewBucket
+  ) => {
+    const cleanLabel = rawLabel.trim();
+    if (!cleanLabel) return null;
+    const baseSlug = cleanLabel
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!baseSlug) return null;
+
+    const existingGroup = taxonomies.filter((t) => t.groupKey === groupKey);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (existingGroup.some((t) => t.slug === slug)) {
+      slug = `${baseSlug}_${suffix}`;
+      suffix += 1;
+    }
+
+    const maxOrder = existingGroup
+      .filter((t) => t.slug !== 'other')
+      .reduce((acc, t) => Math.max(acc, t.sortOrder), 0);
+    const next: TaxonomyRecord = {
+      id: uid('tax'),
+      groupKey,
+      slug,
+      label: cleanLabel,
+      reviewBucket: groupKey === 'subject_kind' ? (reviewBucket ?? 'other') : undefined,
+      isSystem: false,
+      sortOrder: maxOrder + 10,
+    };
+
+    if (supabase) {
+      const ok = await writeRemote(
+        supabase.from('app_taxonomies').insert({
+          id: next.id,
+          group_key: next.groupKey,
+          slug: next.slug,
+          label: next.label,
+          review_bucket: next.reviewBucket ?? null,
+          is_system: false,
+          sort_order: next.sortOrder,
+        })
+      );
+      if (!ok) return null;
+    }
+
+    setData((prev) => {
+      const base = prev.taxonomies && prev.taxonomies.length > 0 ? prev.taxonomies : DEFAULT_TAXONOMIES;
+      return { ...prev, taxonomies: [...base, next] };
+    });
+    return next;
+  };
+
+  const updateTaxonomy: StoreContextValue['updateTaxonomy'] = async (id, patch) => {
+    const cleanLabel = patch.label.trim();
+    if (!cleanLabel) return false;
+    const existing = taxonomies.find((t) => t.id === id);
+    if (!existing) return false;
+
+    const nextBucket =
+      existing.groupKey === 'subject_kind'
+        ? (patch.reviewBucket ?? existing.reviewBucket ?? 'other')
+        : undefined;
+
+    if (supabase) {
+      const ok = await writeRemote(
+        supabase
+          .from('app_taxonomies')
+          .update({
+            label: cleanLabel,
+            review_bucket: nextBucket ?? null,
+          })
+          .eq('id', id)
+          .select('id')
+          .maybeSingle(),
+        true
+      );
+      if (!ok) return false;
+    }
+
+    setData((prev) => {
+      const base = prev.taxonomies && prev.taxonomies.length > 0 ? prev.taxonomies : DEFAULT_TAXONOMIES;
+      return {
+        ...prev,
+        taxonomies: base.map((t) =>
+          t.id === id ? { ...t, label: cleanLabel, reviewBucket: nextBucket } : t
+        ),
+      };
+    });
+    return true;
+  };
+
+  const deleteTaxonomy: StoreContextValue['deleteTaxonomy'] = async (id) => {
+    const target = taxonomies.find((t) => t.id === id);
+    if (!target || target.isSystem) return false;
+
+    if (supabase) {
+      const ok = await writeRemote(
+        supabase.rpc('delete_taxonomy_with_fallback', { taxonomy_id: id })
+      );
+      if (!ok) return false;
+    }
+
+    setData((prev) => {
+      const base = prev.taxonomies && prev.taxonomies.length > 0 ? prev.taxonomies : DEFAULT_TAXONOMIES;
+      return {
+        ...prev,
+        taxonomies: base.filter((t) => t.id !== id),
+        subjects:
+          target.groupKey === 'subject_kind'
+            ? prev.subjects.map((s) => (s.kind === target.slug ? { ...s, kind: 'other' } : s))
+            : prev.subjects,
+        preferences:
+          target.groupKey === 'preference_category'
+            ? prev.preferences.map((p) =>
+                p.category === target.slug ? { ...p, category: 'other' } : p
+              )
+            : prev.preferences,
+      };
+    });
+    return true;
+  };
+
   return (
     <StoreContext.Provider
       value={{
@@ -1022,6 +1242,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createTag,
         renameTag,
         deleteTag,
+        taxonomies,
+        subjectTypes,
+        preferenceCategories,
+        getSubjectTypeLabel,
+        getPreferenceCategoryLabel,
+        getSubjectReviewBucket,
+        createTaxonomy,
+        updateTaxonomy,
+        deleteTaxonomy,
       }}
     >
       {children}

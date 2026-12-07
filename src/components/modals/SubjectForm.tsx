@@ -1,17 +1,14 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
-import {
-  SUBJECT_KIND_LABELS,
-  type SubjectKind,
-  type SubjectRecord,
-} from '../../types/domain';
+import type { SubjectKind, SubjectRecord } from '../../types/domain';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
 interface SubjectFormProps {
   existing?: SubjectRecord;
   defaultKind?: SubjectKind;
+  lockKind?: boolean;
   defaultParentPlaceId?: string;
   defaultName?: string;
   onClose: () => void;
@@ -20,11 +17,13 @@ interface SubjectFormProps {
 export const SubjectForm: React.FC<SubjectFormProps> = ({
   existing,
   defaultKind = 'place',
+  lockKind = false,
   defaultParentPlaceId = '',
   defaultName = '',
   onClose,
 }) => {
-  const { data, createSubject, updateSubject } = useStore();
+  const { data, subjectTypes, getSubjectTypeLabel, createSubject, updateSubject } = useStore();
+  const lockedLabel = getSubjectTypeLabel(defaultKind).toLowerCase();
   const initialParentId = existing?.parentPlaceId ?? defaultParentPlaceId;
   const initialParent = initialParentId
     ? data.subjects.find((s) => s.id === initialParentId)
@@ -48,7 +47,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     if (saving) return;
     setError(null);
     if (!name.trim()) {
-      setError('Add a name for this place or thing.');
+      setError(`Add a name for this ${getSubjectTypeLabel(kind).toLowerCase()}.`);
       return;
     }
     const payload = {
@@ -86,7 +85,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         }
       }}
     >
-      <div className="form-row-2">
+      {lockKind ? (
         <div className="field">
           <label htmlFor="sub-name">Name *</label>
           <input
@@ -94,28 +93,49 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             className="input"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Taco Bell, Crunchwrap, Past Lives..."
+            placeholder={
+              kind === 'place'
+                ? 'e.g. Taco Bell, Downtown Corner Café...'
+                : kind === 'menu_item'
+                  ? 'e.g. Crunchwrap Supreme, Iced Matcha...'
+                  : 'e.g. Past Lives, Bowling night...'
+            }
             required
             data-autofocus
           />
         </div>
+      ) : (
+        <div className="form-row-2">
+          <div className="field">
+            <label htmlFor="sub-name">Name *</label>
+            <input
+              id="sub-name"
+              className="input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Taco Bell, Crunchwrap, Past Lives..."
+              required
+              data-autofocus
+            />
+          </div>
 
-        <div className="field">
-          <label htmlFor="sub-kind">Type *</label>
-          <select
-            id="sub-kind"
-            className="select"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as SubjectKind)}
-          >
-            {(Object.keys(SUBJECT_KIND_LABELS) as SubjectKind[]).map((k) => (
-              <option key={k} value={k}>
-                {SUBJECT_KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
+          <div className="field">
+            <label htmlFor="sub-kind">Type *</label>
+            <select
+              id="sub-kind"
+              className="select"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as SubjectKind)}
+            >
+              {subjectTypes.map((t) => (
+                <option key={t.slug} value={t.slug}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
+      )}
 
       {kind === 'menu_item' && (
         <SubjectCombobox
@@ -190,7 +210,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
               className="textarea"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Anything worth remembering about this place or thing..."
+              placeholder="Add notes, highlights, or details..."
             />
           </div>
 
@@ -221,7 +241,11 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : 'Save place or thing'}
+            {existing
+              ? 'Save changes'
+              : lockKind
+                ? `Save ${lockedLabel}`
+                : `Save ${getSubjectTypeLabel(kind).toLowerCase()}`}
           </button>
         </div>
       </div>

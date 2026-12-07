@@ -39,6 +39,7 @@ export type EditorState =
       kind: 'subject';
       existing?: SubjectRecord;
       defaultKind?: SubjectKind;
+      lockKind?: boolean;
       defaultParentPlaceId?: string;
       defaultName?: string;
     };

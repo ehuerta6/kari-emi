@@ -20,12 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
-import {
-  SUBJECT_KIND_LABELS,
-  type EventRecord,
-  type MemberId,
-  type SubjectKind,
-} from './types/domain';
+import type { EventRecord, MemberId } from './types/domain';
 import {
   formatCalendarDate,
   formatEventDateTime,
@@ -57,12 +52,7 @@ const REVIEW_CATEGORY_LABELS: Record<ReviewCategoryFilter, string> = {
   other: 'Other',
 };
 
-function getSubjectReviewCategory(kind?: SubjectKind): Exclude<ReviewCategoryFilter, 'all'> {
-  if (kind === 'menu_item') return 'food';
-  if (kind === 'movie') return 'movies';
-  if (kind === 'place') return 'places';
-  return 'other';
-}
+
 
 interface DeletePrompt {
   title: string;
@@ -110,6 +100,8 @@ export const App: React.FC = () => {
     recoveringPassword,
     isLocalDemo,
     syncError,
+    getSubjectTypeLabel,
+    getSubjectReviewBucket,
     logout,
     switchMember,
     createEvent,
@@ -386,7 +378,7 @@ export const App: React.FC = () => {
           s.name,
           s.notes,
           s.location,
-          SUBJECT_KIND_LABELS[s.kind],
+          getSubjectTypeLabel(s.kind),
           s.parentPlaceId ? subjectMap.get(s.parentPlaceId)?.name : undefined,
         ])
     )
@@ -409,16 +401,25 @@ export const App: React.FC = () => {
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  const timelineDatedSubjectCount =
+    timelineFilter === 'all'
+      ? filteredDatedSubjects.length
+      : timelineFilter === 'movies'
+        ? filteredDatedSubjects.filter((s) => getSubjectReviewBucket(s.kind) === 'movies').length
+        : timelineFilter === 'places'
+          ? filteredDatedSubjects.filter((s) => s.kind === 'place').length
+          : 0;
+
   const timelineTotalCount =
     (timelineFilter === 'all' || timelineFilter === 'events' ? doneEvents.length : 0) +
-    (timelineFilter === 'all' || timelineFilter === 'subjects' ? filteredDatedSubjects.length : 0) +
+    timelineDatedSubjectCount +
     (timelineFilter === 'all' || timelineFilter === 'reviews' ? filteredStandaloneReviews.length : 0);
 
   const filteredReviews = data.reviews
     .filter((r) => {
       if (tab === 'reviews' && reviewCategoryFilter !== 'all') {
         const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
-        if (getSubjectReviewCategory(linkedSub?.kind) !== reviewCategoryFilter) return false;
+        if (getSubjectReviewBucket(linkedSub?.kind) !== reviewCategoryFilter) return false;
       }
       return matchesTagAndSearch(r.tagIds, [
         r.subjectName,
@@ -446,10 +447,10 @@ export const App: React.FC = () => {
     .filter((s) => {
       if (s.kind === 'place') return false;
       if (reviewedSubjectIds.has(s.id)) return false;
-      if (reviewCategoryFilter !== 'all' && getSubjectReviewCategory(s.kind) !== reviewCategoryFilter) {
+      if (reviewCategoryFilter !== 'all' && getSubjectReviewBucket(s.kind) !== reviewCategoryFilter) {
         return false;
       }
-      return matchesTagAndSearch(s.tagIds, [s.name, s.notes, SUBJECT_KIND_LABELS[s.kind]]);
+      return matchesTagAndSearch(s.tagIds, [s.name, s.notes, getSubjectTypeLabel(s.kind)]);
     })
     .sort((a, b) => (b.date ?? b.updatedAt).localeCompare(a.date ?? a.updatedAt));
 
@@ -680,7 +681,7 @@ export const App: React.FC = () => {
                   onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
                 >
                   <Plus size={13} />
-                  Memory
+                  Past event
                 </button>
               </div>
             </div>
@@ -888,13 +889,13 @@ export const App: React.FC = () => {
             </div>
           </div>
         ) : tab === 'timeline' ? (
-          /* ---------- UNIFIED TIMELINE TAB (Memories + Dated Movies/Things + Standalone Reviews) ---------- */
+          /* ---------- UNIFIED TIMELINE TAB (Events + Movies + Places + Reviews) ---------- */
           <div key="timeline" className="tab-panel-enter">
             <div className="compact-page-bar">
               <div className="compact-page-title-wrap">
                 <h1 className="page-title">Timeline</h1>
                 <span className="section-count">
-                  {timelineTotalCount} {timelineTotalCount === 1 ? 'moment' : 'moments'}
+                  {timelineTotalCount} {timelineTotalCount === 1 ? 'entry' : 'entries'}
                 </span>
               </div>
 
@@ -904,18 +905,19 @@ export const App: React.FC = () => {
                 onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
               >
                 <Plus size={14} />
-                Log memory
+                Log event
               </button>
             </div>
 
             {renderCompactToolbar(
-              'Search memories, movies, dates, or places...',
+              'Search events, movies, places, or reviews...',
               <div className="segmented segmented-compact" role="group" aria-label="Filter timeline">
                 {(
                   [
                     ['all', 'All'],
-                    ['events', 'Memories'],
-                    ['subjects', 'Movies & Things'],
+                    ['events', 'Events'],
+                    ['movies', 'Movies'],
+                    ['places', 'Places'],
                     ['reviews', 'Reviews'],
                   ] as const
                 ).map(([key, label]) => (
@@ -946,7 +948,7 @@ export const App: React.FC = () => {
               onDeleteEvent={(ev) =>
                 setDeletePrompt({
                   title: ev.title,
-                  typeLabel: 'Memory',
+                  typeLabel: 'Past event',
                   detailMessage:
                     'Any reviews linked to this event will remain saved, with only their event link cleared.',
                   onConfirm: () => deleteEvent(ev.id),
@@ -955,7 +957,7 @@ export const App: React.FC = () => {
               onDeleteSubject={(sub) =>
                 setDeletePrompt({
                   title: sub.name,
-                  typeLabel: SUBJECT_KIND_LABELS[sub.kind],
+                  typeLabel: getSubjectTypeLabel(sub.kind),
                   detailMessage:
                     'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
                   onConfirm: () => deleteSubject(sub.id),
@@ -985,7 +987,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => setEditor({ kind: 'subject', defaultKind: 'place' })}
+                onClick={() => setEditor({ kind: 'subject', defaultKind: 'place', lockKind: true })}
               >
                 <Plus size={14} />
                 New place
@@ -1020,6 +1022,7 @@ export const App: React.FC = () => {
                       setEditor({
                         kind: 'subject',
                         defaultKind: 'place',
+                        lockKind: true,
                         defaultName: searchQuery.trim() || undefined,
                       })
                     }
@@ -1184,7 +1187,7 @@ export const App: React.FC = () => {
                   {unreviewedCatalogItems.map((item) => (
                     <ContentCard
                       key={item.id}
-                      typeLabel={SUBJECT_KIND_LABELS[item.kind]}
+                      typeLabel={getSubjectTypeLabel(item.kind)}
                       dateLabel={item.date ? formatCalendarDate(item.date) : undefined}
                       title={item.name}
                       onTitleClick={() => openSubjectDetail(item.id)}
@@ -1197,7 +1200,7 @@ export const App: React.FC = () => {
                       onDelete={() =>
                         setDeletePrompt({
                           title: item.name,
-                          typeLabel: SUBJECT_KIND_LABELS[item.kind],
+                          typeLabel: getSubjectTypeLabel(item.kind),
                           onConfirm: () => deleteSubject(item.id),
                         })
                       }

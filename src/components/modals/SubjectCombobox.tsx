@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { SUBJECT_KIND_LABELS, type SubjectKind } from '../../types/domain';
+import type { SubjectKind } from '../../types/domain';
 
 interface SubjectComboboxProps {
   id: string;
@@ -32,7 +32,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   hint,
   onChange,
 }) => {
-  const { data, createSubject } = useStore();
+  const { data, subjectTypes, getSubjectTypeLabel, createSubject } = useStore();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createKind, setCreateKind] = useState<SubjectKind>(filterKind ?? defaultCreateKind);
@@ -47,10 +47,10 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       .filter(
         (s) =>
           s.name.toLowerCase().includes(q) ||
-          SUBJECT_KIND_LABELS[s.kind].toLowerCase().includes(q)
+          getSubjectTypeLabel(s.kind).toLowerCase().includes(q)
       )
       .slice(0, 8);
-  }, [data.subjects, filterKind, valueName]);
+  }, [data.subjects, filterKind, getSubjectTypeLabel, valueName]);
 
   const trimmed = valueName.trim();
   const hasExactMatch = useMemo(() => {
@@ -136,12 +136,12 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
       {valueId && (
         <span className="field-hint">
-          Linked to saved {SUBJECT_KIND_LABELS[data.subjects.find((s) => s.id === valueId)?.kind ?? 'other'].toLowerCase()}.
+          Linked to saved {getSubjectTypeLabel(data.subjects.find((s) => s.id === valueId)?.kind ?? 'other').toLowerCase()}.
         </span>
       )}
       {!valueId && trimmed && allowFreeText && (
         <span className="field-hint">
-          Will be saved as plain text, or click below to save it to Places &amp; Things.
+          Will be saved as plain text, or click below to save it for reuse.
         </span>
       )}
       {!valueId && !trimmed && hint && <span className="field-hint">{hint}</span>}
@@ -188,7 +188,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             >
               <span>{sub.name}</span>
               <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                {SUBJECT_KIND_LABELS[sub.kind]}
+                {getSubjectTypeLabel(sub.kind)}
               </span>
             </button>
           ))}
@@ -208,13 +208,13 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 <select
                   className="select"
                   style={{ width: 'auto', padding: '4px 8px', fontSize: '0.76rem' }}
-                  aria-label="New place or thing type"
+                  aria-label="Item type"
                   value={createKind}
                   onChange={(e) => setCreateKind(e.target.value as SubjectKind)}
                 >
-                  {(Object.keys(SUBJECT_KIND_LABELS) as SubjectKind[]).map((k) => (
-                    <option key={k} value={k}>
-                      {SUBJECT_KIND_LABELS[k]}
+                  {subjectTypes.map((t) => (
+                    <option key={t.slug} value={t.slug}>
+                      {t.label}
                     </option>
                   ))}
                 </select>
@@ -229,7 +229,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 <Plus size={13} />
                 {creating
                   ? 'Saving...'
-                  : `Save “${trimmed}” as ${SUBJECT_KIND_LABELS[filterKind ?? createKind].toLowerCase()}`}
+                  : `Save “${trimmed}” as ${getSubjectTypeLabel(filterKind ?? createKind).toLowerCase()}`}
               </button>
             </div>
           )}

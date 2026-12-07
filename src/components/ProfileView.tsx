@@ -12,11 +12,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import {
-  PREFERENCE_CATEGORY_LABELS,
-  type MemberId,
-  type WishlistRecord,
-  type WishlistStatus,
+import type {
+  MemberId,
+  WishlistRecord,
+  WishlistStatus,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
 import { formatUrlLabel, normalizeExternalUrl } from '../utils/links';
@@ -48,6 +47,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     data,
     profiles,
     currentUserId,
+    getPreferenceCategoryLabel,
     deletePreference,
     deleteReview,
     deleteWishlist,
@@ -315,7 +315,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 const linkedSub = pref.subjectId ? subjectMap.get(pref.subjectId) : undefined;
                 const catLabel =
                   pref.category && pref.category !== 'other'
-                    ? PREFERENCE_CATEGORY_LABELS[pref.category]
+                    ? getPreferenceCategoryLabel(pref.category)
                     : null;
                 return (
                   <article key={pref.id} className="compact-row">
@@ -505,7 +505,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Shared history
           </span>
           <span className="throwback-date">
-            {doneEventsCount} {doneEventsCount === 1 ? 'memory' : 'memories'} · {pendingEventsCount}{' '}
+            {doneEventsCount} {doneEventsCount === 1 ? 'past event' : 'past events'} · {pendingEventsCount}{' '}
             {pendingEventsCount === 1 ? 'plan' : 'plans'} together
           </span>
         </div>

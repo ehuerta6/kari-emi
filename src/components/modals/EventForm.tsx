@@ -60,7 +60,7 @@ export const EventForm: React.FC<EventFormProps> = ({
       return;
     }
     if (isDateRequired && !date) {
-      setError('Completed memories need a date so they appear on the Timeline.');
+      setError('Completed events need a date so they appear on the Timeline.');
       return;
     }
     const cleanTime = time.trim();
@@ -162,7 +162,7 @@ export const EventForm: React.FC<EventFormProps> = ({
           }}
         >
           <option value="pending">Pending (Upcoming plans / Someday)</option>
-          <option value="done">Done (Timeline memory)</option>
+          <option value="done">Done (Past event)</option>
         </select>
       </div>
 
@@ -233,7 +233,7 @@ export const EventForm: React.FC<EventFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : status === 'done' ? 'Save memory' : 'Save plan'}
+            {existing ? 'Save changes' : status === 'done' ? 'Save event' : 'Save plan'}
           </button>
         </div>
       </div>

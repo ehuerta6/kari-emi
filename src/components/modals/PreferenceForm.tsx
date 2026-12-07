@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
-import {
-  PREFERENCE_CATEGORY_LABELS,
-  type MemberId,
-  type PreferenceCategory,
-  type PreferenceRecord,
+import type {
+  MemberId,
+  PreferenceCategory,
+  PreferenceRecord,
 } from '../../types/domain';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
@@ -23,7 +22,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   defaultSubjectId = '',
   onClose,
 }) => {
-  const { data, profiles, currentUserId, createPreference, updatePreference } = useStore();
+  const { data, profiles, currentUserId, preferenceCategories, createPreference, updatePreference } = useStore();
   const defaultSubject = defaultSubjectId
     ? data.subjects.find((s) => s.id === defaultSubjectId)
     : undefined;
@@ -111,9 +110,9 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
             value={category}
             onChange={(e) => setCategory(e.target.value as PreferenceCategory)}
           >
-            {(Object.keys(PREFERENCE_CATEGORY_LABELS) as PreferenceCategory[]).map((cat) => (
-              <option key={cat} value={cat}>
-                {PREFERENCE_CATEGORY_LABELS[cat]}
+            {preferenceCategories.map((cat) => (
+              <option key={cat.slug} value={cat.slug}>
+                {cat.label}
               </option>
             ))}
           </select>
@@ -150,7 +149,7 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
         <>
           <SubjectCombobox
             id="pref-subject"
-            label="Linked place or thing (optional)"
+            label="Linked place or item (optional)"
             placeholder="Search or create a place/item..."
             valueId={subjectId}
             valueName={subjectName}

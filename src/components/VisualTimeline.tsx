@@ -10,12 +10,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import {
-  SUBJECT_KIND_LABELS,
-  type EventRecord,
-  type ReviewRecord,
-  type SubjectRecord,
-  type TagRecord,
+import type {
+  EventRecord,
+  ReviewRecord,
+  SubjectRecord,
+  TagRecord,
 } from '../types/domain';
 import {
   findThrowbackMemory,
@@ -29,7 +28,7 @@ import {
 import { getLocationHref } from '../utils/links';
 import type { EditorState } from './EntityFormModal';
 
-export type TimelineItemFilter = 'all' | 'events' | 'subjects' | 'reviews';
+export type TimelineItemFilter = 'all' | 'events' | 'movies' | 'places' | 'reviews';
 
 type TimelineEntry =
   | { kind: 'event'; id: string; sortDate: string; event: EventRecord }
@@ -81,7 +80,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   searchQuery = '',
   onClearFilters,
 }) => {
-  const { profiles } = useStore();
+  const { profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
 
   const entries: TimelineEntry[] = [];
   if (itemFilter === 'all' || itemFilter === 'events') {
@@ -90,11 +89,12 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
       if (d) entries.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: d, event: ev });
     }
   }
-  if (itemFilter === 'all' || itemFilter === 'subjects') {
+  if (itemFilter === 'all' || itemFilter === 'movies' || itemFilter === 'places') {
     for (const sub of datedSubjects) {
-      if (sub.date) {
-        entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
-      }
+      if (!sub.date) continue;
+      if (itemFilter === 'movies' && getSubjectReviewBucket(sub.kind) !== 'movies') continue;
+      if (itemFilter === 'places' && sub.kind !== 'place') continue;
+      entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
     }
   }
   if (itemFilter === 'all' || itemFilter === 'reviews') {
@@ -111,13 +111,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     const cleanQuery = searchQuery.trim();
     return (
       <div className="empty-state" aria-live="polite">
-        <h3>{hasActiveFilters ? 'No matching timeline moments' : 'Your timeline starts here'}</h3>
+        <h3>{hasActiveFilters ? 'No matching timeline entries' : 'Your timeline starts here'}</h3>
         <p>
           {cleanQuery
-            ? `No moments matched “${cleanQuery}”.`
+            ? `Nothing matched “${cleanQuery}”.`
             : hasActiveFilters
-              ? 'No items match the active filter.'
-              : 'Complete a plan, log a memory, or add a dated movie or review to build your shared timeline.'}
+              ? 'No entries match the active filter.'
+              : 'Complete a plan, log a past event, or add a dated movie, place, or review to build your shared timeline.'}
         </p>
         <div className="empty-state-actions">
           {hasActiveFilters && onClearFilters && (
@@ -138,7 +138,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             }
           >
             <Plus size={12} />
-            {cleanQuery ? `Log “${cleanQuery}” as memory` : 'Log a memory'}
+            {cleanQuery ? `Log “${cleanQuery}”` : 'Log event'}
           </button>
         </div>
       </div>
@@ -193,7 +193,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             className="btn btn-ghost btn-sm"
             onClick={() => jumpToEvent(throwback.event.id)}
           >
-            Jump to memory
+            Jump to event
             <ArrowDownRight size={13} />
           </button>
         </aside>
@@ -254,7 +254,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                         {nodeDay}
                         {nodeTime ? ` · ${nodeTime}` : ''}
                       </span>
-                      <span className="status-badge done mr-auto max-[700px]:hidden">Memory</span>
+                      <span className="status-badge done mr-auto max-[700px]:hidden">Event</span>
                       <div className="card-actions reveal-actions">
                         <button
                           type="button"
@@ -344,7 +344,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">{nodeDay}</span>
                       <span className="type-pill mr-auto max-[700px]:hidden">
-                        {SUBJECT_KIND_LABELS[sub.kind]}
+                        {getSubjectTypeLabel(sub.kind)}
                       </span>
                       <div className="card-actions reveal-actions">
                         <button

@@ -9,9 +9,25 @@ export interface MemberProfile {
 
 export type ContentType = 'event' | 'review' | 'preference' | 'wishlist' | 'subject';
 
-export type SubjectKind = 'place' | 'menu_item' | 'movie' | 'activity' | 'other';
+/** Extensible slug (built-ins: 'place' | 'menu_item' | 'movie' | 'activity' | 'other', plus custom types) */
+export type SubjectKind = string;
 
-export type PreferenceCategory = 'food' | 'coffee' | 'gifts' | 'sizes' | 'avoid' | 'other';
+/** Extensible slug (built-ins: 'food' | 'coffee' | 'gifts' | 'sizes' | 'avoid' | 'other', plus custom categories) */
+export type PreferenceCategory = string;
+
+export type ReviewBucket = 'food' | 'movies' | 'places' | 'other';
+
+export type TaxonomyGroupKey = 'subject_kind' | 'preference_category';
+
+export interface TaxonomyRecord {
+  id: string;
+  groupKey: TaxonomyGroupKey;
+  slug: string;
+  label: string;
+  reviewBucket?: ReviewBucket;
+  isSystem?: boolean;
+  sortOrder: number;
+}
 
 export type WishlistStatus = 'pending' | 'reserved' | 'acquired';
 
@@ -99,6 +115,7 @@ export interface AppDataState {
   preferences: PreferenceRecord[];
   wishlist: WishlistRecord[];
   tags: TagRecord[];
+  taxonomies?: TaxonomyRecord[];
   profiles?: Record<MemberId, MemberProfile>;
 }
 
@@ -117,7 +134,21 @@ export const MEMBERS: Record<MemberId, MemberProfile> = {
   },
 };
 
-export const SUBJECT_KIND_LABELS: Record<SubjectKind, string> = {
+export const DEFAULT_TAXONOMIES: TaxonomyRecord[] = [
+  { id: 'tax-sub-place', groupKey: 'subject_kind', slug: 'place', label: 'Place', reviewBucket: 'places', isSystem: true, sortOrder: 10 },
+  { id: 'tax-sub-menu-item', groupKey: 'subject_kind', slug: 'menu_item', label: 'Menu item', reviewBucket: 'food', isSystem: false, sortOrder: 20 },
+  { id: 'tax-sub-movie', groupKey: 'subject_kind', slug: 'movie', label: 'Movie / Show', reviewBucket: 'movies', isSystem: false, sortOrder: 30 },
+  { id: 'tax-sub-activity', groupKey: 'subject_kind', slug: 'activity', label: 'Activity', reviewBucket: 'other', isSystem: false, sortOrder: 40 },
+  { id: 'tax-sub-other', groupKey: 'subject_kind', slug: 'other', label: 'Other', reviewBucket: 'other', isSystem: true, sortOrder: 999 },
+  { id: 'tax-pref-food', groupKey: 'preference_category', slug: 'food', label: 'Food', isSystem: false, sortOrder: 10 },
+  { id: 'tax-pref-coffee', groupKey: 'preference_category', slug: 'coffee', label: 'Coffee & Drinks', isSystem: false, sortOrder: 20 },
+  { id: 'tax-pref-gifts', groupKey: 'preference_category', slug: 'gifts', label: 'Gifts', isSystem: false, sortOrder: 30 },
+  { id: 'tax-pref-sizes', groupKey: 'preference_category', slug: 'sizes', label: 'Sizes', isSystem: false, sortOrder: 40 },
+  { id: 'tax-pref-avoid', groupKey: 'preference_category', slug: 'avoid', label: 'Avoid / Allergies', isSystem: false, sortOrder: 50 },
+  { id: 'tax-pref-other', groupKey: 'preference_category', slug: 'other', label: 'Other', isSystem: true, sortOrder: 999 },
+];
+
+export const SUBJECT_KIND_LABELS: Record<string, string> = {
   place: 'Place',
   menu_item: 'Menu item',
   movie: 'Movie / Show',
@@ -125,7 +156,7 @@ export const SUBJECT_KIND_LABELS: Record<SubjectKind, string> = {
   other: 'Other',
 };
 
-export const PREFERENCE_CATEGORY_LABELS: Record<PreferenceCategory, string> = {
+export const PREFERENCE_CATEGORY_LABELS: Record<string, string> = {
   food: 'Food',
   coffee: 'Coffee & Drinks',
   gifts: 'Gifts',

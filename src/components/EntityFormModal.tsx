@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ContentType } from '../types/domain';
+import { useStore } from '../data/store';
 import { Modal } from './modals/Modal';
 import { EventForm } from './modals/EventForm';
 import { ReviewForm } from './modals/ReviewForm';
@@ -21,12 +22,19 @@ const MODAL_TITLES: Record<ContentType, { create: string; edit: string }> = {
   review: { create: 'New review', edit: 'Edit review' },
   preference: { create: 'New preference', edit: 'Edit preference' },
   wishlist: { create: 'New wishlist item', edit: 'Edit wishlist item' },
-  subject: { create: 'New place or thing', edit: 'Edit place or thing' },
+  subject: { create: 'New item', edit: 'Edit item' },
 };
 
 export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClose }) => {
+  const { getSubjectTypeLabel } = useStore();
   const isEditing = Boolean(editor.existing);
-  const title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
+
+  let title = isEditing ? MODAL_TITLES[editor.kind].edit : MODAL_TITLES[editor.kind].create;
+  if (editor.kind === 'subject' && editor.lockKind) {
+    const kindSlug = editor.existing?.kind ?? editor.defaultKind ?? 'place';
+    const label = getSubjectTypeLabel(kindSlug).toLowerCase();
+    title = isEditing ? `Edit ${label}` : `New ${label}`;
+  }
 
   return (
     <Modal title={title} titleId="entity-modal-title" onClose={onClose}>
@@ -68,6 +76,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({ editor, onClos
         <SubjectForm
           existing={editor.existing}
           defaultKind={editor.defaultKind}
+          lockKind={editor.lockKind}
           defaultParentPlaceId={editor.defaultParentPlaceId}
           defaultName={editor.defaultName}
           onClose={onClose}
