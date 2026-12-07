@@ -55,6 +55,10 @@ Every user-facing content card has an editable calendar date defaulting to the c
 - Supabase Free may pause a project after about a week of insufficient database activity. A paused project is unavailable until resumed in the Supabase dashboard. The user accepts this tradeoff; no paid plan is approved.
 - Card writes and their tag updates run in one PostgreSQL transaction. Deleting a card removes its tag associations and clears optional links from other cards.
 
+## Photo attachments after the MVP
+
+Events and subjects can hold up to three images in a private Supabase Storage bucket. PostgreSQL records each attachment before upload and queues object cleanup when an attachment or its card is deleted. The app retries queued cleanup after sign-in, a refresh, or the next deletion. Shared cards refresh when the app returns to view or reconnects.
+
 ## Implementation verification
 
 Before launch, verify RLS by table and operation for both members, anonymous access, and a third account; verify relationship spoofing is rejected; exercise password reset; and run the product journeys in the [product specification](product-spec.md). Local CI covers the migration, two-member RLS, transactional card writes, and deletion behavior. Verify recovery email, account provisioning, and the Vercel deployment in the hosted environment. See the [setup instructions](../README.md#supabase-setup).

@@ -9,6 +9,7 @@ import type {
   TagRecord,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
+import { isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { HalfStarDisplay } from './HalfStarRating';
 import { MoviePoster } from './MoviePoster';
@@ -265,10 +266,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
         const groupTags = resolveTags(group.tagIds);
         const signal = getComparisonSignal(group.kariReviews, group.emiReviews);
         const isMovie = Boolean(
-          linkedSub &&
-            (linkedSub.posterPath ||
-              linkedSub.tmdbId ||
-              getSubjectReviewBucket(linkedSub.kind) === 'movies')
+          linkedSub && isMovieSubject(linkedSub, getSubjectReviewBucket)
         );
         const displayTitle = formatTitleWithYear(group.subjectName, linkedSub?.releaseYear);
 

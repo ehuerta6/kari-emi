@@ -12,8 +12,9 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { searchTmdbTitles, type TmdbSearchMatch, type TmdbSearchResponse } from '../../lib/tmdb';
-import type { PlaceLocation, SubjectKind, SubjectRecord, TmdbMediaType } from '../../types/domain';
+import type { PlaceLocation, SubjectKind, SubjectRecord, TmdbMediaType, TryStatus } from '../../types/domain';
 import { MoviePoster } from '../MoviePoster';
+import { PhotoStrip } from '../PhotoStrip';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
@@ -77,6 +78,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 
   const [name, setName] = useState(existing?.name ?? defaultName);
   const [kind, setKind] = useState<SubjectKind>(existing?.kind ?? defaultKind);
+  const [tryStatus, setTryStatus] = useState<TryStatus>(existing?.tryStatus ?? 'tried');
   const [parentPlaceId, setParentPlaceId] = useState(initialParentId);
   const [parentPlaceName, setParentPlaceName] = useState(initialParent?.name ?? '');
   const [locationDrafts, setLocationDrafts] = useState<LocationDraft[]>(() =>
@@ -232,6 +234,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     const payload = {
       name: name.trim(),
       kind,
+      tryStatus,
       parentPlaceId: kind === 'menu_item' && parentPlaceId ? parentPlaceId : undefined,
       ...(saveLocations ? { locations: cleanedLocations } : {}),
       tmdbId: isMovieKind ? tmdbId : undefined,
@@ -399,7 +402,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                   {name}
                   {releaseYear ? ` (${releaseYear})` : ''}
                 </div>
-                <div className="text-[0.74rem] text-muted">
+                <div className="text-[0.74rem] text-ink-muted">
                   Linked · {tmdbMediaType === 'tv' ? 'TV Show' : 'Movie'}
                 </div>
               </div>
@@ -418,7 +421,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           <div className="relative">
             <div className="search-input-wrap w-full">
               {tmdbLoading ? (
-                <Loader2 size={14} className="animate-spin text-muted" aria-hidden="true" />
+                <Loader2 size={14} className="animate-spin text-ink-muted" aria-hidden="true" />
               ) : (
                 <Search size={14} aria-hidden="true" />
               )}
@@ -451,13 +454,13 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             </div>
 
             {tmdbResponse?.unavailable && (
-              <p className="mt-1.5 text-[0.76rem] text-muted">
+              <p className="mt-1.5 text-[0.76rem] text-ink-muted">
                 TMDB search is unavailable right now — you can still enter the title and year manually.
               </p>
             )}
 
             {tmdbResponse && !tmdbResponse.unavailable && tmdbResponse.results.length === 0 && (
-              <p className="mt-1.5 text-[0.76rem] text-muted">
+              <p className="mt-1.5 text-[0.76rem] text-ink-muted">
                 No matches found for “{tmdbQuery.trim()}”. You can still save it manually.
               </p>
             )}
@@ -484,14 +487,14 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                           {match.title}
                         </span>
                         {match.releaseYear && (
-                          <span className="text-[0.78rem] text-muted">({match.releaseYear})</span>
+                          <span className="text-[0.78rem] text-ink-muted">({match.releaseYear})</span>
                         )}
                         <span className="type-pill !text-[0.68rem] !py-0 !px-1.5">
                           {match.mediaType === 'tv' ? 'TV' : 'Movie'}
                         </span>
                       </div>
                       {match.overview && (
-                        <p className="text-[0.74rem] text-muted line-clamp-2 mt-0.5 leading-snug">
+                        <p className="text-[0.74rem] text-ink-muted line-clamp-2 mt-0.5 leading-snug">
                           {match.overview}
                         </p>
                       )}
@@ -567,7 +570,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                 <div className="relative flex-[1.45] min-w-[180px] flex items-center">
                   <MapPin
                     size={13}
-                    className="pointer-events-none absolute left-2.5 text-muted"
+                    className="pointer-events-none absolute left-2.5 text-ink-muted"
                     aria-hidden="true"
                   />
                   <input
@@ -593,6 +596,35 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      <div className="field">
+        <label htmlFor="sub-try-status">Status</label>
+        <select
+          id="sub-try-status"
+          className="select"
+          value={tryStatus}
+          onChange={(e) => setTryStatus(e.target.value as TryStatus)}
+        >
+          <option value="tried">
+            {isMovieKind ? 'Watched / Saved' : kind === 'place' ? 'Visited / Saved' : 'Tried / Saved'}
+          </option>
+          <option value="want_to_try">
+            {isMovieKind ? 'Want to watch (Watchlist)' : 'Want to try'}
+          </option>
+        </select>
+      </div>
+
+      {existing && (
+        <div className="field">
+          <label>Photos (optional, up to 3)</label>
+          <PhotoStrip
+            entityType="subject"
+            entityId={existing.id}
+            photos={data.subjects.find((s) => s.id === existing.id)?.photos ?? existing.photos}
+            editable
+          />
         </div>
       )}
 

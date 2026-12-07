@@ -64,16 +64,21 @@ The MVP includes:
 ### Events and timeline
 
 - Every event is shared by Kari and Emi; there is no participant selector or individual event mode.
-- An event has one of two states: `pending` or `done`. Ideas and scheduled plans are both pending.
-- An event date is required and defaults to today. The date can be changed at any time. **Proposed:** event time is optional.
-- Pending events appear in Plans, ordered by date. Marking an event done moves the same card to the Timeline; it does not create a duplicate. The editable event date determines its timeline position.
-- Canceling a pending plan means deleting that event.
+- An event has one of two states: `pending` or `done`.
+- Pending events are split into two sections in the Plans column (with visual spacing between them):
+  - **Scheduled plans** (top): pending events that have a date (and optional time), ordered chronologically.
+  - **Ideas** (below): undated pending events ("Someday" ideas) that Kari and Emi want to do eventually, ordered newest first.
+- Giving an idea a date promotes it into **Scheduled plans**. Dates and optional times can be changed at any time.
+- Marking either a scheduled plan or an idea done moves the same card to the Timeline; it does not create a duplicate. If an undated idea is marked done, its date defaults to today. The editable event date determines its timeline position.
+- Canceling a pending plan or idea means deleting that event.
 - Dates and times are displayed in the viewing device's local timezone. All-day events retain their calendar date without timezone conversion.
 
 ### Reviews and subjects
 
 - A review belongs to one author and must name what it reviews. The subject can be any named thing and can be reused.
 - A review may link to an event. Each person can write their own review of the same subject or event.
+- When writing a new review for a subject the **same author** has already reviewed, the form shows a non-blocking warning and offers to edit the existing review instead, while still allowing saving anyway (e.g. for a rewatch or revisit). No warning is shown when only the other person has reviewed that subject.
+- Picking a saved subject or linked event in the review form automatically fills the review date from that subject or event unless the user has already edited the date manually.
 - Review text and rating are optional fields. Ratings use a 1-to-5-star scale in half-star increments.
 - A review's subject name remains visible if its reusable subject record is deleted; only the reusable link is removed.
 - A review does not produce a combined couple rating.
@@ -103,9 +108,9 @@ The MVP includes:
 
 ### Plan to memory
 
-1. Create a pending event. Its date defaults to today, and can be changed to the planned date.
-2. Both members can view or edit it in Plans.
-3. After the outing, mark the same event done and adjust its date if needed.
+1. Create a pending event—either as a scheduled plan with a date, or as an undated idea ("Someday").
+2. Both members can view or edit scheduled plans and ideas in separate sections of the Plans column, and promote an idea to a scheduled plan by giving it a date.
+3. After the outing, mark either the scheduled plan or the idea done and adjust its date if needed (undated ideas default to today).
 4. The event appears once in the Timeline under its saved date.
 5. Either person can create a review of the movie, place, menu item, or other named subject and link it to the event.
 
@@ -130,8 +135,8 @@ The approved stack and proposed technical defaults are described in the [Technic
 
 ## Acceptance criteria
 
-1. A member can create a pending event with today's date by default and edit its date or optional time.
-2. Marking an event done moves the same card to the Timeline under its saved date.
+1. A member can create a pending event as a scheduled plan (with a date and optional time) or as an undated idea, and turn an idea into a scheduled plan by giving it a date.
+2. Marking either a scheduled plan or an idea done moves the same card to the Timeline under its saved date (or today if previously undated).
 3. Every event is shared by both members; there is no participant control.
 4. Deleting a pending event requires confirmation, removes only that event, and leaves linked reviews with their event link cleared.
 5. A reusable named subject can be selected for a review; deleting that subject leaves the review's saved subject name visible.

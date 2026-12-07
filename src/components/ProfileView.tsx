@@ -20,6 +20,7 @@ import type {
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
 import { formatUrlLabel, normalizeExternalUrl } from '../utils/links';
+import { computeCoupleRecap, getVisibleWishlistStatus } from '../utils/subjects';
 import { HalfStarDisplay } from './HalfStarRating';
 import { EditProfileModal } from './EditProfileModal';
 import type { EditorState } from './EntityFormModal';
@@ -49,6 +50,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     profiles,
     currentUserId,
     getPreferenceCategoryLabel,
+    getSubjectReviewBucket,
     deletePreference,
     deleteReview,
     deleteWishlist,
@@ -60,6 +62,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const subjectMap = new Map(data.subjects.map((s) => [s.id, s]));
   const doneEventsCount = data.events.filter((e) => e.status === 'done').length;
   const pendingEventsCount = data.events.filter((e) => e.status === 'pending').length;
+  const recap = computeCoupleRecap(data, getSubjectReviewBucket);
 
   const handleSetWishlistStatus = async (
     item: WishlistRecord,
@@ -172,9 +175,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           ) : (
             <div className="compact-list">
               {personWishlist.map((item) => {
-                // Hide "reserved" state from the recipient so gift surprises stay intact.
-                const visibleStatus: WishlistStatus =
-                  isMe && item.status === 'reserved' ? 'pending' : item.status;
+                const visibleStatus = getVisibleWishlistStatus(item, currentUserId);
 
                 return (
                   <article key={item.id} className="compact-row">
@@ -508,7 +509,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* Compact link to shared timeline instead of duplicating the full event list */}
-      <aside className="throwback-strip" style={{ marginBottom: 16 }}>
+      <aside className="throwback-strip" style={{ marginBottom: 14 }}>
         <div className="throwback-main">
           <span className="throwback-badge">
             <CalendarRange size={12} aria-hidden="true" />
@@ -524,6 +525,74 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <ArrowRight size={13} />
         </button>
       </aside>
+
+      {/* Couple Recap stats */}
+      <section className="recap-card" aria-label={`${recap.year} couple recap`}>
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+          <h2 className="m-0 text-[0.9rem] font-bold text-ink flex items-center gap-1.5">
+            <Sparkles size={14} aria-hidden="true" />
+            {recap.year} together
+          </h2>
+          <span className="text-[0.76rem] text-ink-muted">
+            {recap.wantToTryCount} saved to try next
+          </span>
+        </div>
+        <div className="recap-grid">
+          <div className="recap-stat">
+            <span className="recap-stat-value">{recap.completedEventsCount}</span>
+            <span className="recap-stat-label">Events logged</span>
+          </div>
+          <div className="recap-stat">
+            <span className="recap-stat-value">{recap.newPlacesCount}</span>
+            <span className="recap-stat-label">Places explored</span>
+          </div>
+          <div className="recap-stat">
+            <span className="recap-stat-value">{recap.moviesWatchedCount}</span>
+            <span className="recap-stat-label">Movies watched</span>
+          </div>
+          {recap.topRatedTogether && (
+            <div className="recap-stat">
+              <span className="recap-stat-value text-[0.92rem]">
+                {recap.topRatedTogether.subjectId ? (
+                  <button
+                    type="button"
+                    className="card-title-btn"
+                    onClick={() => onOpenSubject(recap.topRatedTogether!.subjectId!)}
+                  >
+                    {recap.topRatedTogether.subjectName}
+                  </button>
+                ) : (
+                  recap.topRatedTogether.subjectName
+                )}
+              </span>
+              <span className="recap-stat-label">
+                Top rated together ({recap.topRatedTogether.avgRating}★ avg)
+              </span>
+            </div>
+          )}
+          {recap.biggestDisagreement && (
+            <div className="recap-stat">
+              <span className="recap-stat-value text-[0.92rem]">
+                {recap.biggestDisagreement.subjectId ? (
+                  <button
+                    type="button"
+                    className="card-title-btn"
+                    onClick={() => onOpenSubject(recap.biggestDisagreement!.subjectId!)}
+                  >
+                    {recap.biggestDisagreement.subjectName}
+                  </button>
+                ) : (
+                  recap.biggestDisagreement.subjectName
+                )}
+              </span>
+              <span className="recap-stat-label">
+                Biggest split ({profiles.kari.name} {recap.biggestDisagreement.kariRating}★ vs{' '}
+                {profiles.emi.name} {recap.biggestDisagreement.emiRating}★)
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
 
       <div className="profiles-sbs-grid">
         {renderPersonColumn('kari')}

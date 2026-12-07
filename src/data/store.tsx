@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_TAXONOMIES,
   MEMBERS,
@@ -8,25 +8,51 @@ import {
   type EventRecord,
   type MemberId,
   type MemberProfile,
+  type PhotoEntityType,
+  type PhotoRecord,
   type PlaceLocation,
-  type PreferenceCategory,
   type PreferenceRecord,
   type ReviewBucket,
   type ReviewRecord,
-  type SubjectKind,
   type SubjectRecord,
   type TagRecord,
   type TaxonomyGroupKey,
   type TaxonomyRecord,
-  type TmdbMediaType,
   type WishlistRecord,
-  type WishlistStatus,
 } from '../types/domain';
 import { isLocalDemoMode, supabase } from '../lib/supabase';
+import {
+  MAX_ENTITY_PHOTOS,
+  createSignedPhotoUrlMap,
+  cleanupPendingPhotoDeletions,
+  getEntityPhotoPath,
+  uploadEntityPhotoFile,
+  validatePhotoFile,
+} from '../lib/storage';
 import { getTodayLocalDate } from '../utils/dates';
 import { INITIAL_MOCK_DATA } from './mockData';
 import { createSessionLoadScope } from './sessionLoadScope';
 import { applyTagChange } from './tagChanges';
+import {
+  mapEventRows,
+  mapLocationsBySubject,
+  mapMemberProfiles,
+  mapPhotosByEntity,
+  mapPreferenceRows,
+  mapReviewRows,
+  mapSubjectRows,
+  mapTaxonomies,
+  mapWishlistRows,
+  type DbEntityPhotoRow,
+  type DbEventRow,
+  type DbMemberRow,
+  type DbPlaceLocationRow,
+  type DbPreferenceRow,
+  type DbReviewRow,
+  type DbSubjectRow,
+  type DbTaxonomyRow,
+  type DbWishlistRow,
+} from './supabaseMappers';
 
 const STORAGE_KEY = 'kari_emi_mvp_data_en_v6';
 const SESSION_KEY = 'kari_emi_mvp_session_v1';
@@ -132,6 +158,19 @@ export interface StoreContextValue {
   ) => Promise<boolean>;
   deleteSubject: (id: string) => Promise<boolean>;
 
+  // Photos (Events & Subjects, max 3 per entity)
+  addEntityPhoto: (
+    entityType: PhotoEntityType,
+    entityId: string,
+    file: File,
+    caption?: string
+  ) => Promise<{ ok: boolean; error?: string; photo?: PhotoRecord }>;
+  deleteEntityPhoto: (
+    entityType: PhotoEntityType,
+    entityId: string,
+    photoId: string
+  ) => Promise<boolean>;
+
   // Reviews
   createReview: (
     input: Omit<ReviewRecord, 'id' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'>
@@ -194,14 +233,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase));
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [sessionLoads] = useState(createSessionLoadScope);
+  const [remoteSnapshots] = useState(createSessionLoadScope);
   const [recoveringPassword, setRecoveringPassword] = useState(
     () => window.location.pathname === PASSWORD_RESET_PATH
   );
   const [syncError, setSyncError] = useState<string | null>(null);
   const [placeLocationsLoaded, setPlaceLocationsLoaded] = useState(isLocalDemoMode);
+  const authUserIdRef = useRef<string | null>(null);
+  const lastRemoteLoadAtRef = useRef<number>(0);
 
-  const loadRemoteData = useCallback(async (authUserId: string, isCurrent: () => boolean) => {
-    if (!supabase || !isCurrent()) return false;
+  const loadRemoteData = useCallback(async (authUserId: string, isSessionCurrent: () => boolean) => {
+    if (!supabase || !isSessionCurrent()) return false;
+    remoteSnapshots.invalidate();
+    const isLatestSnapshot = remoteSnapshots.capture();
+    const isCurrent = () => isSessionCurrent() && isLatestSnapshot();
     setSyncError(null);
 
     const [
@@ -215,6 +260,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       entityTagsRes,
       taxonomiesRes,
       placeLocationsRes,
+      entityPhotosRes,
     ] = await Promise.all([
       supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
       supabase.from('tags').select('id, name').order('name'),
@@ -229,6 +275,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         .from('place_locations')
         .select('id, subject_id, label, address, sort_order', { count: 'exact' })
         .order('sort_order', { ascending: true }),
+      supabase
+        .from('entity_photos')
+        .select('id, entity_type, entity_id, storage_path, caption, sort_order, created_by, created_at', {
+          count: 'exact',
+        })
+        .order('sort_order', { ascending: true }),
     ]);
 
     if (!isCurrent()) return false;
@@ -237,7 +289,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
 
-    const memberRows = membersRes.data ?? [];
+    const memberRows = (membersRes.data ?? []) as DbMemberRow[];
     const matched = memberRows.find((m) => m.auth_user_id === authUserId);
     if (!matched || (matched.id !== 'kari' && matched.id !== 'emi')) {
       setSyncError('This is a private space for Kari and Emi only.');
@@ -262,147 +314,71 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tagLookup.set(key, list);
     }
 
-    const remoteProfiles: Record<MemberId, MemberProfile> = {
-      kari: { ...MEMBERS.kari },
-      emi: { ...MEMBERS.emi },
-    };
-    for (const row of memberRows) {
-      if (row.id === 'kari' || row.id === 'emi') {
-        const memberId: MemberId = row.id;
-        remoteProfiles[memberId] = {
-          id: memberId,
-          name: row.name,
-          email: row.email,
-          shortBio: row.short_bio ?? '',
-        };
-      }
-    }
-
-    const remoteTaxonomies: TaxonomyRecord[] =
-      !taxonomiesRes.error && taxonomiesRes.data && taxonomiesRes.data.length > 0
-        ? taxonomiesRes.data.map((row) => ({
-            id: row.id,
-            groupKey: row.group_key as TaxonomyGroupKey,
-            slug: row.slug,
-            label: row.label,
-            reviewBucket: (row.review_bucket as ReviewBucket | null) ?? undefined,
-            isSystem: Boolean(row.is_system),
-            sortOrder: Number(row.sort_order ?? 100),
-          }))
-        : DEFAULT_TAXONOMIES;
-
-    const locationsBySubject = new Map<string, PlaceLocation[]>();
     const locationsComplete =
       !placeLocationsRes.error &&
       placeLocationsRes.data !== null &&
       placeLocationsRes.count === placeLocationsRes.data.length;
-    setPlaceLocationsLoaded(locationsComplete);
-    if (locationsComplete && placeLocationsRes.data) {
-      for (const row of placeLocationsRes.data) {
-        const list = locationsBySubject.get(row.subject_id) ?? [];
-        list.push({
-          id: row.id,
-          label: row.label ?? undefined,
-          address: row.address,
-          sortOrder: Number(row.sort_order ?? list.length),
-        });
-        locationsBySubject.set(row.subject_id, list);
-      }
-    }
 
-    setData({
-      profiles: remoteProfiles,
-      taxonomies: remoteTaxonomies,
-      tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
-      subjects: (subjectsRes.data ?? []).map((s) => {
-        const childLocations = locationsBySubject.get(s.id);
-        return {
-          id: s.id,
-          name: s.name,
-          kind: s.kind as SubjectKind,
-          parentPlaceId: s.parent_place_id ?? undefined,
-          location: childLocations?.[0]?.address ?? s.location ?? undefined,
-          locations: s.kind === 'place' && locationsComplete ? childLocations ?? [] : undefined,
-          tmdbId: s.tmdb_id !== null && s.tmdb_id !== undefined ? Number(s.tmdb_id) : undefined,
-          tmdbMediaType: (s.tmdb_media_type as TmdbMediaType | null) ?? undefined,
-          releaseYear:
-            s.release_year !== null && s.release_year !== undefined
-              ? Number(s.release_year)
-              : undefined,
-          posterPath: s.poster_path ?? undefined,
-          notes: s.notes ?? undefined,
-          date: s.date ?? undefined,
-          tagIds: tagLookup.get(`subject:${s.id}`) ?? [],
-          createdBy: s.created_by as MemberId,
-          updatedBy: s.updated_by as MemberId,
-          createdAt: s.created_at,
-          updatedAt: s.updated_at,
-        };
-      }),
-      events: (eventsRes.data ?? []).map((e) => ({
-        id: e.id,
-        title: e.title,
-        status: e.status as 'pending' | 'done',
-        date: e.date ?? undefined,
-        startsAt: e.starts_at ?? undefined,
-        placeId: e.place_id ?? undefined,
-        notes: e.notes ?? undefined,
-        tagIds: tagLookup.get(`event:${e.id}`) ?? [],
-        createdBy: e.created_by as MemberId,
-        updatedBy: e.updated_by as MemberId,
-        createdAt: e.created_at,
-        updatedAt: e.updated_at,
-      })),
-      reviews: (reviewsRes.data ?? []).map((r) => ({
-        id: r.id,
-        authorId: r.author_id as MemberId,
-        subjectName: r.subject_name,
-        subjectId: r.subject_id ?? undefined,
-        eventId: r.event_id ?? undefined,
-        rating: r.rating !== null && r.rating !== undefined ? Number(r.rating) : undefined,
-        text: r.text ?? undefined,
-        date: r.date,
-        tagIds: tagLookup.get(`review:${r.id}`) ?? [],
-        createdBy: r.created_by as MemberId,
-        updatedBy: r.updated_by as MemberId,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      })),
-      preferences: (preferencesRes.data ?? []).map((p) => ({
-        id: p.id,
-        personId: p.person_id as MemberId,
-        title: p.title,
-        category: (p.category as PreferenceCategory) ?? 'other',
-        subjectId: p.subject_id ?? undefined,
-        subjectName: p.subject_name ?? undefined,
-        note: p.note ?? '',
-        date: p.date ?? undefined,
-        tagIds: tagLookup.get(`preference:${p.id}`) ?? [],
-        createdBy: p.created_by as MemberId,
-        updatedBy: p.updated_by as MemberId,
-        createdAt: p.created_at,
-        updatedAt: p.updated_at,
-      })),
-      wishlist: (wishlistRes.data ?? []).map((w) => ({
-        id: w.id,
-        title: w.title,
-        recipientId: w.recipient_id as MemberId,
-        status: w.status as WishlistStatus,
-        reservedBy: (w.reserved_by as MemberId) ?? undefined,
-        occasion: w.occasion ?? undefined,
-        url: w.url ?? undefined,
-        notes: w.notes ?? undefined,
-        date: w.date ?? undefined,
-        tagIds: tagLookup.get(`wishlist:${w.id}`) ?? [],
-        createdBy: w.created_by as MemberId,
-        updatedBy: w.updated_by as MemberId,
-        createdAt: w.created_at,
-        updatedAt: w.updated_at,
-      })),
+    const locationsBySubject =
+      locationsComplete && placeLocationsRes.data
+        ? mapLocationsBySubject(placeLocationsRes.data as DbPlaceLocationRow[])
+        : new Map<string, PlaceLocation[]>();
+
+    const photoErrCode = (entityPhotosRes.error as { code?: string } | null)?.code;
+    const photosComplete = !entityPhotosRes.error &&
+      entityPhotosRes.data !== null &&
+      entityPhotosRes.count === entityPhotosRes.data.length;
+    const photoQueryFailed = !photosComplete && photoErrCode !== '42P01' && photoErrCode !== 'PGRST205';
+    const photoRows =
+      photosComplete && entityPhotosRes.data
+        ? (entityPhotosRes.data as DbEntityPhotoRow[])
+        : [];
+    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap(
+      photoRows.map((p) => p.storage_path)
+    );
+    if (!isCurrent()) return false;
+    if (photoQueryFailed || signedUrlFailed) {
+      setSyncError('Could not load photos. Some images may be temporarily unavailable.');
+    }
+    const photosByEntity = mapPhotosByEntity(photoRows, signedUrlMap);
+
+    setPlaceLocationsLoaded(locationsComplete);
+    setData((previous) => {
+      if (photoQueryFailed) {
+        for (const event of previous.events) {
+          if (event.photos) photosByEntity.set(`event:${event.id}`, event.photos);
+        }
+        for (const subject of previous.subjects) {
+          if (subject.photos) photosByEntity.set(`subject:${subject.id}`, subject.photos);
+        }
+      }
+      return {
+        profiles: mapMemberProfiles(memberRows),
+        taxonomies: mapTaxonomies(
+          (taxonomiesRes.data as DbTaxonomyRow[] | null) ?? null,
+          Boolean(taxonomiesRes.error)
+        ),
+        tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
+        subjects: mapSubjectRows(
+          (subjectsRes.data ?? []) as DbSubjectRow[],
+          tagLookup,
+          locationsBySubject,
+          locationsComplete,
+          photosByEntity
+        ),
+        events: mapEventRows((eventsRes.data ?? []) as DbEventRow[], tagLookup, photosByEntity),
+        reviews: mapReviewRows((reviewsRes.data ?? []) as DbReviewRow[], tagLookup),
+        preferences: mapPreferenceRows((preferencesRes.data ?? []) as DbPreferenceRow[], tagLookup),
+        wishlist: mapWishlistRows((wishlistRes.data ?? []) as DbWishlistRow[], tagLookup),
+      };
     });
+    if (!photoQueryFailed && !signedUrlFailed) {
+      lastRemoteLoadAtRef.current = Date.now();
+    }
     setCurrentUserId(matched.id);
+    void cleanupPendingPhotoDeletions();
     return true;
-  }, []);
+  }, [remoteSnapshots]);
 
   // Subscribe to Supabase Auth session when configured
   useEffect(() => {
@@ -419,6 +395,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (event === 'PASSWORD_RECOVERY') setRecoveringPassword(true);
 
       const userId = session?.user.id;
+      authUserIdRef.current = userId ?? null;
       if (!userId) {
         sessionLoads.invalidate();
         window.clearTimeout(pending);
@@ -468,6 +445,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [loadRemoteData, sessionLoads]);
 
+  // Refresh shared cards on return or reconnect and renew expiring photo URLs.
+  useEffect(() => {
+    if (!supabase || !currentUserId) return;
+    let debounceTimer: number | undefined;
+    let active = true;
+
+    const scheduleReload = () => {
+      if (!active) return;
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        const uidVal = authUserIdRef.current;
+        if (!active || !uidVal) return;
+        const isCurrent = sessionLoads.capture();
+        void loadRemoteData(uidVal, isCurrent).catch(() => {
+          if (active && isCurrent()) setSyncError('Could not refresh your shared cards. Try again.');
+        });
+      }, 450);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRemoteLoadAtRef.current > 30_000) {
+        scheduleReload();
+      }
+    };
+
+    const refreshInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        scheduleReload();
+      }
+    }, 45 * 60 * 1000);
+
+    window.addEventListener('online', scheduleReload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearTimeout(debounceTimer);
+      window.clearInterval(refreshInterval);
+      window.removeEventListener('online', scheduleReload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [currentUserId, loadRemoteData, sessionLoads]);
+
   // Persist local mock data ONLY in local dev mode
   useEffect(() => {
     if (!isLocalDemoMode) return;
@@ -495,10 +516,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     request: PromiseLike<{ error: unknown; data: T }>,
     requireRow = false
   ): Promise<{ error: unknown; data: T } | null> => {
+    const isCurrent = sessionLoads.capture();
     setSyncError(null);
     try {
       const result = await request;
-      if (!result.error && (!requireRow || result.data !== null)) return result;
+      if (!isCurrent()) return null;
+      if (!result.error && (!requireRow || result.data !== null)) {
+        remoteSnapshots.invalidate();
+        return result;
+      }
       const errObj = result.error as { code?: string; message?: string } | null;
       if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
         setSyncError(
@@ -509,7 +535,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // Network failures can reject outright depending on the client.
     }
-    setSyncError('That change could not be saved. Check your connection and try again.');
+    if (isCurrent()) setSyncError('That change could not be saved. Check your connection and try again.');
     return null;
   };
 
@@ -518,15 +544,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     requireRow = false
   ) => (await writeRemoteResult(request, requireRow)) !== null;
 
-  const saveRemoteCard = (
+  const saveRemoteCard = async (
     type: EntityTagType,
     id: string,
     fields: Record<string, unknown>,
     tags: string[] | undefined,
     create = false
   ) => {
-    if (!supabase) return Promise.resolve(isLocalDemoMode);
-    return writeRemote(
+    if (!supabase) return isLocalDemoMode;
+    const ok = await writeRemote(
       supabase.rpc('save_card', {
         card_type: type,
         card_id: id,
@@ -535,9 +561,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         create_card: create,
       })
     );
+    return ok;
   };
 
-  const saveRemoteSubject = (
+  const saveRemoteSubject = async (
     id: string,
     fields: Record<string, unknown>,
     tags: string[] | undefined,
@@ -548,7 +575,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return saveRemoteCard('subject', id, fields, tags, create);
     }
 
-    return writeRemote(
+    const ok = await writeRemote(
       supabase.rpc('save_subject_with_locations', {
         p_subject_id: id,
         p_fields: fields,
@@ -557,11 +584,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         p_create: create,
       })
     );
+    return ok;
   };
 
-  const deleteRemote = (table: string, id: string) => {
-    if (!supabase) return Promise.resolve(isLocalDemoMode);
-    return writeRemote(supabase.from(table).delete().eq('id', id).select('id').maybeSingle(), true);
+  const deleteRemote = async (table: string, id: string) => {
+    if (!supabase) return isLocalDemoMode;
+    const ok = await writeRemote(
+      supabase.from(table).delete().eq('id', id).select('id').maybeSingle(),
+      true
+    );
+    return ok;
   };
 
   const actor = (): MemberId => currentUserId ?? 'kari';
@@ -615,10 +647,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentUserId(null);
   };
 
-  const profiles: Record<MemberId, MemberProfile> = {
-    kari: { ...MEMBERS.kari, ...(data.profiles?.kari ?? {}) },
-    emi: { ...MEMBERS.emi, ...(data.profiles?.emi ?? {}) },
-  };
+  const profiles = useMemo<Record<MemberId, MemberProfile>>(
+    () => ({
+      kari: { ...MEMBERS.kari, ...(data.profiles?.kari ?? {}) },
+      emi: { ...MEMBERS.emi, ...(data.profiles?.emi ?? {}) },
+    }),
+    [data.profiles]
+  );
 
   const switchMember = (memberId: MemberId) => {
     if (!isLocalDemoMode) return;
@@ -790,6 +825,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteEvent: StoreContextValue['deleteEvent'] = async (id) => {
     if (!(await deleteRemote('events', id))) return false;
+    void cleanupPendingPhotoDeletions();
     setData((prev) => ({
       ...prev,
       events: prev.events.filter((e) => e.id !== id),
@@ -808,6 +844,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [];
     const next: SubjectRecord = {
       ...input,
+      tryStatus: input.tryStatus ?? 'tried',
       location: input.kind === 'place' ? (normalizedLocations[0]?.address ?? undefined) : undefined,
       locations: input.kind === 'place' ? normalizedLocations : undefined,
       id: uid('sub'),
@@ -822,6 +859,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {
           name: next.name,
           kind: next.kind,
+          try_status: next.tryStatus ?? 'tried',
           parent_place_id: next.parentPlaceId ?? null,
           location: next.location ?? null,
           tmdb_id: next.tmdbId ?? null,
@@ -862,6 +900,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const dbPatch: Record<string, unknown> = {};
     if (normalizedPatch.name !== undefined) dbPatch.name = normalizedPatch.name;
     if (normalizedPatch.kind !== undefined) dbPatch.kind = normalizedPatch.kind;
+    if (normalizedPatch.tryStatus !== undefined) dbPatch.try_status = normalizedPatch.tryStatus;
     if ('parentPlaceId' in normalizedPatch)
       dbPatch.parent_place_id = normalizedPatch.parentPlaceId ?? null;
     if ('location' in normalizedPatch) dbPatch.location = normalizedPatch.location ?? null;
@@ -885,6 +924,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteSubject: StoreContextValue['deleteSubject'] = async (id) => {
     if (!(await deleteRemote('subjects', id))) return false;
+    void cleanupPendingPhotoDeletions();
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects
@@ -896,6 +936,138 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         p.subjectId === id ? { ...p, subjectId: undefined } : p
       ),
     }));
+    return true;
+  };
+
+  // --- Photos (Events & Subjects, max 3 per entity) ---
+  const addEntityPhoto: StoreContextValue['addEntityPhoto'] = async (
+    entityType,
+    entityId,
+    file,
+    caption
+  ) => {
+    const existingPhotos =
+      entityType === 'event'
+        ? data.events.find((e) => e.id === entityId)?.photos ?? []
+        : data.subjects.find((s) => s.id === entityId)?.photos ?? [];
+
+    if (existingPhotos.length >= MAX_ENTITY_PHOTOS) {
+      return { ok: false, error: `You can attach up to ${MAX_ENTITY_PHOTOS} photos per card.` };
+    }
+
+    const validationError = validatePhotoFile(file);
+    if (validationError) return { ok: false, error: validationError };
+
+    const isCurrent = sessionLoads.capture();
+    const photoId = uid('pho');
+    const storagePath = getEntityPhotoPath(entityType, entityId, photoId, file);
+    const who = actor();
+    const now = new Date().toISOString();
+    let sortOrder = existingPhotos.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1;
+    const cleanCaption = caption?.trim() || undefined;
+
+    if (supabase) {
+      const metadata = await writeRemoteResult(
+        supabase.from('entity_photos').insert({
+          id: photoId,
+          entity_type: entityType,
+          entity_id: entityId,
+          storage_path: storagePath,
+          caption: cleanCaption ?? null,
+          sort_order: sortOrder,
+          created_by: who,
+        }).select('sort_order').single(),
+        true
+      );
+      if (!metadata?.data) {
+        return { ok: false, error: 'Could not save photo metadata.' };
+      }
+      sortOrder = metadata.data.sort_order;
+    }
+
+    let uploaded: Awaited<ReturnType<typeof uploadEntityPhotoFile>>;
+    try {
+      uploaded = await uploadEntityPhotoFile(storagePath, file);
+    } catch {
+      uploaded = { error: 'Could not upload photo. Check your connection and try again.' };
+    }
+    if (!isCurrent()) return { ok: false };
+    if ('error' in uploaded) {
+      if (supabase && await deleteRemote('entity_photos', photoId)) {
+        void cleanupPendingPhotoDeletions();
+      }
+      return { ok: false, error: uploaded.error };
+    }
+    if (supabase) remoteSnapshots.invalidate();
+
+    const photo: PhotoRecord = {
+      id: photoId,
+      entityType,
+      entityId,
+      storagePath,
+      url: uploaded.url,
+      caption: cleanCaption,
+      sortOrder,
+      createdBy: who,
+      createdAt: now,
+    };
+
+    setData((prev) =>
+      entityType === 'event'
+        ? {
+            ...prev,
+            events: prev.events.map((e) =>
+              e.id === entityId ? { ...e, photos: [...(e.photos ?? []), photo] } : e
+            ),
+          }
+        : {
+            ...prev,
+            subjects: prev.subjects.map((s) =>
+              s.id === entityId ? { ...s, photos: [...(s.photos ?? []), photo] } : s
+            ),
+          }
+    );
+
+    return { ok: true, photo };
+  };
+
+  const deleteEntityPhoto: StoreContextValue['deleteEntityPhoto'] = async (
+    entityType,
+    entityId,
+    photoId
+  ) => {
+    const existingList =
+      entityType === 'event'
+        ? data.events.find((e) => e.id === entityId)?.photos ?? []
+        : data.subjects.find((s) => s.id === entityId)?.photos ?? [];
+    const target = existingList.find((p) => p.id === photoId);
+    if (!target) return false;
+
+    if (supabase && !(await deleteRemote('entity_photos', photoId))) {
+      return false;
+    }
+
+    setData((prev) =>
+      entityType === 'event'
+        ? {
+            ...prev,
+            events: prev.events.map((e) =>
+              e.id === entityId
+                ? { ...e, photos: (e.photos ?? []).filter((p) => p.id !== photoId) }
+                : e
+            ),
+          }
+        : {
+            ...prev,
+            subjects: prev.subjects.map((s) =>
+              s.id === entityId
+                ? { ...s, photos: (s.photos ?? []).filter((p) => p.id !== photoId) }
+                : s
+            ),
+          }
+    );
+
+    void cleanupPendingPhotoDeletions();
     return true;
   };
 
@@ -1089,7 +1261,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
-  // --- Tags (cascading rename + automatic merge on name collision) ---
+  // --- Tags ---
   const createTag: StoreContextValue['createTag'] = async (rawName) => {
     const clean = rawName.trim().toLowerCase().replace(/^#+/, '');
     if (!clean) return null;
@@ -1367,6 +1539,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createSubject,
         updateSubject,
         deleteSubject,
+        addEntityPhoto,
+        deleteEntityPhoto,
         createReview,
         updateReview,
         deleteReview,

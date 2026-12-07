@@ -31,6 +31,23 @@ export interface TaxonomyRecord {
 
 export type WishlistStatus = 'pending' | 'reserved' | 'acquired';
 
+export type TryStatus = 'tried' | 'want_to_try';
+
+export type PhotoEntityType = 'event' | 'subject';
+
+export interface PhotoRecord {
+  id: string;
+  entityType: PhotoEntityType;
+  entityId: string;
+  storagePath: string;
+  /** Signed URL (Supabase Storage) or compressed data URL (local demo mode) */
+  url?: string;
+  caption?: string;
+  sortOrder: number;
+  createdBy: MemberId;
+  createdAt: string;
+}
+
 export interface BaseCard {
   id: string;
   /** Optional editable calendar date YYYY-MM-DD (used by chronological cards) */
@@ -54,6 +71,8 @@ export interface EventRecord extends BaseCard {
   /** Optional link to a reusable Subject (typically kind === 'place') */
   placeId?: string;
   notes?: string;
+  /** Up to 3 photos attached to this event */
+  photos?: PhotoRecord[];
 }
 
 export type TmdbMediaType = 'movie' | 'tv';
@@ -68,6 +87,8 @@ export interface PlaceLocation {
 export interface SubjectRecord extends BaseCard {
   name: string;
   kind: SubjectKind;
+  /** Explicit watchlist / want-to-try status (defaults to 'tried') */
+  tryStatus?: TryStatus;
   /** Optional parent place when kind === 'menu_item' */
   parentPlaceId?: string;
   /** Primary address, neighborhood, or map URL for places (kept in sync with locations[0]) */
@@ -80,6 +101,8 @@ export interface SubjectRecord extends BaseCard {
   releaseYear?: number;
   posterPath?: string;
   notes?: string;
+  /** Up to 3 photos attached to this subject */
+  photos?: PhotoRecord[];
 }
 
 export interface ReviewRecord extends BaseCard {

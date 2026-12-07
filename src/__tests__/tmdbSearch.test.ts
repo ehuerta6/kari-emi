@@ -17,7 +17,9 @@ async function search(authorization?: string) {
   const res = {
     statusCode: 200,
     setHeader: (name: string, value: string) => headers.set(name, value),
-    end: (payload: string) => { body = payload; },
+    end: (payload: string) => {
+      body = payload;
+    },
   };
   await handler(req, res as unknown as ServerResponse);
   return { status: res.statusCode, headers, body: JSON.parse(body ?? 'null') };
@@ -83,7 +85,35 @@ describe('TMDB search authorization', () => {
     const response = await search(`Bearer ${SESSION_TOKEN}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-    expect(response.body).toEqual({ results: [{ tmdbId: 123, mediaType: 'movie', title: 'Movie' }] });
+    expect(response.body).toEqual({
+      results: [{ tmdbId: 123, mediaType: 'movie', title: 'Movie' }],
+    });
     expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('passes an abort signal and returns 502 unavailable on upstream timeout', async () => {
+    const request = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(input.toString());
+      if (url.pathname === '/auth/v1/user') {
+        return Response.json({ id: AUTH_USER_ID, aud: 'authenticated' });
+      }
+      if (url.pathname === '/rest/v1/members') {
+        return Response.json([{ id: 'kari' }]);
+      }
+      if (url.hostname === 'api.themoviedb.org') {
+        expect(init?.signal).toBeInstanceOf(AbortSignal);
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      throw new Error('Unexpected test request');
+    });
+    vi.stubGlobal('fetch', request);
+
+    const response = await search(`Bearer ${SESSION_TOKEN}`);
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      results: [],
+      unavailable: true,
+      error: 'Failed to reach TMDB.',
+    });
   });
 });
