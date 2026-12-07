@@ -22,7 +22,7 @@ create table if not exists public.app_taxonomies (
 -- Seed default built-in taxonomies (idempotent)
 insert into public.app_taxonomies (id, group_key, slug, label, review_bucket, is_system, sort_order) values
   ('tax-sub-place', 'subject_kind', 'place', 'Place', 'places', true, 10),
-  ('tax-sub-menu-item', 'subject_kind', 'menu_item', 'Menu item', 'food', false, 20),
+  ('tax-sub-menu-item', 'subject_kind', 'menu_item', 'Menu item', 'food', true, 20),
   ('tax-sub-movie', 'subject_kind', 'movie', 'Movie / Show', 'movies', false, 30),
   ('tax-sub-activity', 'subject_kind', 'activity', 'Activity', 'other', false, 40),
   ('tax-sub-other', 'subject_kind', 'other', 'Other', 'other', true, 999),
@@ -37,30 +37,34 @@ on conflict (group_key, slug) do nothing;
 -- 3. Enable RLS with Kari + Emi membership check
 alter table public.app_taxonomies enable row level security;
 
+revoke all on public.app_taxonomies from public, anon, authenticated;
+grant select, insert, delete on public.app_taxonomies to authenticated;
+grant update (label, review_bucket) on public.app_taxonomies to authenticated;
+
 drop policy if exists "taxonomies_select_kari_emi" on public.app_taxonomies;
 create policy "taxonomies_select_kari_emi"
   on public.app_taxonomies
-  for select
-  using (public.is_kari_or_emi());
+  for select to authenticated
+  using ((select private.is_kari_or_emi()));
 
 drop policy if exists "taxonomies_insert_kari_emi" on public.app_taxonomies;
 create policy "taxonomies_insert_kari_emi"
   on public.app_taxonomies
-  for insert
-  with check (public.is_kari_or_emi());
+  for insert to authenticated
+  with check ((select private.is_kari_or_emi()) and not is_system);
 
 drop policy if exists "taxonomies_update_kari_emi" on public.app_taxonomies;
 create policy "taxonomies_update_kari_emi"
   on public.app_taxonomies
-  for update
-  using (public.is_kari_or_emi())
-  with check (public.is_kari_or_emi());
+  for update to authenticated
+  using ((select private.is_kari_or_emi()))
+  with check ((select private.is_kari_or_emi()));
 
 drop policy if exists "taxonomies_delete_kari_emi" on public.app_taxonomies;
 create policy "taxonomies_delete_kari_emi"
   on public.app_taxonomies
-  for delete
-  using (public.is_kari_or_emi() and not is_system);
+  for delete to authenticated
+  using ((select private.is_kari_or_emi()) and not is_system);
 
 -- 4. Safe delete RPC that reassigns any referencing cards to 'other' before deleting a custom type/category
 create or replace function public.delete_taxonomy_with_fallback(taxonomy_id text)
@@ -70,11 +74,12 @@ security invoker
 set search_path = ''
 as $$
 declare
+  v_member_id text := private.current_member_id();
   v_group text;
   v_slug text;
   v_system boolean;
 begin
-  if not public.is_kari_or_emi() then
+  if v_member_id is null then
     raise exception 'Unauthorized';
   end if;
 
@@ -92,13 +97,18 @@ begin
   end if;
 
   if v_group = 'subject_kind' then
-    update public.subjects set kind = 'other' where kind = v_slug;
+    update public.subjects
+       set kind = 'other', updated_by = v_member_id
+     where kind = v_slug;
   elsif v_group = 'preference_category' then
-    update public.preferences set category = 'other' where category = v_slug;
+    update public.preferences
+       set category = 'other', updated_by = v_member_id
+     where category = v_slug;
   end if;
 
   delete from public.app_taxonomies where id = taxonomy_id;
 end;
 $$;
 
+revoke all on function public.delete_taxonomy_with_fallback(text) from public, anon;
 grant execute on function public.delete_taxonomy_with_fallback(text) to authenticated;

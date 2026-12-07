@@ -40,7 +40,6 @@ interface VisualTimelineProps {
   datedSubjects: SubjectRecord[];
   allReviews: ReviewRecord[];
   standaloneReviews: ReviewRecord[];
-  itemFilter: TimelineItemFilter;
   subjectMap: Map<string, SubjectRecord>;
   resolveTags: (ids: string[]) => TagRecord[];
   activeTagId: string | null;
@@ -66,7 +65,6 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   datedSubjects,
   allReviews,
   standaloneReviews,
-  itemFilter,
   subjectMap,
   resolveTags,
   activeTagId,
@@ -80,28 +78,19 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   searchQuery = '',
   onClearFilters,
 }) => {
-  const { profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
+  const { profiles, getSubjectTypeLabel } = useStore();
 
   const entries: TimelineEntry[] = [];
-  if (itemFilter === 'all' || itemFilter === 'events') {
-    for (const ev of events) {
-      const d = getEventCalendarDate(ev);
-      if (d) entries.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: d, event: ev });
-    }
+  for (const ev of events) {
+    const date = getEventCalendarDate(ev);
+    if (date) entries.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: date, event: ev });
   }
-  if (itemFilter === 'all' || itemFilter === 'movies' || itemFilter === 'places') {
-    for (const sub of datedSubjects) {
-      if (!sub.date) continue;
-      if (itemFilter === 'movies' && getSubjectReviewBucket(sub.kind) !== 'movies') continue;
-      if (itemFilter === 'places' && sub.kind !== 'place') continue;
-      entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
-    }
+  for (const sub of datedSubjects) {
+    if (sub.date) entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
   }
-  if (itemFilter === 'all' || itemFilter === 'reviews') {
-    for (const rev of standaloneReviews) {
-      if (rev.date) {
-        entries.push({ kind: 'review', id: `rev:${rev.id}`, sortDate: rev.date, review: rev });
-      }
+  for (const rev of standaloneReviews) {
+    if (rev.date) {
+      entries.push({ kind: 'review', id: `rev:${rev.id}`, sortDate: rev.date, review: rev });
     }
   }
 
@@ -145,7 +134,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     );
   }
 
-  const throwback = !hasActiveFilters && itemFilter === 'all' ? findThrowbackMemory(events) : null;
+  const throwback = !hasActiveFilters ? findThrowbackMemory(events) : null;
 
   const buckets: MonthBucket[] = [];
   for (const entry of entries) {

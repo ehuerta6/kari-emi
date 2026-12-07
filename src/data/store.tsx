@@ -1026,7 +1026,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const taxonomies = useMemo<TaxonomyRecord[]>(
     () =>
       data.taxonomies && data.taxonomies.length > 0
-        ? [...data.taxonomies].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+        ? data.taxonomies
+            .map((tax) =>
+              tax.groupKey === 'subject_kind' && tax.slug === 'menu_item' && !tax.isSystem
+                ? { ...tax, isSystem: true }
+                : tax
+            )
+            .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
         : DEFAULT_TAXONOMIES,
     [data.taxonomies]
   );
@@ -1175,6 +1181,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = taxonomies.find((t) => t.id === id);
     if (!target || target.isSystem) return false;
 
+    const audit = { updatedBy: actor(), updatedAt: new Date().toISOString() };
     if (supabase) {
       const ok = await writeRemote(
         supabase.rpc('delete_taxonomy_with_fallback', { taxonomy_id: id })
@@ -1189,12 +1196,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         taxonomies: base.filter((t) => t.id !== id),
         subjects:
           target.groupKey === 'subject_kind'
-            ? prev.subjects.map((s) => (s.kind === target.slug ? { ...s, kind: 'other' } : s))
+            ? prev.subjects.map((s) => (s.kind === target.slug ? { ...s, ...audit, kind: 'other' } : s))
             : prev.subjects,
         preferences:
           target.groupKey === 'preference_category'
             ? prev.preferences.map((p) =>
-                p.category === target.slug ? { ...p, category: 'other' } : p
+                p.category === target.slug ? { ...p, ...audit, category: 'other' } : p
               )
             : prev.preferences,
       };

@@ -52,8 +52,7 @@ const REVIEW_CATEGORY_LABELS: Record<ReviewCategoryFilter, string> = {
   other: 'Other',
 };
 
-
-
+const MOVIE_TAG_NAMES = new Set(['movie', 'movies', 'cine', 'cinema', 'película', 'películas']);
 interface DeletePrompt {
   title: string;
   typeLabel: string;
@@ -401,19 +400,32 @@ export const App: React.FC = () => {
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const timelineDatedSubjectCount =
-    timelineFilter === 'all'
-      ? filteredDatedSubjects.length
-      : timelineFilter === 'movies'
-        ? filteredDatedSubjects.filter((s) => getSubjectReviewBucket(s.kind) === 'movies').length
-        : timelineFilter === 'places'
-          ? filteredDatedSubjects.filter((s) => s.kind === 'place').length
-          : 0;
+  const timelineEvents = doneEvents.filter((event) => {
+    if (!getEventCalendarDate(event)) return false;
+    if (timelineFilter === 'all' || timelineFilter === 'events') return true;
+    if (timelineFilter !== 'movies') return false;
 
-  const timelineTotalCount =
-    (timelineFilter === 'all' || timelineFilter === 'events' ? doneEvents.length : 0) +
-    timelineDatedSubjectCount +
-    (timelineFilter === 'all' || timelineFilter === 'reviews' ? filteredStandaloneReviews.length : 0);
+    return (
+      event.tagIds.some((id) => MOVIE_TAG_NAMES.has(tagMap.get(id)?.name.toLowerCase() ?? '')) ||
+      data.reviews.some(
+        (review) =>
+          review.eventId === event.id &&
+          review.subjectId &&
+          getSubjectReviewBucket(subjectMap.get(review.subjectId)?.kind) === 'movies'
+      )
+    );
+  });
+  const timelineSubjects =
+    timelineFilter === 'all'
+      ? filteredDatedSubjects
+      : timelineFilter === 'movies'
+        ? filteredDatedSubjects.filter((s) => getSubjectReviewBucket(s.kind) === 'movies')
+        : timelineFilter === 'places'
+          ? filteredDatedSubjects.filter((s) => s.kind === 'place')
+          : [];
+  const timelineReviews =
+    timelineFilter === 'all' || timelineFilter === 'reviews' ? filteredStandaloneReviews : [];
+  const timelineTotalCount = timelineEvents.length + timelineSubjects.length + timelineReviews.length;
 
   const filteredReviews = data.reviews
     .filter((r) => {
@@ -926,6 +938,7 @@ export const App: React.FC = () => {
                     key={key}
                     type="button"
                     className={`segmented-btn ${timelineFilter === key ? 'active' : ''}`}
+                    aria-pressed={timelineFilter === key}
                     onClick={() => setTimelineFilter(key)}
                   >
                     {label}
@@ -935,11 +948,10 @@ export const App: React.FC = () => {
             )}
 
             <VisualTimeline
-              events={doneEvents}
-              datedSubjects={filteredDatedSubjects}
+              events={timelineEvents}
+              datedSubjects={timelineSubjects}
               allReviews={data.reviews}
-              standaloneReviews={filteredStandaloneReviews}
-              itemFilter={timelineFilter}
+              standaloneReviews={timelineReviews}
               subjectMap={subjectMap}
               resolveTags={resolveTags}
               activeTagId={selectedTagId}

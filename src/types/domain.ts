@@ -136,7 +136,7 @@ export const MEMBERS: Record<MemberId, MemberProfile> = {
 
 export const DEFAULT_TAXONOMIES: TaxonomyRecord[] = [
   { id: 'tax-sub-place', groupKey: 'subject_kind', slug: 'place', label: 'Place', reviewBucket: 'places', isSystem: true, sortOrder: 10 },
-  { id: 'tax-sub-menu-item', groupKey: 'subject_kind', slug: 'menu_item', label: 'Menu item', reviewBucket: 'food', isSystem: false, sortOrder: 20 },
+  { id: 'tax-sub-menu-item', groupKey: 'subject_kind', slug: 'menu_item', label: 'Menu item', reviewBucket: 'food', isSystem: true, sortOrder: 20 },
   { id: 'tax-sub-movie', groupKey: 'subject_kind', slug: 'movie', label: 'Movie / Show', reviewBucket: 'movies', isSystem: false, sortOrder: 30 },
   { id: 'tax-sub-activity', groupKey: 'subject_kind', slug: 'activity', label: 'Activity', reviewBucket: 'other', isSystem: false, sortOrder: 40 },
   { id: 'tax-sub-other', groupKey: 'subject_kind', slug: 'other', label: 'Other', reviewBucket: 'other', isSystem: true, sortOrder: 999 },
