@@ -599,12 +599,13 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              className={`icon-btn ${tab === 'manage' ? '!bg-blue !text-white' : ''}`}
-              title="Manage Space (tags, items & admin dashboard)"
+              className={`header-manage-btn ${tab === 'manage' ? 'active' : ''}`}
+              title="Manage Space (tags, types & admin dashboard)"
               aria-label="Manage Space"
               onClick={() => navigateTo('manage')}
             >
-              <LayoutDashboard size={15} />
+              <LayoutDashboard size={14} />
+              <span className="max-[960px]:hidden">Manage</span>
             </button>
             {isLocalDemo ? (
               <button
@@ -1038,10 +1039,19 @@ export const App: React.FC = () => {
                   const reviewCount = data.reviews.filter((r) => r.subjectId === place.id).length;
                   const menuCount = data.subjects.filter((m) => m.parentPlaceId === place.id).length;
                   const visitCount = data.events.filter((e) => e.placeId === place.id).length;
+                  const statsParts: string[] = [];
+                  if (menuCount > 0) {
+                    statsParts.push(`${menuCount} ${menuCount === 1 ? 'menu item' : 'menu items'}`);
+                  }
+                  if (reviewCount > 0) {
+                    statsParts.push(`${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}`);
+                  }
+                  if (visitCount > 0) {
+                    statsParts.push(`${visitCount} ${visitCount === 1 ? 'visit' : 'visits'}`);
+                  }
                   return (
                     <ContentCard
                       key={place.id}
-                      typeLabel="Place"
                       title={place.name}
                       onTitleClick={() => openSubjectDetail(place.id)}
                       tags={resolveTags(place.tagIds)}
@@ -1061,8 +1071,8 @@ export const App: React.FC = () => {
                       }
                     >
                       {place.notes && <p>{place.notes}</p>}
-                      <div className="link-pills-row">
-                        {place.location && getLocationHref(place.location) && (
+                      {place.location && getLocationHref(place.location) && (
+                        <div className="link-pills-row">
                           <a
                             href={getLocationHref(place.location)!}
                             target="_blank"
@@ -1073,23 +1083,11 @@ export const App: React.FC = () => {
                             <MapPin size={11} />
                             {/^https?:\/\//i.test(place.location) ? 'Open map' : place.location}
                           </a>
-                        )}
-                        {menuCount > 0 && (
-                          <span className="entity-link-pill">
-                            {menuCount} {menuCount === 1 ? 'menu item' : 'menu items'}
-                          </span>
-                        )}
-                        {reviewCount > 0 && (
-                          <span className="entity-link-pill">
-                            {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}
-                          </span>
-                        )}
-                        {visitCount > 0 && (
-                          <span className="entity-link-pill">
-                            {visitCount} {visitCount === 1 ? 'visit' : 'visits'}
-                          </span>
-                        )}
-                      </div>
+                        </div>
+                      )}
+                      {statsParts.length > 0 && (
+                        <div className="compact-row-meta-line">{statsParts.join(' · ')}</div>
+                      )}
                     </ContentCard>
                   );
                 })}
@@ -1115,7 +1113,7 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-2.5">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter reviews by category">
                 {(Object.keys(REVIEW_CATEGORY_LABELS) as ReviewCategoryFilter[]).map((cat) => (
                   <button
@@ -1132,8 +1130,8 @@ export const App: React.FC = () => {
               <div className="segmented segmented-compact" role="group" aria-label="Filter reviews by comparison">
                 {(
                   [
-                    ['all', 'All'],
-                    ['both', 'Both'],
+                    ['all', 'Everyone'],
+                    ['both', 'Both rated'],
                     ['missing_mine', 'Missing mine'],
                     ['waiting', 'Waiting'],
                   ] as const

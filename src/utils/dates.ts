@@ -171,7 +171,7 @@ export function findThrowbackMemory(
 
   if (doneEvents.length >= 2) {
     const oldest = doneEvents[doneEvents.length - 1];
-    return { event: oldest, label: 'Memory throwback' };
+    return { event: oldest, label: 'Throwback' };
   }
 
   return null;

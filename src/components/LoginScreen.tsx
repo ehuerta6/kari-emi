@@ -51,7 +51,7 @@ export const LoginScreen: React.FC = () => {
           Kari <span>+</span> Emi
         </h1>
         <p className="login-subtitle">
-          A cozy private corner for our plans, memories, reviews, and favorites.
+          A cozy private corner for our plans, timeline, reviews, and favorites.
         </p>
 
         {!isBackendConfigured && !isLocalDemo && (
@@ -66,24 +66,34 @@ export const LoginScreen: React.FC = () => {
             <div className="quick-login-row">
               <button
                 type="button"
-                className="quick-login-btn"
+                className="quick-login-btn kari"
                 onClick={() => quickLogin('kari')}
                 data-testid="quick-login-kari"
               >
-                <strong>Enter as Kari</strong>
-                <span>Local mock session</span>
+                <span className="avatar-monogram kari !w-9 !h-9 !text-[0.95rem]" aria-hidden="true">
+                  K
+                </span>
+                <div>
+                  <strong>Enter as Kari</strong>
+                  <span>Local demo</span>
+                </div>
               </button>
               <button
                 type="button"
-                className="quick-login-btn"
+                className="quick-login-btn emi"
                 onClick={() => quickLogin('emi')}
                 data-testid="quick-login-emi"
               >
-                <strong>Enter as Emi</strong>
-                <span>Local mock session</span>
+                <span className="avatar-monogram !w-9 !h-9 !text-[0.95rem]" aria-hidden="true">
+                  E
+                </span>
+                <div>
+                  <strong>Enter as Emi</strong>
+                  <span>Local demo</span>
+                </div>
               </button>
             </div>
-            <div className="divider-label">or test email form</div>
+            <div className="divider-label">or sign in with email</div>
           </>
         )}
 

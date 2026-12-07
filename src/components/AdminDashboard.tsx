@@ -696,7 +696,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-6">
           {/* Group A: Item & Review Types */}
           <div className="space-y-3">
-            <div className="bg-surface border border-border rounded-[16px] p-4 shadow-soft flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-surface border border-border rounded-[16px] p-4 shadow-soft flex flex-col gap-3">
               <div className="min-w-0">
                 <h2 className="font-display text-[0.98rem] font-semibold m-0 text-ink">
                   Item &amp; Review Types
@@ -705,7 +705,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Customize the types available when saving items or writing reviews (e.g. Board Game, Anime, Dessert). Renaming updates every card live.
                 </p>
               </div>
-              <form className="flex flex-wrap items-center gap-2 shrink-0" onSubmit={handleCreateSubjectType}>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={handleCreateSubjectType}>
                 <input
                   type="text"
                   className="input !py-1.5 !px-3 !w-44 !rounded-full text-[0.84rem]"
@@ -823,7 +823,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <Pencil size={12} />
                               Edit
                             </button>
-                            {!tax.isSystem && (
+                            {!tax.isSystem ? (
                               <button
                                 type="button"
                                 className="icon-btn danger"
@@ -843,6 +843,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               >
                                 <Trash2 size={14} />
                               </button>
+                            ) : (
+                              <span className="w-7 h-7 inline-block shrink-0" aria-hidden="true" />
                             )}
                           </div>
                         </>
@@ -855,7 +857,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* Group B: Preference Categories */}
           <div className="space-y-3">
-            <div className="bg-surface border border-border rounded-[16px] p-4 shadow-soft flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-surface border border-border rounded-[16px] p-4 shadow-soft flex flex-col gap-3">
               <div className="min-w-0">
                 <h2 className="font-display text-[0.98rem] font-semibold m-0 text-ink">
                   Preference Categories
@@ -864,7 +866,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Edit or add categories for {profiles.kari.name} &amp; {profiles.emi.name}&apos;s preferences (e.g. Music, Skincare, Travel).
                 </p>
               </div>
-              <form className="flex items-center gap-2 shrink-0" onSubmit={handleCreatePrefCategory}>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={handleCreatePrefCategory}>
                 <input
                   type="text"
                   className="input !py-1.5 !px-3 !w-48 !rounded-full text-[0.84rem]"
@@ -953,7 +955,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <Pencil size={12} />
                               Rename
                             </button>
-                            {!cat.isSystem && (
+                            {!cat.isSystem ? (
                               <button
                                 type="button"
                                 className="icon-btn danger"
@@ -973,6 +975,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               >
                                 <Trash2 size={14} />
                               </button>
+                            ) : (
+                              <span className="w-7 h-7 inline-block shrink-0" aria-hidden="true" />
                             )}
                           </div>
                         </>
@@ -1492,8 +1496,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       className="btn btn-secondary btn-sm"
                       onClick={() => void handleToggleWishAcquired(wish)}
                     >
-                      <Check size={12} />
-                      {wish.status === 'acquired' ? 'Reopen' : 'Acquired'}
+                      {wish.status === 'acquired' ? (
+                        <>
+                          <RotateCcw size={12} />
+                          Reopen
+                        </>
+                      ) : (
+                        <>
+                          <Check size={12} />
+                          Acquired
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
