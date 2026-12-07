@@ -50,8 +50,17 @@
     @apply w-full px-3 py-[9px] rounded-[10px] border border-border bg-surface text-[0.9rem];
   }
 
+  .select,
+  .select-combobox {
+    @apply bg-blue-soft/45 border-blue-border hover:border-blue/60 transition-colors duration-150;
+  }
+
   .select {
-    @apply bg-blue-soft/45 border-blue-border hover:border-blue/60 cursor-pointer transition-colors duration-150;
+    @apply cursor-pointer;
+  }
+
+  .select option {
+    @apply bg-surface text-ink;
   }
 
   .textarea {

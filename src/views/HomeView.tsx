@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
@@ -90,10 +90,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [schedulingIdeaId, setSchedulingIdeaId] = useState<string | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
   const [schedulingBusy, setSchedulingBusy] = useState(false);
+  const scheduleBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const openSchedulePicker = (ev: EventRecord) => {
     setSchedulingIdeaId(ev.id);
     setScheduleDate(getTodayLocalDate());
+  };
+
+  const cancelSchedulePicker = (eventId: string) => {
+    setSchedulingIdeaId((cur) => (cur === eventId ? null : cur));
+    window.requestAnimationFrame(() => {
+      scheduleBtnRefs.current[eventId]?.focus();
+    });
   };
 
   const commitScheduleIdea = async (ev: EventRecord) => {
@@ -101,7 +109,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setSchedulingBusy(true);
     try {
       await onScheduleIdea(ev, scheduleDate);
-      setSchedulingIdeaId(null);
+      setSchedulingIdeaId((cur) => (cur === ev.id ? null : cur));
     } finally {
       setSchedulingBusy(false);
     }
@@ -158,6 +166,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 e.preventDefault();
                 void commitScheduleIdea(ev);
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cancelSchedulePicker(ev.id);
+                }
+              }}
             >
               <input
                 type="date"
@@ -179,7 +194,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="button"
                 className="icon-btn"
                 aria-label="Cancel scheduling"
-                onClick={() => setSchedulingIdeaId(null)}
+                onClick={() => cancelSchedulePicker(ev.id)}
               >
                 <X size={13} />
               </button>
@@ -190,6 +205,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="compact-row-actions">
           {isIdea && !isScheduling && (
             <button
+              ref={(el) => {
+                scheduleBtnRefs.current[ev.id] = el;
+              }}
               type="button"
               className="btn btn-ghost btn-sm"
               title="Give this idea a date to turn it into a scheduled plan"
@@ -377,13 +395,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </form>
 
             {ideaEvents.length === 0 ? (
-              <div className="empty-state" aria-live="polite">
-                <p>
-                  {hasActiveFilters
-                    ? 'No matching ideas.'
-                    : 'Jot down things you want to do someday — give any idea a date to turn it into a plan.'}
-                </p>
-              </div>
+              pendingEvents.length > 0 ? (
+                <div className="empty-state" aria-live="polite">
+                  <p>
+                    {hasActiveFilters
+                      ? 'No matching ideas.'
+                      : 'Jot down things you want to do someday — give any idea a date to turn it into a plan.'}
+                  </p>
+                </div>
+              ) : null
             ) : (
               <div className="compact-list">
                 {ideaEvents.map((ev) => renderEventRow(ev, true))}

@@ -319,15 +319,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : new Map<string, PlaceLocation[]>();
 
     const photoErrCode = (entityPhotosRes.error as { code?: string } | null)?.code;
-    if (entityPhotosRes.error && photoErrCode !== '42P01' && photoErrCode !== 'PGRST205') {
-      setSyncError('Could not load photos. Some images may be temporarily unavailable.');
-    }
+    const photoQueryFailed = Boolean(
+      entityPhotosRes.error && photoErrCode !== '42P01' && photoErrCode !== 'PGRST205'
+    );
     const photoRows =
       !entityPhotosRes.error && entityPhotosRes.data
         ? (entityPhotosRes.data as DbEntityPhotoRow[])
         : [];
-    const signedUrlMap = await createSignedPhotoUrlMap(photoRows.map((p) => p.storage_path));
+    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap(
+      photoRows.map((p) => p.storage_path)
+    );
     if (!isCurrent()) return false;
+    if (photoQueryFailed || signedUrlFailed) {
+      setSyncError('Could not load photos. Some images may be temporarily unavailable.');
+    }
     const photosByEntity = mapPhotosByEntity(photoRows, signedUrlMap);
 
     setData({
@@ -353,7 +358,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       preferences: mapPreferenceRows((preferencesRes.data ?? []) as DbPreferenceRow[], tagLookup),
       wishlist: mapWishlistRows((wishlistRes.data ?? []) as DbWishlistRow[], tagLookup),
     });
-    lastRemoteLoadAtRef.current = Date.now();
+    if (!photoQueryFailed && !signedUrlFailed) {
+      lastRemoteLoadAtRef.current = Date.now();
+    }
     setCurrentUserId(matched.id);
     return true;
   }, []);
@@ -465,12 +472,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleReload)
       .subscribe();
 
+    const refreshInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        scheduleReload();
+      }
+    }, 45 * 60 * 1000);
+
     window.addEventListener('online', scheduleReload);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       active = false;
       window.clearTimeout(debounceTimer);
+      window.clearInterval(refreshInterval);
       window.removeEventListener('online', scheduleReload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       void client.removeChannel(channel);
@@ -978,7 +992,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const who = actor();
     const now = new Date().toISOString();
-    const sortOrder = existingPhotos.length;
+    const sortOrder = existingPhotos.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1;
     const cleanCaption = caption?.trim() || undefined;
 
     if (supabase) {

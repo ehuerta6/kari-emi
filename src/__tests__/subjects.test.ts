@@ -9,6 +9,7 @@ import {
   matchesLocalYear,
   matchesSubjectQuery,
   pickRandomDateIdea,
+  resolveAutoReviewDate,
   sortEventsNewestFirst,
   sortSubjectsNewestFirst,
   splitPendingEvents,
@@ -139,10 +140,12 @@ describe('matchesLocalYear & computeCoupleRecap', () => {
       { ...baseMeta, id: 'e1', title: 'Dinner', status: 'done', date: '2026-04-02' },
       { ...baseMeta, id: 'e2', title: 'Old trip', status: 'done', date: '2025-11-10' },
       { ...baseMeta, id: 'e3', title: 'Future', status: 'pending', date: '2026-06-01' },
+      { ...baseMeta, id: 'e4', title: 'Empty date done', status: 'done', date: '', startsAt: '2026-07-04T19:00:00.000Z' },
     ],
     subjects: [
       { ...baseMeta, id: 'p1', name: 'Taco Spot', kind: 'place', tryStatus: 'tried', date: '2026-02-14' },
       { ...baseMeta, id: 'p2', name: 'Ramen Wishlist', kind: 'place', tryStatus: 'want_to_try', date: '2026-03-01' },
+      { ...baseMeta, id: 'p3', name: 'Empty date cafe', kind: 'place', tryStatus: 'tried', date: '' },
       { ...baseMeta, id: 'm1', name: 'Past Lives', kind: 'movie', tryStatus: 'tried', date: '2026-05-01' },
       { ...baseMeta, id: 'm2', name: 'Dune', kind: 'movie', tryStatus: 'want_to_try', date: '2026-05-02' },
     ],
@@ -157,10 +160,10 @@ describe('matchesLocalYear & computeCoupleRecap', () => {
     ],
   };
 
-  it('computes yearly counts, top rated together, and biggest disagreement scoped to the year', () => {
+  it('computes yearly counts, empty-string date fallback, top rated together, and biggest disagreement', () => {
     const recap = computeCoupleRecap(state, bucketOf, 2026);
-    expect(recap.completedEventsCount).toBe(1);
-    expect(recap.newPlacesCount).toBe(1);
+    expect(recap.completedEventsCount).toBe(2);
+    expect(recap.newPlacesCount).toBe(2);
     expect(recap.moviesWatchedCount).toBe(1);
     expect(recap.wantToTryCount).toBe(2);
     expect(recap.topRatedTogether?.subjectName).toBe('Taco Spot');
@@ -182,17 +185,51 @@ describe('splitPendingEvents (Scheduled plans vs Ideas)', () => {
     expect(scheduled.map((e) => e.id)).toEqual(['plan-early', 'plan-late']);
     expect(ideas.map((e) => e.id)).toEqual(['idea-new', 'idea-old']);
   });
+
+  it('handles empty arrays, whitespace/malformed dates, and Idea <-> Plan transitions', () => {
+    expect(splitPendingEvents([])).toEqual({ scheduled: [], ideas: [] });
+
+    const messy: EventRecord[] = [
+      { ...baseMeta, id: 'blank', title: 'Blank date', status: 'pending', date: '   ' },
+      { ...baseMeta, id: 'malformed', title: 'Bad date', status: 'pending', date: 'next friday' },
+      { ...baseMeta, id: 'valid', title: 'Valid plan', status: 'pending', date: '2026-09-10' },
+    ];
+    const res = splitPendingEvents(messy);
+    expect(res.scheduled.map((e) => e.id)).toEqual(['valid']);
+    expect(res.ideas.map((e) => e.id)).toContain('blank');
+    expect(res.ideas.map((e) => e.id)).toContain('malformed');
+
+    // Idea -> Plan transition by setting date
+    const promoted = splitPendingEvents([{ ...messy[0], date: '2026-10-01' }]);
+    expect(promoted.scheduled).toHaveLength(1);
+    expect(promoted.ideas).toHaveLength(0);
+
+    // Plan -> Idea transition by clearing date
+    const demoted = splitPendingEvents([{ ...messy[2], date: undefined }]);
+    expect(demoted.scheduled).toHaveLength(0);
+    expect(demoted.ideas).toHaveLength(1);
+  });
 });
 
 describe('findDuplicateAuthorReview', () => {
   const reviews: ReviewRecord[] = [
     { ...baseMeta, id: 'r1', authorId: 'kari', subjectId: 'sub-1', subjectName: 'Past Lives', date: '2026-03-01', rating: 5 },
+    { ...baseMeta, id: 'r1-rewatch', authorId: 'kari', subjectId: 'sub-1', subjectName: 'Past Lives', date: '2026-05-15', rating: 4.5 },
     { ...baseMeta, id: 'r2', authorId: 'emi', subjectId: 'sub-2', subjectName: 'Cafe Luna', date: '2026-04-01', rating: 4.5 },
+    { ...baseMeta, id: 'r3-free', authorId: 'kari', subjectName: 'Corner Bakery', date: '2026-02-01', rating: 4 },
   ];
 
-  it('warns when the same author already reviewed the subject (by id or case-insensitive name)', () => {
-    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-1', 'Past Lives')?.id).toBe('r1');
-    expect(findDuplicateAuthorReview(reviews, 'kari', '', '  past lives ')?.id).toBe('r1');
+  it('warns when the same author already reviewed the subject and returns the newest deterministically', () => {
+    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-1', 'Past Lives')?.id).toBe('r1-rewatch');
+    expect(findDuplicateAuthorReview(reviews, 'kari', '', '  past   lives ')?.id).toBe('r1-rewatch');
+  });
+
+  it('matches when only one side has subjectId (linked vs free-text)', () => {
+    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-corner', 'Corner Bakery')?.id).toBe('r3-free');
+  });
+
+  it('does NOT falsely match two distinct saved subjects with the same name', () => {
+    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-different', 'Past Lives')).toBeUndefined();
   });
 
   it('does NOT warn when only the partner has reviewed the subject', () => {
@@ -201,27 +238,71 @@ describe('findDuplicateAuthorReview', () => {
   });
 
   it('respects excludeReviewId when editing', () => {
-    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-1', 'Past Lives', 'r1')).toBeUndefined();
+    expect(findDuplicateAuthorReview(reviews, 'kari', 'sub-1', 'Past Lives', 'r1-rewatch')?.id).toBe('r1');
+    expect(findDuplicateAuthorReview(reviews, 'emi', 'sub-2', 'Cafe Luna', 'r2')).toBeUndefined();
+  });
+});
+
+describe('resolveAutoReviewDate', () => {
+  it('prefers eventDate, then subjectDate, then fallbackDate', () => {
+    expect(
+      resolveAutoReviewDate({
+        eventDate: '2026-05-10',
+        subjectDate: '2026-04-01',
+        fallbackDate: '2026-06-01',
+      })
+    ).toBe('2026-05-10');
+
+    expect(
+      resolveAutoReviewDate({
+        eventDate: '',
+        subjectDate: '2026-04-01',
+        fallbackDate: '2026-06-01',
+      })
+    ).toBe('2026-04-01');
+
+    expect(
+      resolveAutoReviewDate({
+        eventDate: undefined,
+        subjectDate: '   ',
+        fallbackDate: '2026-06-01',
+      })
+    ).toBe('2026-06-01');
   });
 });
 
 describe('sortSubjectsNewestFirst & sortEventsNewestFirst', () => {
-  it('orders subjects newest first by date or createdAt', () => {
+  it('orders subjects newest first by date or createdAt without mutating input', () => {
     const subjects: SubjectRecord[] = [
       { ...baseMeta, id: 's1', name: 'Old', kind: 'place', date: '2025-01-10', createdAt: '2025-01-10T00:00:00.000Z' },
       { ...baseMeta, id: 's2', name: 'Newest', kind: 'movie', date: '2026-06-05', createdAt: '2026-06-05T00:00:00.000Z' },
       { ...baseMeta, id: 's3', name: 'Middle undated', kind: 'place', createdAt: '2026-03-01T00:00:00.000Z' },
     ];
+    const snapshot = subjects.map((s) => s.id);
     expect(sortSubjectsNewestFirst(subjects).map((s) => s.id)).toEqual(['s2', 's3', 's1']);
+    expect(subjects.map((s) => s.id)).toEqual(snapshot);
   });
 
-  it('orders events newest first by date or createdAt', () => {
+  it('ranks a dated item on the same day ahead of earlier timestamps and breaks ties by createdAt/name', () => {
+    const subjects: SubjectRecord[] = [
+      { ...baseMeta, id: 's-tie-b', name: 'Bravo', kind: 'place', date: '2026-06-05', createdAt: '2026-06-05T10:00:00.000Z' },
+      { ...baseMeta, id: 's-tie-a', name: 'Alpha', kind: 'place', date: '2026-06-05', createdAt: '2026-06-05T12:00:00.000Z' },
+      { ...baseMeta, id: 's-evening', name: 'Evening Undated', kind: 'place', createdAt: '2026-06-05T23:00:00.000Z' },
+    ];
+    const sorted = sortSubjectsNewestFirst(subjects);
+    expect(sorted[0].id).toBe('s-tie-a');
+    expect(sorted[1].id).toBe('s-tie-b');
+  });
+
+  it('orders events newest first by date or createdAt without mutating input', () => {
     const events: EventRecord[] = [
       { ...baseMeta, id: 'e1', title: 'Old', status: 'done', date: '2025-05-01', createdAt: '2025-05-01T00:00:00.000Z' },
       { ...baseMeta, id: 'e2', title: 'Latest', status: 'done', date: '2026-09-01', createdAt: '2026-09-01T00:00:00.000Z' },
       { ...baseMeta, id: 'e3', title: 'Mid idea', status: 'pending', createdAt: '2026-04-01T00:00:00.000Z' },
     ];
+    const snapshot = events.map((e) => e.id);
     expect(sortEventsNewestFirst(events).map((e) => e.id)).toEqual(['e2', 'e3', 'e1']);
+    expect(events.map((e) => e.id)).toEqual(snapshot);
   });
 });
 

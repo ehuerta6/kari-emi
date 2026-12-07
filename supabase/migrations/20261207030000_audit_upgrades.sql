@@ -33,7 +33,11 @@ create table if not exists public.entity_photos (
   id text primary key,
   entity_type text not null check (entity_type in ('event', 'subject')),
   entity_id text not null check (length(trim(entity_id)) > 0),
-  storage_path text not null unique check (length(trim(storage_path)) > 0),
+  storage_path text not null unique check (
+    length(trim(storage_path)) > 0
+    and storage_path like entity_type || '/' || entity_id || '/%'
+    and position('..' in storage_path) = 0
+  ),
   caption text,
   sort_order integer not null default 0 check (sort_order >= 0),
   created_by text not null references public.members(id),
@@ -64,11 +68,12 @@ set search_path = ''
 as $$
 declare
   photo_count integer;
+  max_sort_order integer;
 begin
   perform pg_advisory_xact_lock(hashtext(new.entity_type || ':' || new.entity_id));
 
-  select count(*)
-    into photo_count
+  select count(*), coalesce(max(sort_order), -1)
+    into photo_count, max_sort_order
     from public.entity_photos
    where entity_type = new.entity_type
      and entity_id = new.entity_id;
@@ -77,6 +82,7 @@ begin
     raise exception 'Maximum of 3 photos allowed per card';
   end if;
 
+  new.sort_order := max_sort_order + 1;
   return new;
 end;
 $$;
@@ -169,6 +175,7 @@ create policy "kari_emi_photos_insert"
     bucket_id = 'kari-emi-photos'
     and (select private.is_kari_or_emi())
     and (storage.foldername(name))[1] in ('event', 'subject')
+    and array_length(storage.foldername(name), 1) = 2
   );
 
 drop policy if exists "kari_emi_photos_update" on storage.objects;

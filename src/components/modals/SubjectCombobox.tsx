@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { SubjectKind } from '../../types/domain';
 import { sortSubjectsNewestFirst } from '../../utils/subjects';
@@ -35,6 +35,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 }) => {
   const { data, subjectTypes, getSubjectTypeLabel, createSubject } = useStore();
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [creating, setCreating] = useState(false);
   const [createKind, setCreateKind] = useState<SubjectKind>(filterKind ?? defaultCreateKind);
 
@@ -44,14 +45,12 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       : data.subjects;
     const pool = sortSubjectsNewestFirst(basePool);
     const q = valueName.trim().toLowerCase();
-    if (!q) return pool.slice(0, 8);
-    return pool
-      .filter(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          getSubjectTypeLabel(s.kind).toLowerCase().includes(q)
-      )
-      .slice(0, 8);
+    if (!q) return pool;
+    return pool.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        getSubjectTypeLabel(s.kind).toLowerCase().includes(q)
+    );
   }, [data.subjects, filterKind, getSubjectTypeLabel, valueName]);
 
   const trimmed = valueName.trim();
@@ -64,18 +63,67 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     );
   }, [data.subjects, filterKind, trimmed]);
 
+  const clampedActiveIndex =
+    open && activeIndex >= 0 && activeIndex < candidates.length ? activeIndex : -1;
+  const activeOptionId =
+    clampedActiveIndex >= 0 ? `${id}-opt-${candidates[clampedActiveIndex].id}` : undefined;
+
+  useEffect(() => {
+    if (!activeOptionId) return;
+    document.getElementById(activeOptionId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeOptionId]);
+
   const handleInputChange = (nextText: string) => {
-    const exact = data.subjects.find(
-      (s) =>
-        (!filterKind || s.kind === filterKind) &&
-        s.name.toLowerCase() === nextText.trim().toLowerCase()
-    );
-    if (exact) {
-      onChange({ subjectId: exact.id, subjectName: exact.name });
+    const normalized = nextText.trim().toLowerCase();
+    const matches = normalized
+      ? data.subjects.filter(
+          (s) => (!filterKind || s.kind === filterKind) && s.name.toLowerCase() === normalized
+        )
+      : [];
+    if (matches.length === 1) {
+      onChange({ subjectId: matches[0].id, subjectName: matches[0].name });
     } else {
       onChange({ subjectId: '', subjectName: nextText });
     }
+    setActiveIndex(-1);
     setOpen(true);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(candidates.length > 0 ? 0 : -1);
+      } else if (candidates.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % candidates.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(candidates.length > 0 ? candidates.length - 1 : -1);
+      } else if (candidates.length > 0) {
+        setActiveIndex((prev) => (prev <= 0 ? candidates.length - 1 : prev - 1));
+      }
+    } else if (e.key === 'Home' && open && candidates.length > 0) {
+      e.preventDefault();
+      setActiveIndex(0);
+    } else if (e.key === 'End' && open && candidates.length > 0) {
+      e.preventDefault();
+      setActiveIndex(candidates.length - 1);
+    } else if (e.key === 'Enter' && open && clampedActiveIndex >= 0) {
+      e.preventDefault();
+      const chosen = candidates[clampedActiveIndex];
+      onChange({ subjectId: chosen.id, subjectName: chosen.name });
+      setOpen(false);
+      setActiveIndex(-1);
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      setActiveIndex(-1);
+    }
   };
 
   const handleCreateInline = async () => {
@@ -90,11 +138,14 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       if (created) {
         onChange({ subjectId: created.id, subjectName: created.name });
         setOpen(false);
+        setActiveIndex(-1);
       }
     } finally {
       setCreating(false);
     }
   };
+
+  const showListbox = Boolean(open && (candidates.length > 0 || (trimmed && !hasExactMatch)));
 
   return (
     <div className="field" style={{ position: 'relative' }}>
@@ -102,24 +153,29 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <input
           id={id}
-          className="input"
-          style={{ paddingRight: valueName ? 34 : undefined }}
+          className="input select-combobox"
+          style={{ paddingRight: 34 }}
           value={valueName}
           onChange={(e) => handleInputChange(e.target.value)}
+          onKeyDown={handleKeyDown}
           onFocus={() => setOpen(true)}
           onBlur={() => {
-            window.setTimeout(() => setOpen(false), 160);
+            window.setTimeout(() => {
+              setOpen(false);
+              setActiveIndex(-1);
+            }, 160);
           }}
           placeholder={placeholder}
           required={required}
           data-autofocus={autoFocus ? '' : undefined}
           autoComplete="off"
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={showListbox}
           aria-controls={`${id}-listbox`}
           aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
         />
-        {valueName && (
+        {valueName ? (
           <button
             type="button"
             className="icon-btn"
@@ -129,16 +185,32 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             onClick={() => {
               onChange({ subjectId: '', subjectName: '' });
               setOpen(false);
+              setActiveIndex(-1);
             }}
           >
             <X size={13} />
           </button>
+        ) : (
+          <ChevronDown
+            size={15}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              right: 10,
+              pointerEvents: 'none',
+              color: 'var(--color-ink-muted)',
+            }}
+          />
         )}
       </div>
 
       {valueId && (
         <span className="field-hint">
-          Linked to saved {getSubjectTypeLabel(data.subjects.find((s) => s.id === valueId)?.kind ?? 'other').toLowerCase()}.
+          Linked to saved{' '}
+          {getSubjectTypeLabel(
+            data.subjects.find((s) => s.id === valueId)?.kind ?? 'other'
+          ).toLowerCase()}
+          .
         </span>
       )}
       {!valueId && trimmed && allowFreeText && (
@@ -148,7 +220,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       )}
       {!valueId && !trimmed && hint && <span className="field-hint">{hint}</span>}
 
-      {open && (candidates.length > 0 || (trimmed && !hasExactMatch)) && (
+      {showListbox && (
         <div
           id={`${id}-listbox`}
           role="listbox"
@@ -171,29 +243,36 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             overflowY: 'auto',
           }}
         >
-          {candidates.map((sub) => (
-            <button
-              key={sub.id}
-              type="button"
-              role="option"
-              aria-selected={valueId === sub.id}
-              className="btn btn-ghost btn-sm"
-              style={{
-                justifyContent: 'space-between',
-                width: '100%',
-                fontWeight: valueId === sub.id ? 600 : 500,
-              }}
-              onClick={() => {
-                onChange({ subjectId: sub.id, subjectName: sub.name });
-                setOpen(false);
-              }}
-            >
-              <span>{sub.name}</span>
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-ink-muted)' }}>
-                {getSubjectTypeLabel(sub.kind)}
-              </span>
-            </button>
-          ))}
+          {candidates.map((sub, idx) => {
+            const isHighlighted = idx === clampedActiveIndex;
+            return (
+              <button
+                key={sub.id}
+                id={`${id}-opt-${sub.id}`}
+                type="button"
+                role="option"
+                aria-selected={valueId === sub.id}
+                className="btn btn-ghost btn-sm"
+                style={{
+                  justifyContent: 'space-between',
+                  width: '100%',
+                  fontWeight: valueId === sub.id ? 600 : 500,
+                  background: isHighlighted ? 'var(--color-accent-soft)' : undefined,
+                }}
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => {
+                  onChange({ subjectId: sub.id, subjectName: sub.name });
+                  setOpen(false);
+                  setActiveIndex(-1);
+                }}
+              >
+                <span>{sub.name}</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--color-ink-muted)' }}>
+                  {getSubjectTypeLabel(sub.kind)}
+                </span>
+              </button>
+            );
+          })}
 
           {trimmed && !hasExactMatch && (
             <div

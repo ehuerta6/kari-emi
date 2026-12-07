@@ -8,7 +8,11 @@ import {
   getEventCalendarDate,
   getTodayLocalDate,
 } from '../../utils/dates';
-import { findDuplicateAuthorReview, sortEventsNewestFirst } from '../../utils/subjects';
+import {
+  findDuplicateAuthorReview,
+  resolveAutoReviewDate,
+  sortEventsNewestFirst,
+} from '../../utils/subjects';
 import { HalfStarPicker } from '../HalfStarRating';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { SubjectCombobox } from './SubjectCombobox';
@@ -44,9 +48,11 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
 
   const initialDate =
     existing?.date ??
-    ((defaultEvent ? getEventCalendarDate(defaultEvent) : '') ||
-      defaultSubject?.date ||
-      getTodayLocalDate());
+    resolveAutoReviewDate({
+      eventDate: defaultEvent ? getEventCalendarDate(defaultEvent) : undefined,
+      subjectDate: defaultSubject?.date,
+      fallbackDate: getTodayLocalDate(),
+    });
 
   const [authorId, setAuthorId] = useState<MemberId>(
     existing?.authorId ?? defaultAuthorId ?? currentUserId ?? 'kari'
@@ -77,22 +83,37 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   const handleSubjectChange = (next: { subjectId: string; subjectName: string }) => {
     setSubjectId(next.subjectId);
     setSubjectName(next.subjectName);
-    if (!existing && !dateManuallyEdited && next.subjectId) {
-      const matched = data.subjects.find((s) => s.id === next.subjectId);
-      if (matched?.date) {
-        setDate(matched.date);
-      }
+    if (!existing && !dateManuallyEdited) {
+      const matchedSubject = next.subjectId
+        ? data.subjects.find((s) => s.id === next.subjectId)
+        : undefined;
+      const matchedEvent = eventId ? data.events.find((ev) => ev.id === eventId) : undefined;
+      setDate(
+        resolveAutoReviewDate({
+          eventDate: matchedEvent ? getEventCalendarDate(matchedEvent) : undefined,
+          subjectDate: matchedSubject?.date,
+          fallbackDate: getTodayLocalDate(),
+        })
+      );
     }
   };
 
   const handleEventChange = (nextEventId: string) => {
     setEventId(nextEventId);
-    if (!existing && !dateManuallyEdited && nextEventId) {
-      const matchedEvent = data.events.find((ev) => ev.id === nextEventId);
-      const evDate = matchedEvent ? getEventCalendarDate(matchedEvent) : '';
-      if (evDate) {
-        setDate(evDate);
-      }
+    if (!existing && !dateManuallyEdited) {
+      const matchedEvent = nextEventId
+        ? data.events.find((ev) => ev.id === nextEventId)
+        : undefined;
+      const matchedSubject = subjectId
+        ? data.subjects.find((s) => s.id === subjectId)
+        : undefined;
+      setDate(
+        resolveAutoReviewDate({
+          eventDate: matchedEvent ? getEventCalendarDate(matchedEvent) : undefined,
+          subjectDate: matchedSubject?.date,
+          fallbackDate: getTodayLocalDate(),
+        })
+      );
     }
   };
 
@@ -230,6 +251,8 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         />
       </div>
 
+      <DateFieldWithQuickPicks id="rev-date" value={date} onChange={handleManualDateChange} />
+
       <div>
         <button
           type="button"
@@ -239,14 +262,12 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
           aria-expanded={showMore}
         >
           {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          {showMore ? 'Hide details' : 'More details (date, linked event, tags)'}
+          {showMore ? 'Hide details' : 'More details (linked event, tags)'}
         </button>
       </div>
 
       {showMore && (
         <>
-          <DateFieldWithQuickPicks id="rev-date" value={date} onChange={handleManualDateChange} />
-
           <div className="field">
             <label htmlFor="rev-event">Link to an event (optional)</label>
             <select

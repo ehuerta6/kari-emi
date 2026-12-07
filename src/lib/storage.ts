@@ -136,25 +136,31 @@ export async function uploadEntityPhotoFile(
 
 export async function createSignedPhotoUrlMap(
   storagePaths: string[]
-): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  if (!supabase || storagePaths.length === 0) return map;
+): Promise<{ urls: Map<string, string>; hadError: boolean }> {
+  const urls = new Map<string, string>();
+  if (!supabase || storagePaths.length === 0) return { urls, hadError: false };
 
+  let hadError = false;
   const uniquePaths = Array.from(new Set(storagePaths.filter(Boolean)));
   for (let i = 0; i < uniquePaths.length; i += SIGNED_URL_CHUNK_SIZE) {
     const chunk = uniquePaths.slice(i, i + SIGNED_URL_CHUNK_SIZE);
     const { data, error } = await supabase.storage
       .from(PHOTO_BUCKET)
       .createSignedUrls(chunk, 3600);
-    if (error || !data) continue;
+    if (error || !data) {
+      hadError = true;
+      continue;
+    }
 
     for (const item of data) {
-      if (item.path && item.signedUrl) {
-        map.set(item.path, item.signedUrl);
+      if (!item.error && item.path && item.signedUrl) {
+        urls.set(item.path, item.signedUrl);
+      } else if (item.error) {
+        hadError = true;
       }
     }
   }
-  return map;
+  return { urls, hadError };
 }
 
 export async function removeEntityPhotoFiles(storagePaths: string[]): Promise<void> {

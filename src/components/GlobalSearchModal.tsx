@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   CalendarRange,
@@ -40,6 +40,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const { data, profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const navSourceRef = useRef<'keyboard' | 'mouse'>('keyboard');
 
   const q = query.trim().toLowerCase();
 
@@ -144,7 +145,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const activeKey = clampedActiveIndex >= 0 ? flatItems[clampedActiveIndex]?.key : undefined;
 
   useEffect(() => {
-    if (!activeKey) return;
+    if (!activeKey || navSourceRef.current !== 'keyboard') return;
     const el = document.getElementById(`global-search-opt-${activeKey}`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [activeKey]);
@@ -153,9 +154,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     if (flatItems.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      navSourceRef.current = 'keyboard';
       setActiveIndex((prev) => (prev + 1) % flatItems.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      navSourceRef.current = 'keyboard';
       setActiveIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
     } else if (e.key === 'Enter' && clampedActiveIndex >= 0) {
       e.preventDefault();
@@ -164,6 +167,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   };
 
   const getItemIndex = (key: string) => flatItems.findIndex((item) => item.key === key);
+
+  const handleMouseEnterItem = (key: string) => {
+    navSourceRef.current = 'mouse';
+    setActiveIndex(getItemIndex(key));
+  };
 
   return (
     <Modal title="Search everything" titleId="global-search-title" maxWidth={560} onClose={onClose}>
@@ -174,6 +182,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           className="search-input"
           value={query}
           onChange={(e) => {
+            navSourceRef.current = 'keyboard';
             setQuery(e.target.value);
             setActiveIndex(0);
           }}
@@ -232,7 +241,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       aria-selected={activeKey === key}
                       className={`compact-row ${activeKey === key ? 'is-active' : ''}`}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                      onMouseEnter={() => setActiveIndex(getItemIndex(key))}
+                      onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
                         onOpenSubject(sub.id);
                         onClose();
@@ -289,7 +298,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       aria-selected={activeKey === key}
                       className={`compact-row ${activeKey === key ? 'is-active' : ''}`}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                      onMouseEnter={() => setActiveIndex(getItemIndex(key))}
+                      onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
                         onOpenEditor({ kind: 'event', existing: ev });
                         onClose();
@@ -331,7 +340,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       aria-selected={activeKey === key}
                       className={`compact-row ${activeKey === key ? 'is-active' : ''}`}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                      onMouseEnter={() => setActiveIndex(getItemIndex(key))}
+                      onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
                         onOpenEditor({ kind: 'review', existing: rev });
                         onClose();
@@ -372,7 +381,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       aria-selected={activeKey === key}
                       className={`compact-row ${activeKey === key ? 'is-active' : ''}`}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                      onMouseEnter={() => setActiveIndex(getItemIndex(key))}
+                      onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
                         onOpenEditor({ kind: 'preference', existing: pref });
                         onClose();
@@ -412,7 +421,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       aria-selected={activeKey === key}
                       className={`compact-row ${activeKey === key ? 'is-active' : ''}`}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                      onMouseEnter={() => setActiveIndex(getItemIndex(key))}
+                      onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
                         onOpenEditor({ kind: 'wishlist', existing: item });
                         onClose();

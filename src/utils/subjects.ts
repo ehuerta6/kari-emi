@@ -85,18 +85,48 @@ export function getVisibleWishlistStatus(
  * in the user's local timezone without UTC Dec-31 drift.
  */
 export function matchesLocalYear(value: string | undefined, year: number): boolean {
-  if (!value) return false;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return Number.parseInt(value.slice(0, 4), 10) === year;
+  const clean = value?.trim();
+  if (!clean) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    return Number.parseInt(clean.slice(0, 4), 10) === year;
   }
-  const parsed = new Date(value);
+  const parsed = new Date(clean);
   if (Number.isNaN(parsed.getTime())) return false;
   return parsed.getFullYear() === year;
 }
 
+function normalizeNameForMatch(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 /**
- * Splits pending events into scheduled plans (have a date/time, ascending) and
- * undated "Someday" ideas (newest first).
+ * Converts a local calendar date (`YYYY-MM-DD`) to local end-of-day epoch ms, or
+ * parses an ISO timestamp to epoch ms, so dated items on today's local day never
+ * lose to UTC-rollover timestamps created the same evening.
+ */
+function toRecencyEpochMs(calendarDate: string | undefined, fallbackIso: string | undefined): number {
+  const cleanDate = calendarDate?.trim();
+  if (cleanDate && /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    const [y, m, d] = cleanDate.split('-').map(Number);
+    return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+  }
+  if (fallbackIso) {
+    const parsed = Date.parse(fallbackIso);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function compareIsoDesc(a: string | undefined, b: string | undefined): number {
+  const sa = a ?? '';
+  const sb = b ?? '';
+  if (sa === sb) return 0;
+  return sb > sa ? 1 : -1;
+}
+
+/**
+ * Splits pending events into scheduled plans (have a valid calendar date, ascending)
+ * and undated "Someday" ideas (newest first).
  */
 export function splitPendingEvents(events: EventRecord[]): {
   scheduled: EventRecord[];
@@ -106,22 +136,28 @@ export function splitPendingEvents(events: EventRecord[]): {
   const ideas: EventRecord[] = [];
 
   for (const ev of events) {
-    if (getEventCalendarDate(ev)) {
+    const calDate = getEventCalendarDate(ev).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(calDate)) {
       scheduled.push(ev);
     } else {
       ideas.push(ev);
     }
   }
 
-  scheduled.sort((a, b) => getEventCalendarDate(a).localeCompare(getEventCalendarDate(b)));
-  ideas.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  scheduled.sort((a, b) => {
+    const da = getEventCalendarDate(a);
+    const db = getEventCalendarDate(b);
+    if (da !== db) return da < db ? -1 : 1;
+    return compareIsoDesc(a.createdAt, b.createdAt);
+  });
+  ideas.sort((a, b) => compareIsoDesc(a.createdAt, b.createdAt));
 
   return { scheduled, ideas };
 }
 
 /**
  * Finds the most recent existing review by the same author for the given subject
- * (matching by `subjectId` or case-insensitive trimmed `subjectName`).
+ * (matching by `subjectId` when both have IDs, or normalized `subjectName` otherwise).
  * Never matches reviews written by the other partner.
  */
 export function findDuplicateAuthorReview(
@@ -131,7 +167,7 @@ export function findDuplicateAuthorReview(
   subjectName: string,
   excludeReviewId?: string
 ): ReviewRecord | undefined {
-  const cleanName = subjectName.trim().toLowerCase();
+  const cleanName = normalizeNameForMatch(subjectName);
   if (!subjectId && !cleanName) return undefined;
 
   const matching = reviews.filter((rev) => {
@@ -140,7 +176,7 @@ export function findDuplicateAuthorReview(
     if (subjectId && rev.subjectId) {
       return rev.subjectId === subjectId;
     }
-    if (cleanName && rev.subjectName.trim().toLowerCase() === cleanName) {
+    if (cleanName && normalizeNameForMatch(rev.subjectName) === cleanName) {
       return true;
     }
     return false;
@@ -148,35 +184,51 @@ export function findDuplicateAuthorReview(
 
   if (matching.length === 0) return undefined;
   return matching.sort(
-    (a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)
+    (a, b) =>
+      compareIsoDesc(a.date, b.date) ||
+      compareIsoDesc(a.updatedAt, b.updatedAt) ||
+      compareIsoDesc(a.createdAt, b.createdAt)
   )[0];
 }
 
 /**
- * Sorts subjects newest first using their editable date if present, else creation time.
+ * Computes the automatic review date when the user has not manually edited the date.
+ * Precedence: linked event date > linked subject date > fallback (today).
+ */
+export function resolveAutoReviewDate(options: {
+  eventDate?: string;
+  subjectDate?: string;
+  fallbackDate: string;
+}): string {
+  const ev = options.eventDate?.trim();
+  if (ev && /^\d{4}-\d{2}-\d{2}$/.test(ev)) return ev;
+  const sub = options.subjectDate?.trim();
+  if (sub && /^\d{4}-\d{2}-\d{2}$/.test(sub)) return sub;
+  return options.fallbackDate;
+}
+
+/**
+ * Sorts subjects newest first using local calendar date if present, else creation time.
  */
 export function sortSubjectsNewestFirst(subjects: SubjectRecord[]): SubjectRecord[] {
   return [...subjects].sort((a, b) => {
-    const ka = a.date ? `${a.date}T99:99:99Z` : a.createdAt;
-    const kb = b.date ? `${b.date}T99:99:99Z` : b.createdAt;
-    const cmp = kb.localeCompare(ka);
-    if (cmp !== 0) return cmp;
-    return b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt);
+    const diff =
+      toRecencyEpochMs(b.date, b.createdAt) - toRecencyEpochMs(a.date, a.createdAt);
+    if (diff !== 0) return diff;
+    return compareIsoDesc(a.createdAt, b.createdAt) || compareIsoDesc(a.updatedAt, b.updatedAt);
   });
 }
 
 /**
- * Sorts events newest first using their calendar date if present, else creation time.
+ * Sorts events newest first using local calendar date if present, else creation time.
  */
 export function sortEventsNewestFirst(events: EventRecord[]): EventRecord[] {
   return [...events].sort((a, b) => {
-    const da = getEventCalendarDate(a);
-    const db = getEventCalendarDate(b);
-    const ka = da ? `${da}T99:99:99Z` : a.createdAt;
-    const kb = db ? `${db}T99:99:99Z` : b.createdAt;
-    const cmp = kb.localeCompare(ka);
-    if (cmp !== 0) return cmp;
-    return b.createdAt.localeCompare(a.createdAt);
+    const diff =
+      toRecencyEpochMs(getEventCalendarDate(b), b.createdAt) -
+      toRecencyEpochMs(getEventCalendarDate(a), a.createdAt);
+    if (diff !== 0) return diff;
+    return compareIsoDesc(a.createdAt, b.createdAt) || compareIsoDesc(a.updatedAt, b.updatedAt);
   });
 }
 
@@ -205,21 +257,21 @@ export function computeCoupleRecap(
   year = new Date().getFullYear()
 ): CoupleRecapStats {
   const completedEventsCount = data.events.filter(
-    (e) => e.status === 'done' && matchesLocalYear(e.date ?? e.startsAt, year)
+    (e) => e.status === 'done' && matchesLocalYear(e.date?.trim() || e.startsAt, year)
   ).length;
 
   const newPlacesCount = data.subjects.filter(
     (s) =>
       s.kind === 'place' &&
       s.tryStatus !== 'want_to_try' &&
-      matchesLocalYear(s.date ?? s.createdAt, year)
+      matchesLocalYear(s.date?.trim() || s.createdAt, year)
   ).length;
 
   const moviesWatchedCount = data.subjects.filter(
     (s) =>
       isMovieSubject(s, getReviewBucket) &&
       s.tryStatus !== 'want_to_try' &&
-      matchesLocalYear(s.date ?? s.createdAt, year)
+      matchesLocalYear(s.date?.trim() || s.createdAt, year)
   ).length;
 
   const wantToTryCount = data.subjects.filter((s) => s.tryStatus === 'want_to_try').length;
@@ -232,11 +284,11 @@ export function computeCoupleRecap(
 
   const sortedReviews = [...data.reviews]
     .filter((rev) => matchesLocalYear(rev.date, year))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => compareIsoDesc(a.date, b.date));
 
   for (const rev of sortedReviews) {
     if (rev.rating === undefined) continue;
-    const key = rev.subjectId ?? `name:${rev.subjectName.trim().toLowerCase()}`;
+    const key = rev.subjectId ?? `name:${normalizeNameForMatch(rev.subjectName)}`;
     const entry = bySubject.get(key) ?? {
       subjectName: rev.subjectName,
       subjectId: rev.subjectId,
