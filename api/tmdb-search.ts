@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createClient } from '@supabase/supabase-js';
 
 interface TmdbMultiResult {
   id: number;
@@ -16,21 +17,68 @@ interface TmdbSearchPayload {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'private, no-store');
+  const reply = (status: number, body: object) => {
+    res.statusCode = status;
+    res.end(JSON.stringify(body));
+  };
+
   if (req.method !== 'GET') {
-    res.statusCode = 405;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    res.setHeader('Allow', 'GET');
+    reply(405, { error: 'Method not allowed' });
     return;
   }
 
-  const host = req.headers.host ?? 'localhost';
-  const url = new URL(req.url ?? '/', `https://${host}`);
+  const token = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token) {
+    reply(401, { error: 'Sign in to search TMDB.' });
+    return;
+  }
+
+  const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
+  const supabaseKey =
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || process.env.VITE_SUPABASE_ANON_KEY?.trim();
+  if (!supabaseUrl || !supabaseKey) {
+    reply(503, { unavailable: true, error: 'Membership verification is unavailable.' });
+    return;
+  }
+
+  try {
+    const supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user) {
+      reply(401, { error: 'Sign in to search TMDB.' });
+      return;
+    }
+
+    const { data: member, error: memberError } = await supabase
+      .from('members')
+      .select('id')
+      .eq('auth_user_id', user.id)
+      .in('id', ['kari', 'emi'])
+      .maybeSingle();
+    if (memberError) {
+      reply(503, { unavailable: true, error: 'Membership verification is unavailable.' });
+      return;
+    }
+    if (!member) {
+      reply(403, { error: 'This search is only available to Kari and Emi.' });
+      return;
+    }
+  } catch {
+    reply(503, { unavailable: true, error: 'Membership verification is unavailable.' });
+    return;
+  }
+
+  const url = new URL(req.url ?? '/', 'http://localhost');
   const query = (url.searchParams.get('q') ?? '').trim();
 
   if (query.length < 2) {
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ results: [] }));
+    reply(200, { results: [] });
     return;
   }
 
@@ -38,9 +86,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const apiKey = process.env.TMDB_API_KEY?.trim();
 
   if (!readToken && !apiKey) {
-    res.statusCode = 503;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ results: [], unavailable: true, error: 'TMDB is not configured on the server.' }));
+    reply(503, { results: [], unavailable: true, error: 'TMDB is not configured on the server.' });
     return;
   }
 
@@ -61,9 +107,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     const upstream = await fetch(tmdbUrl.toString(), { headers });
     if (!upstream.ok) {
-      res.statusCode = 502;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ results: [], unavailable: true, error: `TMDB returned ${upstream.status}` }));
+      reply(502, { results: [], unavailable: true, error: `TMDB returned ${upstream.status}` });
       return;
     }
 
@@ -84,13 +128,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         };
       });
 
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
-    res.end(JSON.stringify({ results }));
+    reply(200, { results });
   } catch {
-    res.statusCode = 502;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ results: [], unavailable: true, error: 'Failed to reach TMDB.' }));
+    reply(502, { results: [], unavailable: true, error: 'Failed to reach TMDB.' });
   }
 }

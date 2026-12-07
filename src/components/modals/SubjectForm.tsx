@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { searchTmdbTitles, type TmdbSearchMatch } from '../../lib/tmdb';
+import { searchTmdbTitles, type TmdbSearchMatch, type TmdbSearchResponse } from '../../lib/tmdb';
 import type { PlaceLocation, SubjectKind, SubjectRecord, TmdbMediaType } from '../../types/domain';
 import { MoviePoster } from '../MoviePoster';
 import { SubjectCombobox } from './SubjectCombobox';
@@ -63,6 +63,8 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     subjectTypes,
     getSubjectTypeLabel,
     getSubjectReviewBucket,
+    placeLocationsLoaded,
+    isLocalDemo,
     createTaxonomy,
     createSubject,
     updateSubject,
@@ -80,6 +82,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   const [locationDrafts, setLocationDrafts] = useState<LocationDraft[]>(() =>
     buildInitialLocationDrafts(existing)
   );
+  const [locationsEdited, setLocationsEdited] = useState(false);
 
   // TMDB metadata & search state (only active when kind is in the movies bucket)
   const [tmdbId, setTmdbId] = useState<number | undefined>(existing?.tmdbId);
@@ -91,10 +94,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   );
   const [posterPath, setPosterPath] = useState<string | undefined>(existing?.posterPath);
   const [tmdbQuery, setTmdbQuery] = useState('');
-  const [tmdbResults, setTmdbResults] = useState<TmdbSearchMatch[]>([]);
-  const [tmdbLoading, setTmdbLoading] = useState(false);
-  const [tmdbUnavailable, setTmdbUnavailable] = useState(false);
-  const [tmdbSearched, setTmdbSearched] = useState(false);
+  const [tmdbSearch, setTmdbSearch] = useState<{ query: string; response: TmdbSearchResponse }>();
 
   const [date, setDate] = useState(existing?.date ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
@@ -129,35 +129,26 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   };
 
   const isMovieKind = getSubjectReviewBucket(kind) === 'movies';
+  const canEditLocations =
+    !existing ||
+    (placeLocationsLoaded &&
+      (isLocalDemo || existing.kind !== 'place' || existing.locations !== undefined));
+  const canChangeKind = !lockKind && (existing?.kind !== 'place' || canEditLocations);
+  const cleanTmdbQuery = tmdbQuery.trim();
+  const tmdbResponse = tmdbSearch?.query === cleanTmdbQuery ? tmdbSearch.response : undefined;
+  const tmdbLoading = cleanTmdbQuery.length >= 2 && !tmdbResponse;
 
   useEffect(() => {
-    if (!isMovieKind) return;
-    const clean = tmdbQuery.trim();
-    if (clean.length < 2) {
-      setTmdbResults([]);
-      setTmdbLoading(false);
-      setTmdbUnavailable(false);
-      setTmdbSearched(false);
-      return;
-    }
+    if (!isMovieKind || cleanTmdbQuery.length < 2) return;
 
     const controller = new AbortController();
-    setTmdbLoading(true);
-    setTmdbUnavailable(false);
 
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchTmdbTitles(clean, controller.signal);
-        if (controller.signal.aborted) return;
-        setTmdbResults(res.results);
-        setTmdbUnavailable(Boolean(res.unavailable));
-        setTmdbSearched(true);
+        const response = await searchTmdbTitles(cleanTmdbQuery, controller.signal);
+        if (!controller.signal.aborted) setTmdbSearch({ query: cleanTmdbQuery, response });
       } catch {
-        // Ignore aborted requests
-      } finally {
-        if (!controller.signal.aborted) {
-          setTmdbLoading(false);
-        }
+        // The search was canceled when its query changed or the form closed.
       }
     }, 320);
 
@@ -165,7 +156,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [isMovieKind, tmdbQuery]);
+  }, [isMovieKind, cleanTmdbQuery]);
 
   const handleSelectTmdbMatch = (match: TmdbSearchMatch) => {
     setName(match.title);
@@ -174,9 +165,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     setReleaseYear(match.releaseYear ? String(match.releaseYear) : '');
     setPosterPath(match.posterPath);
     setTmdbQuery('');
-    setTmdbResults([]);
-    setTmdbSearched(false);
-    setTmdbUnavailable(false);
+    setTmdbSearch(undefined);
   };
 
   const handleUnlinkTmdb = () => {
@@ -186,16 +175,19 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   };
 
   const updateLocationDraft = (id: string, field: 'label' | 'address', value: string) => {
+    setLocationsEdited(true);
     setLocationDrafts((prev) =>
       prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
     );
   };
 
   const addLocationDraft = () => {
+    setLocationsEdited(true);
     setLocationDrafts((prev) => [...prev, { id: makeDraftId(), label: '', address: '' }]);
   };
 
   const removeLocationDraft = (id: string) => {
+    setLocationsEdited(true);
     setLocationDrafts((prev) => {
       const next = prev.filter((row) => row.id !== id);
       return next.length > 0 ? next : [{ id: makeDraftId(), label: '', address: '' }];
@@ -233,12 +225,15 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             .map((row, idx) => ({ ...row, sortOrder: idx }))
         : [];
 
+    const saveLocations =
+      canEditLocations &&
+      (kind === 'place' || existing?.kind === 'place') &&
+      (locationsEdited || existing?.kind !== kind);
     const payload = {
       name: name.trim(),
       kind,
       parentPlaceId: kind === 'menu_item' && parentPlaceId ? parentPlaceId : undefined,
-      location: kind === 'place' ? cleanedLocations[0]?.address : undefined,
-      locations: kind === 'place' ? cleanedLocations : undefined,
+      ...(saveLocations ? { locations: cleanedLocations } : {}),
       tmdbId: isMovieKind ? tmdbId : undefined,
       tmdbMediaType: isMovieKind ? tmdbMediaType : undefined,
       releaseYear: isMovieKind ? parsedYear : undefined,
@@ -310,22 +305,25 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           <div className="field">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="sub-kind">Type *</label>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm !min-h-0 !py-0.5 !px-1.5 text-[0.74rem]"
-                onClick={() => {
-                  setShowNewType((prev) => !prev);
-                  setTypeError(null);
-                }}
-              >
-                {showNewType ? <X size={12} /> : <Plus size={12} />}
-                {showNewType ? 'Cancel' : 'New'}
-              </button>
+              {canChangeKind && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm !min-h-0 !py-0.5 !px-1.5 text-[0.74rem]"
+                  onClick={() => {
+                    setShowNewType((prev) => !prev);
+                    setTypeError(null);
+                  }}
+                >
+                  {showNewType ? <X size={12} /> : <Plus size={12} />}
+                  {showNewType ? 'Cancel' : 'New'}
+                </button>
+              )}
             </div>
             <select
               id="sub-kind"
               className="select"
               value={kind}
+              disabled={!canChangeKind}
               onChange={(e) => setKind(e.target.value as SubjectKind)}
             >
               {subjectTypes.map((t) => (
@@ -338,7 +336,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         </div>
       )}
 
-      {!lockKind && showNewType && (
+      {canChangeKind && showNewType && (
         <div className="rounded-xl border border-border bg-surface-tint/60 p-2.5 flex flex-col gap-1.5">
           <div className="inline-tag-add">
             <input
@@ -444,8 +442,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                   aria-label="Clear TMDB search"
                   onClick={() => {
                     setTmdbQuery('');
-                    setTmdbResults([]);
-                    setTmdbSearched(false);
+                    setTmdbSearch(undefined);
                   }}
                 >
                   <X size={12} />
@@ -453,25 +450,25 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
               )}
             </div>
 
-            {tmdbUnavailable && (
+            {tmdbResponse?.unavailable && (
               <p className="mt-1.5 text-[0.76rem] text-muted">
                 TMDB search is unavailable right now — you can still enter the title and year manually.
               </p>
             )}
 
-            {!tmdbLoading && !tmdbUnavailable && tmdbSearched && tmdbResults.length === 0 && (
+            {tmdbResponse && !tmdbResponse.unavailable && tmdbResponse.results.length === 0 && (
               <p className="mt-1.5 text-[0.76rem] text-muted">
                 No matches found for “{tmdbQuery.trim()}”. You can still save it manually.
               </p>
             )}
 
-            {tmdbResults.length > 0 && (
+            {tmdbResponse && tmdbResponse.results.length > 0 && (
               <div
                 className="mt-2 max-h-[240px] overflow-y-auto rounded-lg border border-border bg-surface divide-y divide-border/70"
                 role="listbox"
                 aria-label="TMDB search results"
               >
-                {tmdbResults.map((match) => (
+                {tmdbResponse.results.map((match) => (
                   <button
                     key={`${match.mediaType}-${match.tmdbId}`}
                     type="button"
@@ -537,7 +534,13 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         />
       )}
 
-      {kind === 'place' && (
+      {kind === 'place' && !canEditLocations && (
+        <p className="form-error" role="status">
+          We couldn’t load the saved locations. Your other edits can still be saved.
+        </p>
+      )}
+
+      {kind === 'place' && canEditLocations && (
         <div className="field">
           <div className="flex items-center justify-between gap-2">
             <label>Locations / branches (optional)</label>

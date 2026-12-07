@@ -8,17 +8,16 @@ function localTmdbApiPlugin(): Plugin {
     name: 'local-tmdb-api',
     configureServer(server) {
       const env = loadEnv(server.config.mode, process.cwd(), '');
-      if (env.TMDB_READ_ACCESS_TOKEN && !process.env.TMDB_READ_ACCESS_TOKEN) {
-        process.env.TMDB_READ_ACCESS_TOKEN = env.TMDB_READ_ACCESS_TOKEN;
+      for (const key of [
+        'TMDB_READ_ACCESS_TOKEN',
+        'TMDB_API_KEY',
+        'VITE_SUPABASE_URL',
+        'VITE_SUPABASE_PUBLISHABLE_KEY',
+        'VITE_SUPABASE_ANON_KEY',
+      ]) {
+        if (env[key] && !process.env[key]) process.env[key] = env[key];
       }
-      if (env.TMDB_API_KEY && !process.env.TMDB_API_KEY) {
-        process.env.TMDB_API_KEY = env.TMDB_API_KEY;
-      }
-      server.middlewares.use('/api/tmdb-search', (req, res, next) => {
-        if (req.method !== 'GET') {
-          next();
-          return;
-        }
+      server.middlewares.use('/api/tmdb-search', (req, res) => {
         void tmdbSearchHandler(req, res);
       });
     },

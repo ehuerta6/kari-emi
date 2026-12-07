@@ -13,6 +13,8 @@ In production (Vercel) or when testing against a local Supabase instance, config
 
 In local development (`npm run dev`), if those variables are unset, the app falls back to isolated local demo mode backed by `localStorage`. In production builds (`npm run build`), demo mode is disabled and Supabase configuration is required.
 
+TMDB search requires a signed-in Kari or Emi account. Configure `TMDB_READ_ACCESS_TOKEN` for the Vercel function, or in `.env.local` when developing against local Supabase. Keep it server-side. The function also reads the Supabase URL and publishable key listed above. Demo mode supports manual movie entries.
+
 ## Local development (isolated from production)
 
 ```bash
@@ -43,7 +45,7 @@ npm run check              # full local verification (typecheck + test + build)
 
 For local Auth and database development, run `supabase start` and point Vite at the local URL and publishable key that the CLI prints. Create two users in local Studio and map their Auth UUIDs to the seeded `kari` and `emi` rows in `public.members` as an administrator. The SQL seed contains mock cards and profiles.
 
-For the hosted environment, apply the migration without the mock seed. In [Supabase Auth settings](https://supabase.com/docs/guides/auth/general-configuration), disable public signup and anonymous sign-ins. Create Kari and Emi through the dashboard and insert their corresponding `kari` and `emi` rows in `public.members` with the Auth UUIDs. Set the Site URL to the app origin and add the app's exact `/reset-password` URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls). Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) for password recovery to both addresses.
+For the hosted environment, apply pending Supabase migrations in order before deploying the app, without the mock seed. In [Supabase Auth settings](https://supabase.com/docs/guides/auth/general-configuration), disable public signup and anonymous sign-ins. Create Kari and Emi through the dashboard and insert their corresponding `kari` and `emi` rows in `public.members` with the Auth UUIDs. Set the Site URL to the app origin and add the app's exact `/reset-password` URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls). Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) for password recovery to both addresses.
 
 ## Documentation
 

@@ -101,6 +101,7 @@ export interface StoreContextValue {
   isLocalDemo: boolean;
   isBackendConfigured: boolean;
   syncError: string | null;
+  placeLocationsLoaded: boolean;
   refreshData: () => Promise<void>;
   login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   quickLogin: (memberId: MemberId) => void;
@@ -197,6 +198,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => window.location.pathname === PASSWORD_RESET_PATH
   );
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [placeLocationsLoaded, setPlaceLocationsLoaded] = useState(isLocalDemoMode);
 
   const loadRemoteData = useCallback(async (authUserId: string, isCurrent: () => boolean) => {
     if (!supabase || !isCurrent()) return false;
@@ -223,7 +225,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from('wishlist').select('*').order('updated_at', { ascending: false }),
       supabase.from('entity_tags').select('entity_type, entity_id, tag_id'),
       supabase.from('app_taxonomies').select('*').order('sort_order', { ascending: true }),
-      supabase.from('place_locations').select('*').order('sort_order', { ascending: true }),
+      supabase
+        .from('place_locations')
+        .select('id, subject_id, label, address, sort_order', { count: 'exact' })
+        .order('sort_order', { ascending: true }),
     ]);
 
     if (!isCurrent()) return false;
@@ -287,7 +292,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : DEFAULT_TAXONOMIES;
 
     const locationsBySubject = new Map<string, PlaceLocation[]>();
-    if (!placeLocationsRes.error && placeLocationsRes.data) {
+    const locationsComplete =
+      !placeLocationsRes.error &&
+      placeLocationsRes.data !== null &&
+      placeLocationsRes.count === placeLocationsRes.data.length;
+    setPlaceLocationsLoaded(locationsComplete);
+    if (locationsComplete && placeLocationsRes.data) {
       for (const row of placeLocationsRes.data) {
         const list = locationsBySubject.get(row.subject_id) ?? [];
         list.push({
@@ -306,19 +316,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
       subjects: (subjectsRes.data ?? []).map((s) => {
         const childLocations = locationsBySubject.get(s.id);
-        const locations =
-          childLocations && childLocations.length > 0
-            ? childLocations
-            : s.kind === 'place' && s.location
-              ? [{ id: `loc-${s.id}-0`, address: s.location, sortOrder: 0 }]
-              : undefined;
         return {
           id: s.id,
           name: s.name,
           kind: s.kind as SubjectKind,
           parentPlaceId: s.parent_place_id ?? undefined,
-          location: locations?.[0]?.address ?? s.location ?? undefined,
-          locations,
+          location: childLocations?.[0]?.address ?? s.location ?? undefined,
+          locations: s.kind === 'place' && locationsComplete ? childLocations ?? [] : undefined,
           tmdbId: s.tmdb_id !== null && s.tmdb_id !== undefined ? Number(s.tmdb_id) : undefined,
           tmdbMediaType: (s.tmdb_media_type as TmdbMediaType | null) ?? undefined,
           releaseYear:
@@ -420,6 +424,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         window.clearTimeout(pending);
         loadingOrLoadedId = undefined;
         setCurrentUserId(null);
+        setPlaceLocationsLoaded(false);
         setData(loadLocalMockData());
         setAuthLoading(false);
         setDataLoading(false);
@@ -432,6 +437,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const isCurrent = sessionLoads.capture();
       window.clearTimeout(pending);
       setCurrentUserId(null);
+      setPlaceLocationsLoaded(false);
       setData(loadLocalMockData());
       setAuthLoading(true);
       setDataLoading(true);
@@ -527,6 +533,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         card_fields: fields,
         card_tags: tags ?? null,
         create_card: create,
+      })
+    );
+  };
+
+  const saveRemoteSubject = (
+    id: string,
+    fields: Record<string, unknown>,
+    tags: string[] | undefined,
+    locations: PlaceLocation[] | undefined,
+    create = false
+  ) => {
+    if (!supabase || locations === undefined) {
+      return saveRemoteCard('subject', id, fields, tags, create);
+    }
+
+    return writeRemote(
+      supabase.rpc('save_subject_with_locations', {
+        p_subject_id: id,
+        p_fields: fields,
+        p_tags: tags ?? null,
+        p_locations: locations.map(({ id, label, address }) => ({ id, label, address })),
+        p_create: create,
       })
     );
   };
@@ -781,8 +809,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const next: SubjectRecord = {
       ...input,
       location: input.kind === 'place' ? (normalizedLocations[0]?.address ?? undefined) : undefined,
-      locations:
-        input.kind === 'place' && normalizedLocations.length > 0 ? normalizedLocations : undefined,
+      locations: input.kind === 'place' ? normalizedLocations : undefined,
       id: uid('sub'),
       createdBy: who,
       updatedBy: who,
@@ -790,8 +817,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updatedAt: now,
     };
     if (
-      !(await saveRemoteCard(
-        'subject',
+      !(await saveRemoteSubject(
         next.id,
         {
           name: next.name,
@@ -806,23 +832,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           date: next.date ?? null,
         },
         next.tagIds,
+        normalizedLocations.length > 0 ? normalizedLocations : undefined,
         true
       ))
     ) {
       return null;
-    }
-    if (supabase && next.kind === 'place' && normalizedLocations.length > 0) {
-      await writeRemote(
-        supabase.rpc('sync_place_locations', {
-          p_subject_id: next.id,
-          p_locations: normalizedLocations.map((loc, idx) => ({
-            id: loc.id,
-            label: loc.label ?? null,
-            address: loc.address,
-            sort_order: idx,
-          })),
-        })
-      );
     }
     setData((prev) => ({ ...prev, subjects: [next, ...prev.subjects] }));
     return next;
@@ -834,10 +848,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const normalizedPatch: Partial<Omit<SubjectRecord, 'id' | 'createdBy' | 'createdAt'>> = {
       ...patch,
     };
-    let syncedLocations: PlaceLocation[] | null = null;
-    if ('locations' in patch) {
+    let syncedLocations: PlaceLocation[] | undefined;
+    if (patch.locations !== undefined || 'location' in patch) {
+      if (!placeLocationsLoaded) {
+        setSyncError('Could not load saved locations. Refresh before changing them.');
+        return false;
+      }
       syncedLocations = normalizePlaceLocations(patch.locations, patch.location);
-      normalizedPatch.locations = syncedLocations.length > 0 ? syncedLocations : undefined;
+      normalizedPatch.locations = syncedLocations;
       normalizedPatch.location = syncedLocations[0]?.address ?? undefined;
     }
 
@@ -855,21 +873,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if ('posterPath' in normalizedPatch) dbPatch.poster_path = normalizedPatch.posterPath ?? null;
     if ('notes' in normalizedPatch) dbPatch.notes = normalizedPatch.notes ?? null;
     if ('date' in normalizedPatch) dbPatch.date = normalizedPatch.date ?? null;
-    if (!(await saveRemoteCard('subject', id, dbPatch, normalizedPatch.tagIds))) return false;
-    if (supabase && syncedLocations !== null) {
-      const synced = await writeRemote(
-        supabase.rpc('sync_place_locations', {
-          p_subject_id: id,
-          p_locations: syncedLocations.map((loc, idx) => ({
-            id: loc.id,
-            label: loc.label ?? null,
-            address: loc.address,
-            sort_order: idx,
-          })),
-        })
-      );
-      if (!synced) return false;
-    }
+    if (!(await saveRemoteSubject(id, dbPatch, normalizedPatch.tagIds, syncedLocations))) return false;
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects.map((s) =>
@@ -1347,6 +1351,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isLocalDemo: isLocalDemoMode,
         isBackendConfigured: Boolean(supabase),
         syncError,
+        placeLocationsLoaded,
         refreshData,
         login,
         quickLogin,

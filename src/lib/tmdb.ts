@@ -1,4 +1,5 @@
 import type { TmdbMediaType } from '../types/domain';
+import { supabase } from './supabase';
 
 export interface TmdbSearchMatch {
   tmdbId: number;
@@ -37,9 +38,16 @@ export async function searchTmdbTitles(
   if (clean.length < 2) return { results: [] };
 
   try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (supabase) {
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error || !session) return { results: [], unavailable: true };
+      headers.Authorization = `Bearer ${session.access_token}`;
+    }
+
     const res = await fetch(`/api/tmdb-search?q=${encodeURIComponent(clean)}`, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers,
       signal,
     });
     if (!res.ok) {

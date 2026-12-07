@@ -120,7 +120,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingTaxLabel, setEditingTaxLabel] = useState('');
   const [editingTaxBucket, setEditingTaxBucket] = useState<ReviewBucket>('other');
   const [taxBusy, setTaxBusy] = useState(false);
-  const [taxError, setTaxError] = useState<string | null>(null);
+  const [subjectTypeError, setSubjectTypeError] = useState<string | null>(null);
+  const [preferenceCategoryError, setPreferenceCategoryError] = useState<string | null>(null);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
@@ -218,7 +219,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!newSubjectTypeLabel.trim() || taxBusy) return;
     setTaxBusy(true);
-    setTaxError(null);
+    setSubjectTypeError(null);
     try {
       const created = await createTaxonomy('subject_kind', newSubjectTypeLabel, newSubjectTypeBucket);
       if (created) {
@@ -226,7 +227,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setNewSubjectTypeBucket('other');
         onToast(`Added type “${created.label}”`);
       } else {
-        setTaxError('Could not save that type. Make sure the latest Supabase migrations are applied.');
+        setSubjectTypeError('Could not save that type. Check your connection or database setup.');
       }
     } finally {
       setTaxBusy(false);
@@ -237,14 +238,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!newPrefCatLabel.trim() || taxBusy) return;
     setTaxBusy(true);
-    setTaxError(null);
+    setPreferenceCategoryError(null);
     try {
       const created = await createTaxonomy('preference_category', newPrefCatLabel);
       if (created) {
         setNewPrefCatLabel('');
         onToast(`Added category “${created.label}”`);
       } else {
-        setTaxError('Could not save that category. Make sure the latest Supabase migrations are applied.');
+        setPreferenceCategoryError('Could not save that category. Check your connection or database setup.');
       }
     } finally {
       setTaxBusy(false);
@@ -717,7 +718,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="text"
                   className="input !py-1.5 !px-3 !w-44 !rounded-full text-[0.84rem]"
                   value={newSubjectTypeLabel}
-                  onChange={(e) => setNewSubjectTypeLabel(e.target.value)}
+                  onChange={(e) => {
+                    setNewSubjectTypeLabel(e.target.value);
+                    setSubjectTypeError(null);
+                  }}
                   placeholder="New type (e.g. Anime)..."
                   aria-label="New item type name"
                 />
@@ -742,6 +746,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Add type
                 </button>
               </form>
+              {subjectTypeError && <div className="form-error" role="alert">{subjectTypeError}</div>}
             </div>
 
             <div className="compact-list">
@@ -880,7 +885,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={newPrefCatLabel}
                   onChange={(e) => {
                     setNewPrefCatLabel(e.target.value);
-                    if (taxError) setTaxError(null);
+                    setPreferenceCategoryError(null);
                   }}
                   placeholder="New category..."
                   aria-label="New preference category name"
@@ -894,9 +899,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Add category
                 </button>
               </form>
-              {taxError && (
+              {preferenceCategoryError && (
                 <div className="form-error" role="alert">
-                  {taxError}
+                  {preferenceCategoryError}
                 </div>
               )}
             </div>
