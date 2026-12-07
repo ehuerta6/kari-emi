@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   ExternalLink,
+  Film,
   MapPin,
   Pencil,
   Plus,
@@ -13,6 +14,8 @@ import { useStore } from '../data/store';
 import type { SubjectRecord } from '../types/domain';
 import { formatEventDateTime, getEventCalendarDate } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
+import { formatTitleWithYear } from '../lib/tmdb';
+import { MoviePoster } from './MoviePoster';
 import { SideBySideReviews } from './SideBySideReviews';
 import type { EditorState } from './EntityFormModal';
 
@@ -40,6 +43,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
     data,
     profiles,
     getSubjectTypeLabel,
+    getSubjectReviewBucket,
     getPreferenceCategoryLabel,
     deleteEvent,
     deletePreference,
@@ -53,6 +57,16 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const eventMap = new Map(data.events.map((e) => [e.id, e]));
   const resolveTags = (ids: string[]) =>
     ids.map((id) => tagMap.get(id)).filter((t): t is NonNullable<typeof t> => Boolean(t));
+
+  const isMovie = Boolean(
+    subject.posterPath || subject.tmdbId || getSubjectReviewBucket(subject.kind) === 'movies'
+  );
+  const placeLocations =
+    subject.locations && subject.locations.length > 0
+      ? subject.locations
+      : subject.location
+        ? [{ id: 'primary', address: subject.location, sortOrder: 0 }]
+        : [];
 
   const parentPlace = subject.parentPlaceId
     ? subjectMap.get(subject.parentPlaceId)
@@ -83,53 +97,81 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
       </button>
 
       <section className="detail-banner">
-        <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-          <div className="card-meta-left" style={{ marginBottom: 6 }}>
-            <span className="type-pill">{getSubjectTypeLabel(subject.kind)}</span>
-          </div>
-          <h1 className="page-title">{subject.name}</h1>
-          {subject.notes && <p className="detail-notes">{subject.notes}</p>}
-
-          {(subject.location || parentPlace) && (
-            <div className="link-pills-row" style={{ marginTop: 10 }}>
-              {subject.location && getLocationHref(subject.location) && (
-                <a
-                  href={getLocationHref(subject.location)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="entity-link-pill clickable"
-                  style={{ textDecoration: 'none' }}
-                >
-                  <MapPin size={12} />
-                  {/^https?:\/\//i.test(subject.location) ? 'Open in Maps' : subject.location}
-                  <ExternalLink size={11} />
-                </a>
-              )}
-              {parentPlace && (
-                <button
-                  type="button"
-                  className="entity-link-pill clickable"
-                  onClick={() => onOpenSubject(parentPlace.id)}
-                >
-                  <MapPin size={12} />
-                  At {parentPlace.name}
-                </button>
-              )}
-            </div>
+        <div className="flex items-start gap-4 min-w-0 flex-[1_1_280px]">
+          {isMovie && (
+            <MoviePoster posterPath={subject.posterPath} title={subject.name} size="lg" />
           )}
-
-          {subject.tagIds.length > 0 && (
-            <div className="card-tags" style={{ marginTop: 10 }}>
-              {resolveTags(subject.tagIds).map((t) => (
-                <span key={t.id} className="tag-chip">
-                  #{t.name}
+          <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+            <div className="card-meta-left" style={{ marginBottom: 6 }}>
+              <span className="type-pill">{getSubjectTypeLabel(subject.kind)}</span>
+              {subject.tmdbMediaType && (
+                <span className="type-pill">
+                  {subject.tmdbMediaType === 'tv' ? 'TV Show' : 'Movie'}
                 </span>
-              ))}
+              )}
             </div>
-          )}
+            <h1 className="page-title">{formatTitleWithYear(subject.name, subject.releaseYear)}</h1>
+            {subject.notes && <p className="detail-notes">{subject.notes}</p>}
+
+            {(placeLocations.length > 0 || parentPlace) && (
+              <div className="link-pills-row" style={{ marginTop: 10 }}>
+                {placeLocations.map((loc) => {
+                  const href = getLocationHref(loc.address);
+                  const displayAddr = /^https?:\/\//i.test(loc.address)
+                    ? 'Open in Maps'
+                    : loc.address;
+                  const pillText = loc.label ? `${loc.label} · ${displayAddr}` : displayAddr;
+                  return href ? (
+                    <a
+                      key={loc.id}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="entity-link-pill clickable"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <MapPin size={12} />
+                      {pillText}
+                      <ExternalLink size={11} />
+                    </a>
+                  ) : null;
+                })}
+                {parentPlace && (
+                  <button
+                    type="button"
+                    className="entity-link-pill clickable"
+                    onClick={() => onOpenSubject(parentPlace.id)}
+                  >
+                    <MapPin size={12} />
+                    At {parentPlace.name}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {subject.tagIds.length > 0 && (
+              <div className="card-tags" style={{ marginTop: 10 }}>
+                {resolveTags(subject.tagIds).map((t) => (
+                  <span key={t.id} className="tag-chip">
+                    #{t.name}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="quick-create-bar">
+          {isMovie && !subject.tmdbId && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'subject', existing: subject })}
+            >
+              <Film size={13} />
+              Link TMDB
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-warm btn-sm"

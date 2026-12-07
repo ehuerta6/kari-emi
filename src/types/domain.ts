@@ -56,13 +56,29 @@ export interface EventRecord extends BaseCard {
   notes?: string;
 }
 
+export type TmdbMediaType = 'movie' | 'tv';
+
+export interface PlaceLocation {
+  id: string;
+  label?: string;
+  address: string;
+  sortOrder: number;
+}
+
 export interface SubjectRecord extends BaseCard {
   name: string;
   kind: SubjectKind;
   /** Optional parent place when kind === 'menu_item' */
   parentPlaceId?: string;
-  /** Optional address, neighborhood, or map URL for places */
+  /** Primary address, neighborhood, or map URL for places (kept in sync with locations[0]) */
   location?: string;
+  /** Relational child locations (multiple branches/addresses) for places */
+  locations?: PlaceLocation[];
+  /** Optional TMDB link & display metadata for movies / TV shows */
+  tmdbId?: number;
+  tmdbMediaType?: TmdbMediaType;
+  releaseYear?: number;
+  posterPath?: string;
   notes?: string;
 }
 

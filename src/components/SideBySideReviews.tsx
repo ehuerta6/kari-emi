@@ -9,7 +9,9 @@ import type {
   TagRecord,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
+import { formatTitleWithYear } from '../lib/tmdb';
 import { HalfStarDisplay } from './HalfStarRating';
+import { MoviePoster } from './MoviePoster';
 import type { EditorState } from './EntityFormModal';
 
 export type ReviewCompareFilter = 'all' | 'both' | 'waiting' | 'missing_mine';
@@ -75,7 +77,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   hideDetailsLink = false,
   maxGroups,
 }) => {
-  const { profiles, currentUserId, getSubjectTypeLabel } = useStore();
+  const { profiles, currentUserId, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
   const groupMap = new Map<string, ReviewGroup>();
 
   for (const rev of reviews) {
@@ -262,33 +264,49 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
         const linkedEvent = group.eventId ? eventMap.get(group.eventId) : undefined;
         const groupTags = resolveTags(group.tagIds);
         const signal = getComparisonSignal(group.kariReviews, group.emiReviews);
+        const isMovie = Boolean(
+          linkedSub &&
+            (linkedSub.posterPath ||
+              linkedSub.tmdbId ||
+              getSubjectReviewBucket(linkedSub.kind) === 'movies')
+        );
+        const displayTitle = formatTitleWithYear(group.subjectName, linkedSub?.releaseYear);
 
         return (
           <article key={group.key} className="content-card sbs-review-card">
             <div className="sbs-card-header">
-              <div className="sbs-subject-block">
-                <div className="sbs-title-row">
-                  <h3 className="card-title">
-                    {linkedSub && !hideDetailsLink ? (
-                      <button
-                        type="button"
-                        className="card-title-btn"
-                        onClick={() => onOpenSubject(linkedSub.id)}
-                      >
-                        {group.subjectName}
-                      </button>
-                    ) : (
-                      group.subjectName
+              <div className={isMovie ? 'flex items-start gap-3 min-w-0' : 'min-w-0'}>
+                {isMovie && linkedSub && (
+                  <MoviePoster
+                    posterPath={linkedSub.posterPath}
+                    title={group.subjectName}
+                    size="sm"
+                  />
+                )}
+                <div className="sbs-subject-block">
+                  <div className="sbs-title-row">
+                    <h3 className="card-title">
+                      {linkedSub && !hideDetailsLink ? (
+                        <button
+                          type="button"
+                          className="card-title-btn"
+                          onClick={() => onOpenSubject(linkedSub.id)}
+                        >
+                          {displayTitle}
+                        </button>
+                      ) : (
+                        displayTitle
+                      )}
+                    </h3>
+                    {signal && (
+                      <span className={`sbs-consensus-pill ${signal.tone}`}>{signal.label}</span>
                     )}
-                  </h3>
-                  {signal && (
-                    <span className={`sbs-consensus-pill ${signal.tone}`}>{signal.label}</span>
-                  )}
-                </div>
-                <div className="sbs-meta-line">
-                  {linkedSub && <span>{getSubjectTypeLabel(linkedSub.kind)}</span>}
-                  {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
-                  {linkedEvent && <span>{linkedEvent.title}</span>}
+                  </div>
+                  <div className="sbs-meta-line">
+                    {linkedSub && <span>{getSubjectTypeLabel(linkedSub.kind)}</span>}
+                    {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
+                    {linkedEvent && <span>{linkedEvent.title}</span>}
+                  </div>
                 </div>
               </div>
 

@@ -28,9 +28,11 @@ import {
   getTodayLocalDate,
 } from './utils/dates';
 import { getLocationHref } from './utils/links';
+import { formatTitleWithYear } from './lib/tmdb';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { ContentCard } from './components/ContentCard';
+import { MoviePoster } from './components/MoviePoster';
 import { SideBySideReviews, type ReviewCompareFilter } from './components/SideBySideReviews';
 import { VisualTimeline, type TimelineItemFilter } from './components/VisualTimeline';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
@@ -447,7 +449,12 @@ export const App: React.FC = () => {
     .filter(
       (s) =>
         s.kind === 'place' &&
-        matchesTagAndSearch(s.tagIds, [s.name, s.notes, s.location])
+        matchesTagAndSearch(s.tagIds, [
+          s.name,
+          s.notes,
+          s.location,
+          ...(s.locations?.flatMap((loc) => [loc.label, loc.address]) ?? []),
+        ])
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
@@ -1051,7 +1058,16 @@ export const App: React.FC = () => {
                   const reviewCount = data.reviews.filter((r) => r.subjectId === place.id).length;
                   const menuCount = data.subjects.filter((m) => m.parentPlaceId === place.id).length;
                   const visitCount = data.events.filter((e) => e.placeId === place.id).length;
+                  const placeLocations =
+                    place.locations && place.locations.length > 0
+                      ? place.locations
+                      : place.location
+                        ? [{ id: 'primary', address: place.location, sortOrder: 0 }]
+                        : [];
                   const statsParts: string[] = [];
+                  if (placeLocations.length > 1) {
+                    statsParts.push(`${placeLocations.length} locations`);
+                  }
                   if (menuCount > 0) {
                     statsParts.push(`${menuCount} ${menuCount === 1 ? 'menu item' : 'menu items'}`);
                   }
@@ -1083,18 +1099,37 @@ export const App: React.FC = () => {
                       }
                     >
                       {place.notes && <p>{place.notes}</p>}
-                      {place.location && getLocationHref(place.location) && (
+                      {placeLocations.length > 0 && (
                         <div className="link-pills-row">
-                          <a
-                            href={getLocationHref(place.location)!}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="entity-link-pill clickable"
-                            style={{ textDecoration: 'none' }}
-                          >
-                            <MapPin size={11} />
-                            {/^https?:\/\//i.test(place.location) ? 'Open map' : place.location}
-                          </a>
+                          {placeLocations.slice(0, 2).map((loc) => {
+                            const href = getLocationHref(loc.address);
+                            if (!href) return null;
+                            const labelText =
+                              loc.label ||
+                              (/^https?:\/\//i.test(loc.address) ? 'Open map' : loc.address);
+                            return (
+                              <a
+                                key={loc.id}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="entity-link-pill clickable"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                <MapPin size={11} />
+                                {labelText}
+                              </a>
+                            );
+                          })}
+                          {placeLocations.length > 2 && (
+                            <button
+                              type="button"
+                              className="entity-link-pill clickable"
+                              onClick={() => openSubjectDetail(place.id)}
+                            >
+                              +{placeLocations.length - 2} more
+                            </button>
+                          )}
                         </div>
                       )}
                       {statsParts.length > 0 && (
@@ -1194,46 +1229,60 @@ export const App: React.FC = () => {
                 </div>
 
                 <div className="card-grid">
-                  {unreviewedCatalogItems.map((item) => (
-                    <ContentCard
-                      key={item.id}
-                      typeLabel={getSubjectTypeLabel(item.kind)}
-                      dateLabel={item.date ? formatCalendarDate(item.date) : undefined}
-                      title={item.name}
-                      onTitleClick={() => openSubjectDetail(item.id)}
-                      tags={resolveTags(item.tagIds)}
-                      activeTagId={selectedTagId}
-                      onTagClick={handleTagClick}
-                      createdBy={item.createdBy}
-                      updatedBy={item.updatedBy}
-                      onEdit={() => setEditor({ kind: 'subject', existing: item })}
-                      onDelete={() =>
-                        setDeletePrompt({
-                          title: item.name,
-                          typeLabel: getSubjectTypeLabel(item.kind),
-                          onConfirm: () => deleteSubject(item.id),
-                        })
-                      }
-                    >
-                      {item.notes && <p>{item.notes}</p>}
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            setEditor({
-                              kind: 'review',
-                              defaultSubjectId: item.id,
-                              defaultSubjectName: item.name,
-                            })
-                          }
-                        >
-                          <Star size={12} />
-                          Add review
-                        </button>
-                      </div>
-                    </ContentCard>
-                  ))}
+                  {unreviewedCatalogItems.map((item) => {
+                    const isMovie = Boolean(
+                      item.posterPath ||
+                        item.tmdbId ||
+                        getSubjectReviewBucket(item.kind) === 'movies'
+                    );
+                    return (
+                      <ContentCard
+                        key={item.id}
+                        typeLabel={getSubjectTypeLabel(item.kind)}
+                        dateLabel={item.date ? formatCalendarDate(item.date) : undefined}
+                        title={formatTitleWithYear(item.name, item.releaseYear)}
+                        onTitleClick={() => openSubjectDetail(item.id)}
+                        tags={resolveTags(item.tagIds)}
+                        activeTagId={selectedTagId}
+                        onTagClick={handleTagClick}
+                        createdBy={item.createdBy}
+                        updatedBy={item.updatedBy}
+                        onEdit={() => setEditor({ kind: 'subject', existing: item })}
+                        onDelete={() =>
+                          setDeletePrompt({
+                            title: item.name,
+                            typeLabel: getSubjectTypeLabel(item.kind),
+                            onConfirm: () => deleteSubject(item.id),
+                          })
+                        }
+                      >
+                        <div className={isMovie ? 'flex items-start gap-3' : undefined}>
+                          {isMovie && (
+                            <MoviePoster posterPath={item.posterPath} title={item.name} size="sm" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            {item.notes && <p>{item.notes}</p>}
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  setEditor({
+                                    kind: 'review',
+                                    defaultSubjectId: item.id,
+                                    defaultSubjectName: item.name,
+                                  })
+                                }
+                              >
+                                <Star size={12} />
+                                Add review
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </ContentCard>
+                    );
+                  })}
                 </div>
               </section>
             )}
