@@ -1,6 +1,6 @@
 # Kari + Emi — Technical Architecture
 
-- **Status:** Proposed implementation design for the two-person MVP. Not implemented. Product and major stack choices are user-approved; reversible engineering defaults remain proposals.
+- **Status:** Architecture for the two-person MVP. The feature branch includes the React app, Supabase integration, schema, and Vercel workflow. Hosted setup and verification are pending. Product and major stack choices are approved. Reversible defaults marked as proposed remain open.
 - **Last updated:** 2026-12-06.
 
 ## Architecture
@@ -53,11 +53,11 @@ Every user-facing content card has an editable calendar date defaulting to the c
 - Validate that every member/person/subject/event/place relationship remains within the one fixed PairSpace.
 - Verify permissions for both allowed accounts, anonymous sessions, and a third authenticated account. The two allowed accounts can read/write shared data; the others cannot.
 - Supabase Free may pause a project after about a week of insufficient database activity. A paused project is unavailable until resumed in the Supabase dashboard. The user accepts this tradeoff; no paid plan is approved.
-- No data or application behavior is currently implemented. These are target constraints for implementation.
+- Card writes and their tag updates run in one PostgreSQL transaction. Deleting a card removes its tag associations and clears optional links from other cards.
 
 ## Implementation verification
 
-Before launch, verify RLS by table and operation for both members, anonymous access, and a third account; verify relationship spoofing is rejected; exercise password reset; and run the product journeys in the [product specification](product-spec.md). No application tests have been run because there is no implementation in this documentation task.
+Before launch, verify RLS by table and operation for both members, anonymous access, and a third account; verify relationship spoofing is rejected; exercise password reset; and run the product journeys in the [product specification](product-spec.md). Local CI covers the migration, two-member RLS, transactional card writes, and deletion behavior. Verify recovery email, account provisioning, and the Vercel deployment in the hosted environment. See the [setup instructions](../README.md#supabase-setup).
 
 ## Technical references
 

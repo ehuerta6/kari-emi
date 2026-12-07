@@ -1,6 +1,6 @@
 # Decision: Supabase Free and two-account access
 
-- **Status:** Approved future decision; not implemented.
+- **Status:** Approved. Auth and database access are implemented on the feature branch. Hosted setup and verification are pending.
 - **Date:** 2026-12-06
 - **Approval source:** The user explicitly accepted Supabase Free and limited access to Karina and Emi, preferring email and password.
 
@@ -20,7 +20,7 @@ The product is a private space for two people. Supabase provides the relational 
 
 - If Supabase pauses the project, the app is unavailable until someone resumes it from the dashboard. Supabase states that a paused project can be restored within one year; see its [project pausing documentation](https://supabase.com/docs/guides/platform/free-project-pausing).
 - Login alone does not restrict the app to two people. RLS must check the fixed member IDs on every exposed table.
-- This decision is future intent, not evidence that accounts, policies, or the backend are configured.
+- See the [setup instructions](../../README.md#supabase-setup) for hosted account provisioning and Auth settings.
 
 ## Canonical source
 

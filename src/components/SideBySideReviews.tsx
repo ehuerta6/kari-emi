@@ -1,0 +1,329 @@
+import React from 'react';
+import { ArrowUpRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useStore } from '../data/store';
+import {
+  SUBJECT_KIND_LABELS,
+  type EventRecord,
+  type MemberId,
+  type ReviewRecord,
+  type SubjectRecord,
+  type TagRecord,
+} from '../types/domain';
+import { formatCalendarDate } from '../utils/dates';
+import { HalfStarDisplay } from './HalfStarRating';
+import type { EditorState } from './EntityFormModal';
+
+export type ReviewCompareFilter = 'all' | 'both' | 'waiting' | 'missing_mine';
+
+interface SideBySideReviewsProps {
+  reviews: ReviewRecord[];
+  compareFilter: ReviewCompareFilter;
+  subjectMap: Map<string, SubjectRecord>;
+  eventMap: Map<string, EventRecord>;
+  resolveTags: (ids: string[]) => TagRecord[];
+  activeTagId: string | null;
+  onTagClick: (tagId: string) => void;
+  onOpenSubject: (subjectId: string) => void;
+  onOpenEditor: (editor: EditorState) => void;
+  onDeleteReview: (rev: ReviewRecord) => void;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
+  hideDetailsLink?: boolean;
+}
+
+interface ReviewGroup {
+  key: string;
+  subjectName: string;
+  subjectId?: string;
+  eventId?: string;
+  latestDate: string;
+  tagIds: string[];
+  kariReviews: ReviewRecord[];
+  emiReviews: ReviewRecord[];
+}
+
+function getComparisonSignal(
+  kariReviews: ReviewRecord[],
+  emiReviews: ReviewRecord[]
+): { label: string; tone: 'warm' | 'blue' } | null {
+  const kariRated = kariReviews.find((r) => typeof r.rating === 'number');
+  const emiRated = emiReviews.find((r) => typeof r.rating === 'number');
+  if (kariRated?.rating === undefined || emiRated?.rating === undefined) return null;
+
+  if (kariRated.rating >= 4 && emiRated.rating >= 4) {
+    return { label: 'Both loved it', tone: 'warm' };
+  }
+  if (Math.abs(kariRated.rating - emiRated.rating) >= 1.5) {
+    return { label: 'Split take', tone: 'blue' };
+  }
+  return null;
+}
+
+export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
+  reviews,
+  compareFilter,
+  subjectMap,
+  eventMap,
+  resolveTags,
+  activeTagId,
+  onTagClick,
+  onOpenSubject,
+  onOpenEditor,
+  onDeleteReview,
+  hasActiveFilters = false,
+  onClearFilters,
+  hideDetailsLink = false,
+}) => {
+  const { profiles, currentUserId } = useStore();
+  const groupMap = new Map<string, ReviewGroup>();
+
+  for (const rev of reviews) {
+    const key = rev.subjectId
+      ? `sub:${rev.subjectId}`
+      : `name:${rev.subjectName.trim().toLowerCase()}`;
+
+    let group = groupMap.get(key);
+    if (!group) {
+      group = {
+        key,
+        subjectName: rev.subjectName,
+        subjectId: rev.subjectId,
+        eventId: rev.eventId,
+        latestDate: rev.date,
+        tagIds: [...rev.tagIds],
+        kariReviews: [],
+        emiReviews: [],
+      };
+      groupMap.set(key, group);
+    } else {
+      if (rev.date > group.latestDate) group.latestDate = rev.date;
+      if (!group.eventId && rev.eventId) group.eventId = rev.eventId;
+      for (const tid of rev.tagIds) {
+        if (!group.tagIds.includes(tid)) group.tagIds.push(tid);
+      }
+    }
+
+    if (rev.authorId === 'kari') {
+      group.kariReviews.push(rev);
+    } else {
+      group.emiReviews.push(rev);
+    }
+  }
+
+  const allGroups = Array.from(groupMap.values()).sort((a, b) =>
+    b.latestDate.localeCompare(a.latestDate)
+  );
+
+  const groups = allGroups.filter((g) => {
+    const hasKari = g.kariReviews.length > 0;
+    const hasEmi = g.emiReviews.length > 0;
+    const hasBoth = hasKari && hasEmi;
+    if (compareFilter === 'both') return hasBoth;
+    if (compareFilter === 'waiting') return !hasBoth;
+    if (compareFilter === 'missing_mine') {
+      if (!currentUserId) return !hasBoth;
+      return currentUserId === 'kari' ? hasEmi && !hasKari : hasKari && !hasEmi;
+    }
+    return true;
+  });
+
+  if (groups.length === 0) {
+    const isCelebratory =
+      (compareFilter === 'missing_mine' || compareFilter === 'waiting') && !hasActiveFilters;
+
+    const message =
+      compareFilter === 'missing_mine'
+        ? `You're all caught up—no pending reviews waiting on ${
+            currentUserId ? profiles[currentUserId].name : 'you'
+          }.`
+        : compareFilter === 'both'
+          ? `No items have takes from both ${profiles.kari.name} and ${profiles.emi.name} yet.`
+          : compareFilter === 'waiting'
+            ? 'Both of you have weighed in on everything shown here.'
+            : 'No reviews match that filter.';
+
+    return (
+      <div
+        className={`empty-state ${isCelebratory ? 'empty-state-celebrate' : ''}`}
+        aria-live="polite"
+      >
+        {isCelebratory && <h3>All caught up!</h3>}
+        <p>{message}</p>
+        <div className="empty-state-actions">
+          {hasActiveFilters && onClearFilters && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
+              <RotateCcw size={12} />
+              Clear filters
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'review' })}
+          >
+            <Plus size={12} />
+            Write a review
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const renderMemberColumn = (
+    group: ReviewGroup,
+    memberId: MemberId,
+    memberReviews: ReviewRecord[]
+  ) => {
+    const memberName = profiles[memberId].name;
+    const initial = memberName[0]?.toUpperCase() ?? '?';
+
+    if (memberReviews.length === 0) {
+      return (
+        <div className={`sbs-col sbs-col-empty sbs-col-${memberId}`}>
+          <div className="sbs-col-header">
+            <div className="sbs-col-header-left">
+              <span className={`sbs-avatar-dot ${memberId}`} aria-hidden="true">
+                {initial}
+              </span>
+              <span className="sbs-member-name">{memberName}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm sbs-add-take-btn"
+            onClick={() =>
+              onOpenEditor({
+                kind: 'review',
+                defaultAuthorId: memberId,
+                defaultSubjectId: group.subjectId,
+                defaultSubjectName: group.subjectName,
+                defaultEventId: group.eventId,
+              })
+            }
+          >
+            <Plus size={12} />
+            Add {memberName}'s take
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className={`sbs-col sbs-col-${memberId}`}>
+        {memberReviews.map((rev, idx) => (
+          <div key={rev.id} className={idx > 0 ? 'sbs-multi-entry' : ''}>
+            <div className="sbs-col-header">
+              <div className="sbs-col-header-left">
+                <span className={`sbs-avatar-dot ${memberId}`} aria-hidden="true">
+                  {initial}
+                </span>
+                <span className="sbs-member-name">{memberName}</span>
+                <span className="sbs-col-date">{formatCalendarDate(rev.date)}</span>
+              </div>
+              <div className="card-actions reveal-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => onOpenEditor({ kind: 'review', existing: rev })}
+                  aria-label={`Edit ${memberName}'s review of ${rev.subjectName}`}
+                  title="Edit"
+                >
+                  <Pencil size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn danger"
+                  onClick={() => onDeleteReview(rev)}
+                  aria-label={`Delete ${memberName}'s review of ${rev.subjectName}`}
+                  title="Delete"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className="sbs-col-body">
+              <HalfStarDisplay rating={rev.rating} />
+              {rev.text && <p>{rev.text}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="card-stack">
+      {groups.map((group) => {
+        const linkedSub = group.subjectId ? subjectMap.get(group.subjectId) : undefined;
+        const linkedEvent = group.eventId ? eventMap.get(group.eventId) : undefined;
+        const groupTags = resolveTags(group.tagIds);
+        const signal = getComparisonSignal(group.kariReviews, group.emiReviews);
+
+        return (
+          <article key={group.key} className="content-card sbs-review-card">
+            <div className="sbs-card-header">
+              <div className="sbs-subject-block">
+                <div className="sbs-title-row">
+                  <h3 className="card-title">
+                    {linkedSub && !hideDetailsLink ? (
+                      <button
+                        type="button"
+                        className="card-title-btn"
+                        onClick={() => onOpenSubject(linkedSub.id)}
+                      >
+                        {group.subjectName}
+                      </button>
+                    ) : (
+                      group.subjectName
+                    )}
+                  </h3>
+                  {signal && (
+                    <span className={`sbs-consensus-pill ${signal.tone}`}>{signal.label}</span>
+                  )}
+                </div>
+                <div className="sbs-meta-line">
+                  {linkedSub && <span>{SUBJECT_KIND_LABELS[linkedSub.kind]}</span>}
+                  {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
+                  {linkedEvent && <span>{linkedEvent.title}</span>}
+                </div>
+              </div>
+
+              <div className="sbs-header-right">
+                {groupTags.length > 0 && (
+                  <div className="card-tags">
+                    {groupTags.map((tag) => (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        className={`tag-chip ${activeTagId === tag.id ? 'active' : ''}`}
+                        onClick={() => onTagClick(tag.id)}
+                      >
+                        #{tag.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {linkedSub && !hideDetailsLink && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => onOpenSubject(linkedSub.id)}
+                  >
+                    Details
+                    <ArrowUpRight size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sbs-columns">
+              {renderMemberColumn(group, 'kari', group.kariReviews)}
+              {renderMemberColumn(group, 'emi', group.emiReviews)}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+};

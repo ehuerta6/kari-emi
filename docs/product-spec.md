@@ -1,6 +1,6 @@
 # Kari + Emi — MVP Product Specification
 
-- **Status:** Draft for final approval. This describes intended behavior, not implemented functionality.
+- **Status:** MVP requirements. The app is implemented on the feature branch. Final approval of the draft proposals and hosted verification are pending.
 - **Users:** Kari and Emi only.
 - **Last updated:** 2026-12-06.
 
@@ -126,7 +126,7 @@ The MVP includes:
 
 ## Implementation decisions
 
-The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). These choices describe future implementation and do not imply that the application exists.
+The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). See the architecture for the current implementation and launch checks.
 
 ## Acceptance criteria
 
@@ -145,7 +145,7 @@ The approved stack and proposed technical defaults are described in the [Technic
 
 ## Verification
 
-After implementation, verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. These are planned checks; they have not been run.
+After implementation, verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify the complete hosted journeys before launch.
 
 ## Open decisions
 
@@ -153,4 +153,4 @@ After implementation, verify each content type's CRUD; event state transitions; 
 
 ## Review status
 
-The preceding Spanish design underwent independent product, security/architecture, specification, and implementation-readiness reviews. Their findings were reconciled in this English version. The English consolidation itself has not received a new independent review. P-12 and the exclusions/defaults labeled **Proposed** remain subject to final spec approval. No implementation has started.
+The preceding Spanish design underwent independent product, security/architecture, specification, and implementation-readiness reviews. Their findings were reconciled in this English version. The English consolidation itself has not received a new independent review. P-12 and the exclusions/defaults labeled **Proposed** remain subject to final spec approval.
