@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type {
   MemberId,
@@ -22,7 +22,15 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   defaultSubjectId = '',
   onClose,
 }) => {
-  const { data, profiles, currentUserId, preferenceCategories, createPreference, updatePreference } = useStore();
+  const {
+    data,
+    profiles,
+    currentUserId,
+    preferenceCategories,
+    createTaxonomy,
+    createPreference,
+    updatePreference,
+  } = useStore();
   const defaultSubject = defaultSubjectId
     ? data.subjects.find((s) => s.id === defaultSubjectId)
     : undefined;
@@ -31,6 +39,11 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
     existing?.personId ?? defaultPersonId ?? currentUserId ?? 'kari'
   );
   const [category, setCategory] = useState<PreferenceCategory>(existing?.category ?? 'other');
+  const [showNewCat, setShowNewCat] = useState(false);
+  const [newCatInput, setNewCatInput] = useState('');
+  const [addingCat, setAddingCat] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
+
   const [title, setTitle] = useState(existing?.title ?? '');
   const [subjectId, setSubjectId] = useState(existing?.subjectId ?? defaultSubjectId);
   const [subjectName, setSubjectName] = useState(
@@ -46,6 +59,25 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const handleAddCategory = async () => {
+    const clean = newCatInput.trim();
+    if (!clean || addingCat) return;
+    setAddingCat(true);
+    setCatError(null);
+    try {
+      const created = await createTaxonomy('preference_category', clean);
+      if (!created) {
+        setCatError('Could not add that category. Check your database migration or connection.');
+        return;
+      }
+      setCategory(created.slug);
+      setNewCatInput('');
+      setShowNewCat(false);
+    } finally {
+      setAddingCat(false);
+    }
+  };
 
   const submit = async () => {
     if (saving) return;
@@ -103,7 +135,20 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
           </select>
         </div>
         <div className="field">
-          <label htmlFor="pref-category">Category (optional)</label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="pref-category">Category (optional)</label>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm !min-h-0 !py-0.5 !px-1.5 text-[0.74rem]"
+              onClick={() => {
+                setShowNewCat((prev) => !prev);
+                setCatError(null);
+              }}
+            >
+              {showNewCat ? <X size={12} /> : <Plus size={12} />}
+              {showNewCat ? 'Cancel' : 'New'}
+            </button>
+          </div>
           <select
             id="pref-category"
             className="select"
@@ -118,6 +163,43 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
           </select>
         </div>
       </div>
+
+      {showNewCat && (
+        <div className="rounded-xl border border-border bg-surface-tint/60 p-2.5 flex flex-col gap-1.5">
+          <div className="inline-tag-add">
+            <input
+              type="text"
+              className="input"
+              value={newCatInput}
+              onChange={(e) => setNewCatInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleAddCategory();
+                }
+              }}
+              placeholder="New category (e.g. Skincare, Music)..."
+              aria-label="New category name"
+              disabled={addingCat}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleAddCategory()}
+              disabled={addingCat || !newCatInput.trim()}
+            >
+              <Plus size={14} />
+              Add
+            </button>
+          </div>
+          {catError && (
+            <p className="m-0 text-[0.76rem] text-danger" role="alert">
+              {catError}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="field">
         <label htmlFor="pref-title">Preference *</label>

@@ -26,6 +26,8 @@ import {
   getMonthYearKey,
 } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
+import { formatTitleWithYear } from '../lib/tmdb';
+import { MoviePoster } from './MoviePoster';
 import type { EditorState } from './EntityFormModal';
 
 export type TimelineItemFilter = 'all' | 'events' | 'movies' | 'places' | 'reviews';
@@ -78,7 +80,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   searchQuery = '',
   onClearFilters,
 }) => {
-  const { profiles, getSubjectTypeLabel } = useStore();
+  const { profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
 
   const entries: TimelineEntry[] = [];
   for (const ev of events) {
@@ -325,7 +327,15 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 const sub = entry.subject;
                 const linkedReviews = allReviews.filter((r) => r.subjectId === sub.id);
                 const tags = resolveTags(sub.tagIds);
-                const locHref = sub.location ? getLocationHref(sub.location) : null;
+                const isMovie = Boolean(
+                  sub.posterPath || sub.tmdbId || getSubjectReviewBucket(sub.kind) === 'movies'
+                );
+                const placeLocations =
+                  sub.locations && sub.locations.length > 0
+                    ? sub.locations
+                    : sub.location
+                      ? [{ id: 'primary', address: sub.location, sortOrder: 0 }]
+                      : [];
                 nodeDay = formatTimelineNodeDate(sub.date);
 
                 cardElement = (
@@ -371,30 +381,54 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
-                    <h3 className="card-title">
-                      <button
-                        type="button"
-                        className="card-title-btn"
-                        onClick={() => onOpenSubject(sub.id)}
-                      >
-                        {sub.name}
-                      </button>
-                    </h3>
-                    {sub.notes && <p className="vtimeline-notes">{sub.notes}</p>}
-
-                    {(locHref || linkedReviews.length > 0) && (
-                      <div className="link-pills-row">
-                        {locHref && (
-                          <a
-                            href={locHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="entity-link-pill clickable"
-                            style={{ textDecoration: 'none' }}
+                    <div className={isMovie ? 'flex items-start gap-3' : undefined}>
+                      {isMovie && (
+                        <MoviePoster posterPath={sub.posterPath} title={sub.name} size="sm" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <h3 className="card-title">
+                          <button
+                            type="button"
+                            className="card-title-btn"
+                            onClick={() => onOpenSubject(sub.id)}
                           >
-                            <MapPin size={11} />
-                            {/^https?:\/\//i.test(sub.location ?? '') ? 'Open map' : sub.location}
-                          </a>
+                            {formatTitleWithYear(sub.name, sub.releaseYear)}
+                          </button>
+                        </h3>
+                        {sub.notes && <p className="vtimeline-notes">{sub.notes}</p>}
+                      </div>
+                    </div>
+
+                    {(placeLocations.length > 0 || linkedReviews.length > 0) && (
+                      <div className="link-pills-row">
+                        {placeLocations.slice(0, 2).map((loc) => {
+                          const href = getLocationHref(loc.address);
+                          if (!href) return null;
+                          const labelText =
+                            loc.label ||
+                            (/^https?:\/\//i.test(loc.address) ? 'Open map' : loc.address);
+                          return (
+                            <a
+                              key={loc.id}
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="entity-link-pill clickable"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <MapPin size={11} />
+                              {labelText}
+                            </a>
+                          );
+                        })}
+                        {placeLocations.length > 2 && (
+                          <button
+                            type="button"
+                            className="entity-link-pill clickable"
+                            onClick={() => onOpenSubject(sub.id)}
+                          >
+                            +{placeLocations.length - 2} more
+                          </button>
                         )}
                         {linkedReviews.map((rev) => (
                           <span key={rev.id} className="entity-link-pill">
@@ -425,6 +459,12 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               } else {
                 const rev = entry.review;
                 const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
+                const isMovieReview = Boolean(
+                  linkedSub &&
+                    (linkedSub.posterPath ||
+                      linkedSub.tmdbId ||
+                      getSubjectReviewBucket(linkedSub.kind) === 'movies')
+                );
                 const tags = resolveTags(rev.tagIds);
                 nodeDay = formatTimelineNodeDate(rev.date);
 
@@ -457,26 +497,37 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="card-title">
-                        {linkedSub ? (
-                          <button
-                            type="button"
-                            className="card-title-btn"
-                            onClick={() => onOpenSubject(linkedSub.id)}
-                          >
-                            {rev.subjectName}
-                          </button>
-                        ) : (
-                          rev.subjectName
-                        )}
-                      </h3>
-                      {rev.rating !== undefined && (
-                        <span className="status-badge done">{rev.rating.toFixed(1)} ★</span>
+                    <div className={isMovieReview ? 'flex items-start gap-2.5' : undefined}>
+                      {isMovieReview && linkedSub && (
+                        <MoviePoster
+                          posterPath={linkedSub.posterPath}
+                          title={linkedSub.name}
+                          size="xs"
+                        />
                       )}
-                    </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="card-title">
+                            {linkedSub ? (
+                              <button
+                                type="button"
+                                className="card-title-btn"
+                                onClick={() => onOpenSubject(linkedSub.id)}
+                              >
+                                {formatTitleWithYear(rev.subjectName, linkedSub.releaseYear)}
+                              </button>
+                            ) : (
+                              rev.subjectName
+                            )}
+                          </h3>
+                          {rev.rating !== undefined && (
+                            <span className="status-badge done">{rev.rating.toFixed(1)} ★</span>
+                          )}
+                        </div>
 
-                    {rev.text && <p className="vtimeline-notes">{rev.text}</p>}
+                        {rev.text && <p className="vtimeline-notes">{rev.text}</p>}
+                      </div>
+                    </div>
 
                     {tags.length > 0 && (
                       <div className="card-tags">

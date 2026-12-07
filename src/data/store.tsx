@@ -8,6 +8,7 @@ import {
   type EventRecord,
   type MemberId,
   type MemberProfile,
+  type PlaceLocation,
   type PreferenceCategory,
   type PreferenceRecord,
   type ReviewBucket,
@@ -17,6 +18,7 @@ import {
   type TagRecord,
   type TaxonomyGroupKey,
   type TaxonomyRecord,
+  type TmdbMediaType,
   type WishlistRecord,
   type WishlistStatus,
 } from '../types/domain';
@@ -26,11 +28,33 @@ import { INITIAL_MOCK_DATA } from './mockData';
 import { createSessionLoadScope } from './sessionLoadScope';
 import { applyTagChange } from './tagChanges';
 
-const STORAGE_KEY = 'kari_emi_mvp_data_en_v5';
+const STORAGE_KEY = 'kari_emi_mvp_data_en_v6';
 const SESSION_KEY = 'kari_emi_mvp_session_v1';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function normalizePlaceLocations(
+  locations?: PlaceLocation[],
+  fallbackLocation?: string
+): PlaceLocation[] {
+  if (Array.isArray(locations)) {
+    return locations
+      .map((loc) => ({
+        id: loc.id?.trim() || uid('loc'),
+        label: loc.label?.trim() || undefined,
+        address: loc.address.trim(),
+        sortOrder: loc.sortOrder,
+      }))
+      .filter((loc) => loc.address.length > 0)
+      .map((loc, idx) => ({ ...loc, sortOrder: idx }));
+  }
+  const cleanFallback = fallbackLocation?.trim();
+  if (cleanFallback) {
+    return [{ id: uid('loc'), address: cleanFallback, sortOrder: 0 }];
+  }
+  return [];
 }
 
 function loadLocalMockData(): AppDataState {
@@ -188,6 +212,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       wishlistRes,
       entityTagsRes,
       taxonomiesRes,
+      placeLocationsRes,
     ] = await Promise.all([
       supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
       supabase.from('tags').select('id, name').order('name'),
@@ -198,6 +223,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from('wishlist').select('*').order('updated_at', { ascending: false }),
       supabase.from('entity_tags').select('entity_type, entity_id, tag_id'),
       supabase.from('app_taxonomies').select('*').order('sort_order', { ascending: true }),
+      supabase.from('place_locations').select('*').order('sort_order', { ascending: true }),
     ]);
 
     if (!isCurrent()) return false;
@@ -260,24 +286,55 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }))
         : DEFAULT_TAXONOMIES;
 
+    const locationsBySubject = new Map<string, PlaceLocation[]>();
+    if (!placeLocationsRes.error && placeLocationsRes.data) {
+      for (const row of placeLocationsRes.data) {
+        const list = locationsBySubject.get(row.subject_id) ?? [];
+        list.push({
+          id: row.id,
+          label: row.label ?? undefined,
+          address: row.address,
+          sortOrder: Number(row.sort_order ?? list.length),
+        });
+        locationsBySubject.set(row.subject_id, list);
+      }
+    }
+
     setData({
       profiles: remoteProfiles,
       taxonomies: remoteTaxonomies,
       tags: (tagsRes.data ?? []).map((t) => ({ id: t.id, name: t.name })),
-      subjects: (subjectsRes.data ?? []).map((s) => ({
-        id: s.id,
-        name: s.name,
-        kind: s.kind as SubjectKind,
-        parentPlaceId: s.parent_place_id ?? undefined,
-        location: s.location ?? undefined,
-        notes: s.notes ?? undefined,
-        date: s.date ?? undefined,
-        tagIds: tagLookup.get(`subject:${s.id}`) ?? [],
-        createdBy: s.created_by as MemberId,
-        updatedBy: s.updated_by as MemberId,
-        createdAt: s.created_at,
-        updatedAt: s.updated_at,
-      })),
+      subjects: (subjectsRes.data ?? []).map((s) => {
+        const childLocations = locationsBySubject.get(s.id);
+        const locations =
+          childLocations && childLocations.length > 0
+            ? childLocations
+            : s.kind === 'place' && s.location
+              ? [{ id: `loc-${s.id}-0`, address: s.location, sortOrder: 0 }]
+              : undefined;
+        return {
+          id: s.id,
+          name: s.name,
+          kind: s.kind as SubjectKind,
+          parentPlaceId: s.parent_place_id ?? undefined,
+          location: locations?.[0]?.address ?? s.location ?? undefined,
+          locations,
+          tmdbId: s.tmdb_id !== null && s.tmdb_id !== undefined ? Number(s.tmdb_id) : undefined,
+          tmdbMediaType: (s.tmdb_media_type as TmdbMediaType | null) ?? undefined,
+          releaseYear:
+            s.release_year !== null && s.release_year !== undefined
+              ? Number(s.release_year)
+              : undefined,
+          posterPath: s.poster_path ?? undefined,
+          notes: s.notes ?? undefined,
+          date: s.date ?? undefined,
+          tagIds: tagLookup.get(`subject:${s.id}`) ?? [],
+          createdBy: s.created_by as MemberId,
+          updatedBy: s.updated_by as MemberId,
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+        };
+      }),
       events: (eventsRes.data ?? []).map((e) => ({
         id: e.id,
         title: e.title,
@@ -436,6 +493,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const result = await request;
       if (!result.error && (!requireRow || result.data !== null)) return result;
+      const errObj = result.error as { code?: string; message?: string } | null;
+      if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
+        setSyncError(
+          'Database schema needs the latest Supabase migration applied before saving this change.'
+        );
+        return null;
+      }
     } catch {
       // Network failures can reject outright depending on the client.
     }
@@ -710,8 +774,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const createSubject: StoreContextValue['createSubject'] = async (input) => {
     const now = new Date().toISOString();
     const who = actor();
+    const normalizedLocations =
+      input.kind === 'place'
+        ? normalizePlaceLocations(input.locations, input.location)
+        : [];
     const next: SubjectRecord = {
       ...input,
+      location: input.kind === 'place' ? (normalizedLocations[0]?.address ?? undefined) : undefined,
+      locations:
+        input.kind === 'place' && normalizedLocations.length > 0 ? normalizedLocations : undefined,
       id: uid('sub'),
       createdBy: who,
       updatedBy: who,
@@ -727,6 +798,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           kind: next.kind,
           parent_place_id: next.parentPlaceId ?? null,
           location: next.location ?? null,
+          tmdb_id: next.tmdbId ?? null,
+          tmdb_media_type: next.tmdbMediaType ?? null,
+          release_year: next.releaseYear ?? null,
+          poster_path: next.posterPath ?? null,
           notes: next.notes ?? null,
           date: next.date ?? null,
         },
@@ -736,6 +811,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ) {
       return null;
     }
+    if (supabase && next.kind === 'place' && normalizedLocations.length > 0) {
+      await writeRemote(
+        supabase.rpc('sync_place_locations', {
+          p_subject_id: next.id,
+          p_locations: normalizedLocations.map((loc, idx) => ({
+            id: loc.id,
+            label: loc.label ?? null,
+            address: loc.address,
+            sort_order: idx,
+          })),
+        })
+      );
+    }
     setData((prev) => ({ ...prev, subjects: [next, ...prev.subjects] }));
     return next;
   };
@@ -743,18 +831,49 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateSubject: StoreContextValue['updateSubject'] = async (id, patch) => {
     const now = new Date().toISOString();
     const who = actor();
+    const normalizedPatch: Partial<Omit<SubjectRecord, 'id' | 'createdBy' | 'createdAt'>> = {
+      ...patch,
+    };
+    let syncedLocations: PlaceLocation[] | null = null;
+    if ('locations' in patch) {
+      syncedLocations = normalizePlaceLocations(patch.locations, patch.location);
+      normalizedPatch.locations = syncedLocations.length > 0 ? syncedLocations : undefined;
+      normalizedPatch.location = syncedLocations[0]?.address ?? undefined;
+    }
+
     const dbPatch: Record<string, unknown> = {};
-    if (patch.name !== undefined) dbPatch.name = patch.name;
-    if (patch.kind !== undefined) dbPatch.kind = patch.kind;
-    if ('parentPlaceId' in patch) dbPatch.parent_place_id = patch.parentPlaceId ?? null;
-    if ('location' in patch) dbPatch.location = patch.location ?? null;
-    if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
-    if ('date' in patch) dbPatch.date = patch.date ?? null;
-    if (!(await saveRemoteCard('subject', id, dbPatch, patch.tagIds))) return false;
+    if (normalizedPatch.name !== undefined) dbPatch.name = normalizedPatch.name;
+    if (normalizedPatch.kind !== undefined) dbPatch.kind = normalizedPatch.kind;
+    if ('parentPlaceId' in normalizedPatch)
+      dbPatch.parent_place_id = normalizedPatch.parentPlaceId ?? null;
+    if ('location' in normalizedPatch) dbPatch.location = normalizedPatch.location ?? null;
+    if ('tmdbId' in normalizedPatch) dbPatch.tmdb_id = normalizedPatch.tmdbId ?? null;
+    if ('tmdbMediaType' in normalizedPatch)
+      dbPatch.tmdb_media_type = normalizedPatch.tmdbMediaType ?? null;
+    if ('releaseYear' in normalizedPatch)
+      dbPatch.release_year = normalizedPatch.releaseYear ?? null;
+    if ('posterPath' in normalizedPatch) dbPatch.poster_path = normalizedPatch.posterPath ?? null;
+    if ('notes' in normalizedPatch) dbPatch.notes = normalizedPatch.notes ?? null;
+    if ('date' in normalizedPatch) dbPatch.date = normalizedPatch.date ?? null;
+    if (!(await saveRemoteCard('subject', id, dbPatch, normalizedPatch.tagIds))) return false;
+    if (supabase && syncedLocations !== null) {
+      const synced = await writeRemote(
+        supabase.rpc('sync_place_locations', {
+          p_subject_id: id,
+          p_locations: syncedLocations.map((loc, idx) => ({
+            id: loc.id,
+            label: loc.label ?? null,
+            address: loc.address,
+            sort_order: idx,
+          })),
+        })
+      );
+      if (!synced) return false;
+    }
     setData((prev) => ({
       ...prev,
       subjects: prev.subjects.map((s) =>
-        s.id === id ? { ...s, ...patch, updatedBy: who, updatedAt: now } : s
+        s.id === id ? { ...s, ...normalizedPatch, updatedBy: who, updatedAt: now } : s
       ),
     }));
     return true;
@@ -1087,15 +1206,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ) => {
     const cleanLabel = rawLabel.trim();
     if (!cleanLabel) return null;
-    const baseSlug = cleanLabel
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
-    if (!baseSlug) return null;
 
     const existingGroup = taxonomies.filter((t) => t.groupKey === groupKey);
+    const duplicate = existingGroup.find(
+      (t) => t.label.trim().toLowerCase() === cleanLabel.toLowerCase()
+    );
+    if (duplicate) return duplicate;
+
+    const baseSlug =
+      cleanLabel
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '') || `custom_${Date.now().toString(36)}`;
+
     let slug = baseSlug;
     let suffix = 2;
     while (existingGroup.some((t) => t.slug === slug)) {

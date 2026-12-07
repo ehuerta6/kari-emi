@@ -120,6 +120,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingTaxLabel, setEditingTaxLabel] = useState('');
   const [editingTaxBucket, setEditingTaxBucket] = useState<ReviewBucket>('other');
   const [taxBusy, setTaxBusy] = useState(false);
+  const [taxError, setTaxError] = useState<string | null>(null);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
@@ -217,12 +218,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!newSubjectTypeLabel.trim() || taxBusy) return;
     setTaxBusy(true);
+    setTaxError(null);
     try {
       const created = await createTaxonomy('subject_kind', newSubjectTypeLabel, newSubjectTypeBucket);
       if (created) {
         setNewSubjectTypeLabel('');
         setNewSubjectTypeBucket('other');
         onToast(`Added type “${created.label}”`);
+      } else {
+        setTaxError('Could not save that type. Make sure the latest Supabase migrations are applied.');
       }
     } finally {
       setTaxBusy(false);
@@ -233,11 +237,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!newPrefCatLabel.trim() || taxBusy) return;
     setTaxBusy(true);
+    setTaxError(null);
     try {
       const created = await createTaxonomy('preference_category', newPrefCatLabel);
       if (created) {
         setNewPrefCatLabel('');
         onToast(`Added category “${created.label}”`);
+      } else {
+        setTaxError('Could not save that category. Make sure the latest Supabase migrations are applied.');
       }
     } finally {
       setTaxBusy(false);
@@ -871,7 +878,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="text"
                   className="input !py-1.5 !px-3 !w-48 !rounded-full text-[0.84rem]"
                   value={newPrefCatLabel}
-                  onChange={(e) => setNewPrefCatLabel(e.target.value)}
+                  onChange={(e) => {
+                    setNewPrefCatLabel(e.target.value);
+                    if (taxError) setTaxError(null);
+                  }}
                   placeholder="New category..."
                   aria-label="New preference category name"
                 />
@@ -884,6 +894,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Add category
                 </button>
               </form>
+              {taxError && (
+                <div className="form-error" role="alert">
+                  {taxError}
+                </div>
+              )}
             </div>
 
             <div className="compact-list">
