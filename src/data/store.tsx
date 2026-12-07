@@ -17,6 +17,8 @@ import {
 import { isLocalDemoMode, supabase } from '../lib/supabase';
 import { getTodayLocalDate } from '../utils/dates';
 import { INITIAL_MOCK_DATA } from './mockData';
+import { createSessionLoadScope } from './sessionLoadScope';
+import { applyTagChange } from './tagChanges';
 
 const STORAGE_KEY = 'kari_emi_mvp_data_en_v5';
 const SESSION_KEY = 'kari_emi_mvp_session_v1';
@@ -57,12 +59,6 @@ function loadLocalSession(): MemberId | null {
 export const PASSWORD_RESET_PATH = '/reset-password';
 
 type EntityTagType = 'event' | 'subject' | 'review' | 'preference' | 'wishlist';
-
-function remapTagIds(tagIds: string[], fromId: string, toId: string): string[] {
-  if (!tagIds.includes(fromId)) return tagIds;
-  const next = tagIds.map((id) => (id === fromId ? toId : id));
-  return Array.from(new Set(next));
-}
 
 export interface StoreContextValue {
   data: AppDataState;
@@ -148,13 +144,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentUserId, setCurrentUserId] = useState<MemberId | null>(loadLocalSession);
   const [authLoading, setAuthLoading] = useState<boolean>(Boolean(supabase));
   const [dataLoading, setDataLoading] = useState<boolean>(false);
+  const [sessionLoads] = useState(createSessionLoadScope);
   const [recoveringPassword, setRecoveringPassword] = useState(
     () => window.location.pathname === PASSWORD_RESET_PATH
   );
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const loadRemoteData = useCallback(async (authUserId: string, isCurrent: () => boolean) => {
-    if (!supabase) return false;
+    if (!supabase || !isCurrent()) return false;
     setSyncError(null);
 
     const [
@@ -314,7 +311,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     let active = true;
-    let request = 0;
     let loadingOrLoadedId: string | undefined;
     let pending: number | undefined;
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
@@ -323,25 +319,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const userId = session?.user.id;
       if (!userId) {
-        ++request;
+        sessionLoads.invalidate();
         window.clearTimeout(pending);
         loadingOrLoadedId = undefined;
         setCurrentUserId(null);
         setData(loadLocalMockData());
         setAuthLoading(false);
+        setDataLoading(false);
         return;
       }
       if (userId === loadingOrLoadedId) return;
 
       loadingOrLoadedId = userId;
-      const task = ++request;
+      sessionLoads.invalidate();
+      const isCurrent = sessionLoads.capture();
       window.clearTimeout(pending);
       setCurrentUserId(null);
       setData(loadLocalMockData());
       setAuthLoading(true);
       setDataLoading(true);
       pending = window.setTimeout(async () => {
-        const isCurrent = () => active && task === request;
         try {
           if (!(await loadRemoteData(userId, isCurrent)) && isCurrent()) {
             loadingOrLoadedId = undefined;
@@ -362,10 +359,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     return () => {
       active = false;
+      sessionLoads.invalidate();
       window.clearTimeout(pending);
       listener.subscription.unsubscribe();
     };
-  }, [loadRemoteData]);
+  }, [loadRemoteData, sessionLoads]);
 
   // Persist local mock data ONLY in local dev mode
   useEffect(() => {
@@ -390,20 +388,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [currentUserId]);
 
-  const writeRemote = async (
-    request: PromiseLike<{ error: unknown; data: unknown }>,
+  const writeRemoteResult = async <T,>(
+    request: PromiseLike<{ error: unknown; data: T }>,
     requireRow = false
-  ): Promise<boolean> => {
+  ): Promise<{ error: unknown; data: T } | null> => {
     setSyncError(null);
     try {
-      const { error, data: result } = await request;
-      if (!error && (!requireRow || result !== null)) return true;
+      const result = await request;
+      if (!result.error && (!requireRow || result.data !== null)) return result;
     } catch {
       // Network failures can reject outright depending on the client.
     }
     setSyncError('That change could not be saved. Check your connection and try again.');
-    return false;
+    return null;
   };
+
+  const writeRemote = async (
+    request: PromiseLike<{ error: unknown; data: unknown }>,
+    requireRow = false
+  ) => (await writeRemoteResult(request, requireRow)) !== null;
 
   const saveRemoteCard = (
     type: EntityTagType,
@@ -562,22 +565,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshData = useCallback(async () => {
     if (dataLoading) return;
+    const isCurrent = sessionLoads.capture();
     setDataLoading(true);
     try {
       if (supabase) {
         const { data: sessionRes } = await supabase.auth.getSession();
-        const uidStr = sessionRes.session?.user.id;
-        if (uidStr) {
-          await loadRemoteData(uidStr, () => true);
-        }
+        const userId = sessionRes.session?.user.id;
+        if (userId && isCurrent()) await loadRemoteData(userId, isCurrent);
       } else if (isLocalDemoMode) {
         await new Promise((resolve) => window.setTimeout(resolve, 260));
         setData(loadLocalMockData());
       }
+    } catch {
+      if (isCurrent()) setSyncError('Could not refresh your shared cards. Try again.');
     } finally {
-      setDataLoading(false);
+      if (isCurrent()) setDataLoading(false);
     }
-  }, [dataLoading, loadRemoteData]);
+  }, [dataLoading, loadRemoteData, sessionLoads]);
 
   const resetDemoData = () => {
     if (!isLocalDemoMode) return;
@@ -938,50 +942,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const clean = rawName.trim().toLowerCase().replace(/^#+/, '');
     if (!clean) return { ok: false };
 
-    const collision = data.tags.find((t) => t.id !== id && t.name.toLowerCase() === clean);
-
+    let savedId = id;
     if (supabase) {
-      const ok = await writeRemote(
+      const isCurrent = sessionLoads.capture();
+      const result = await writeRemoteResult(
         supabase.rpc('rename_or_merge_tag', {
           source_tag_id: id,
           new_name: clean,
-        })
+        }),
+        true
       );
-      if (!ok) return { ok: false };
+      if (!isCurrent() || typeof result?.data !== 'string') return { ok: false };
+      savedId = result.data;
+    } else {
+      savedId = data.tags.find((tag) => tag.id !== id && tag.name.toLowerCase() === clean)?.id ?? id;
     }
 
-    if (collision) {
-      // Merge `id` into `collision.id` across every tagged entity (cascade + deduplicate)
-      setData((prev) => ({
-        ...prev,
-        tags: prev.tags.filter((t) => t.id !== id),
-        events: prev.events.map((e) => ({ ...e, tagIds: remapTagIds(e.tagIds, id, collision.id) })),
-        subjects: prev.subjects.map((s) => ({
-          ...s,
-          tagIds: remapTagIds(s.tagIds, id, collision.id),
-        })),
-        reviews: prev.reviews.map((r) => ({
-          ...r,
-          tagIds: remapTagIds(r.tagIds, id, collision.id),
-        })),
-        preferences: prev.preferences.map((p) => ({
-          ...p,
-          tagIds: remapTagIds(p.tagIds, id, collision.id),
-        })),
-        wishlist: prev.wishlist.map((w) => ({
-          ...w,
-          tagIds: remapTagIds(w.tagIds, id, collision.id),
-        })),
-      }));
-      return { ok: true, mergedInto: collision.name };
-    }
-
-    // Rename in place: every card stores `tag.id`, so the new name cascades automatically everywhere
-    setData((prev) => ({
-      ...prev,
-      tags: prev.tags.map((t) => (t.id === id ? { ...t, name: clean } : t)),
-    }));
-    return { ok: true };
+    setData((prev) => applyTagChange(prev, id, { id: savedId, name: clean }));
+    return savedId === id ? { ok: true } : { ok: true, mergedInto: clean };
   };
 
   const deleteTag: StoreContextValue['deleteTag'] = async (id) => {

@@ -126,7 +126,7 @@ export const App: React.FC = () => {
   const [reviewCategoryFilter, setReviewCategoryFilter] = useState<ReviewCategoryFilter>('all');
   const [timelineFilter, setTimelineFilter] = useState<TimelineItemFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
   const [showTagDrawer, setShowTagDrawer] = useState(false);
   const [quickPlanTitle, setQuickPlanTitle] = useState('');
   const [addingPlan, setAddingPlan] = useState(false);
@@ -213,6 +213,7 @@ export const App: React.FC = () => {
   }, [editor, showTagsModal, showGlobalSearch, deletePrompt]);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
+  const selectedTagId = tagFilterId && tagMap.has(tagFilterId) ? tagFilterId : null;
   const subjectMap = useMemo(() => new Map(data.subjects.map((s) => [s.id, s])), [data.subjects]);
   const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e])), [data.events]);
 

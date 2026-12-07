@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(17);
+select plan(21);
 
 -- Isolated fixtures. The transaction rolls back the accounts and cards.
 insert into auth.users (id) values
@@ -41,13 +41,33 @@ $$, 'P0001', null, 'A member cannot change their account identity');
 select throws_ok($$
   update public.events set created_by = 'emi', updated_by = 'emi' where id = 'test-event'
 $$, 'P0001', null, 'A member cannot change the creator on a shared card');
-select lives_ok($$
+select throws_ok($$
   select public.save_card('event', 'test-event', '{"status":"done"}')
-$$, 'Emi can mark the shared event done');
+$$, '23514', null, 'Completing an undated event requires supplying a date');
+select lives_ok($$
+  select public.save_card('event', 'test-event', '{"status":"done","date":"2026-12-06"}')
+$$, 'Emi can mark the shared event done with a date');
 select is((select updated_by from public.events where id = 'test-event'), 'emi', 'The edit records Emi as the last editor');
 delete from public.events where id = 'test-event';
 select is((select count(*) from public.entity_tags where entity_id = 'test-event'), 0::bigint, 'Deleting the event clears only its tag associations');
 select is((select event_id from public.reviews where id = 'test-review'), null::text, 'The linked review remains and its event link is cleared');
+
+insert into public.tags (id, name) values ('test-tag-target', 'test-tag-target');
+select is(
+  public.rename_or_merge_tag('test-tag', 'test-tag-target'),
+  'test-tag-target',
+  'An existing tag name returns the surviving tag ID'
+);
+select is(
+  (select tag_id from public.entity_tags where entity_id = 'test-review'),
+  'test-tag-target',
+  'Tag merges carry associations over to the surviving tag'
+);
+select is(
+  (select count(*) from public.tags where id = 'test-tag'),
+  0::bigint,
+  'The merged source tag is removed'
+);
 
 set local request.jwt.claim.sub = '03333333-3333-4333-8333-333333333333';
 select is((select count(*) from public.reviews), 0::bigint, 'A third account cannot see reviews');
