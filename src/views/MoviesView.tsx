@@ -1,17 +1,25 @@
 import React from 'react';
-import { Bookmark, Check, Dices, Film, Plus, RotateCcw, Star } from 'lucide-react';
+import {
+  Bookmark,
+  Check,
+  Dices,
+  Film,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import type {
   MemberId,
   MemberProfile,
   ReviewRecord,
   SubjectRecord,
   TagRecord,
-  TryStatus,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
-import { getLatestReviewByAuthor } from '../utils/subjects';
+import { computeSubjectRatingSummary, type MovieSortMode } from '../utils/catalogSort';
 import { formatTitleWithYear } from '../lib/tmdb';
-import { ContentCard } from '../components/ContentCard';
 import { MoviePoster } from '../components/MoviePoster';
 import type { EditorState } from '../components/EntityFormModal';
 
@@ -31,6 +39,8 @@ interface MoviesViewProps {
   watchedCount: number;
   tryFilter: MovieTryFilter;
   onTryFilterChange: (next: MovieTryFilter) => void;
+  sortMode: MovieSortMode;
+  onSortModeChange: (next: MovieSortMode) => void;
   allReviews: ReviewRecord[];
   profiles: Record<MemberId, MemberProfile>;
   getSubjectTypeLabel: (slug: string) => string;
@@ -44,7 +54,6 @@ interface MoviesViewProps {
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteSubject: (id: string) => Promise<boolean>;
-  onToggleTryStatus: (subject: SubjectRecord, nextStatus: TryStatus) => Promise<void>;
   onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
 }
@@ -56,6 +65,8 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   watchedCount,
   tryFilter,
   onTryFilterChange,
+  sortMode,
+  onSortModeChange,
   allReviews,
   profiles,
   getSubjectTypeLabel,
@@ -69,7 +80,6 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   onOpenEditor,
   onRequestDelete,
   onDeleteSubject,
-  onToggleTryStatus,
   onOpenDatePicker,
   toolbar,
 }) => {
@@ -101,48 +111,66 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
         </div>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-1.5 mb-2.5"
-        role="group"
-        aria-label="Filter movies by watch status"
-      >
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'all' ? 'active' : ''}`}
-          aria-pressed={tryFilter === 'all'}
-          onClick={() => onTryFilterChange('all')}
+      {/* Unified filter + sort bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter movies by status"
         >
-          All ({allMoviesCount})
-        </button>
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'want_to_try' ? 'active' : ''}`}
-          aria-pressed={tryFilter === 'want_to_try'}
-          onClick={() => onTryFilterChange('want_to_try')}
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'all' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'all'}
+            onClick={() => onTryFilterChange('all')}
+          >
+            All ({allMoviesCount})
+          </button>
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'want_to_try' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'want_to_try'}
+            onClick={() => onTryFilterChange('want_to_try')}
+          >
+            Watchlist ({watchlistCount})
+          </button>
+          <button
+            type="button"
+            className={`tag-chip ${tryFilter === 'tried' ? 'active' : ''}`}
+            aria-pressed={tryFilter === 'tried'}
+            onClick={() => onTryFilterChange('tried')}
+          >
+            Watched ({watchedCount})
+          </button>
+        </div>
+
+        <select
+          className="select compact-select"
+          aria-label="Sort movies"
+          value={sortMode}
+          onChange={(e) => onSortModeChange(e.target.value as MovieSortMode)}
         >
-          Watchlist ({watchlistCount})
-        </button>
-        <button
-          type="button"
-          className={`tag-chip ${tryFilter === 'tried' ? 'active' : ''}`}
-          aria-pressed={tryFilter === 'tried'}
-          onClick={() => onTryFilterChange('tried')}
-        >
-          Watched ({watchedCount})
-        </button>
+          <option value="recent">Recently added</option>
+          <option value="highest_rated">Highest rated</option>
+          <option value="release_year">Release year</option>
+          <option value="az">A–Z</option>
+        </select>
       </div>
 
       {toolbar}
 
       {movies.length === 0 ? (
         <div className="empty-state" aria-live="polite">
+          <div className="empty-state-icon" aria-hidden="true">
+            <Film size={18} />
+          </div>
           <h3>{hasActiveFilters ? 'No matching movies' : 'No movies or shows yet'}</h3>
           <p>
             {searchQuery.trim()
-              ? `No movies or shows matched “${searchQuery.trim()}”.`
+              ? `Nothing matched “${searchQuery.trim()}”.`
               : tryFilter === 'want_to_try'
-                ? 'Your watchlist is empty. Search a title on TMDB and save it to Watchlist!'
-                : 'Track movies and shows you watched together or want to watch next.'}
+                ? 'Your watchlist is empty. Search TMDB to save something for next time.'
+                : 'Keep track of movies and shows you watched or want to watch.'}
           </p>
           <div className="empty-state-actions">
             {hasActiveFilters && (
@@ -175,9 +203,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
       ) : (
         <div className="card-grid">
           {movies.map((movie) => {
-            const movieReviews = allReviews.filter((r) => r.subjectId === movie.id);
-            const kariReview = getLatestReviewByAuthor(movieReviews, 'kari');
-            const emiReview = getLatestReviewByAuthor(movieReviews, 'emi');
+            const summary = computeSubjectRatingSummary(movie.id, allReviews);
             const isWatchlist = movie.tryStatus === 'want_to_try';
             const typeLabel =
               movie.tmdbMediaType === 'tv'
@@ -185,59 +211,114 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                 : movie.tmdbMediaType === 'movie'
                   ? 'Movie'
                   : getSubjectTypeLabel(movie.kind);
-
-            const ratingParts: string[] = [];
-            if (kariReview?.rating !== undefined) {
-              ratingParts.push(`${profiles.kari.name} ${kariReview.rating}★`);
-            }
-            if (emiReview?.rating !== undefined) {
-              ratingParts.push(`${profiles.emi.name} ${emiReview.rating}★`);
-            }
+            const tags = resolveTags(movie.tagIds);
 
             return (
-              <ContentCard
-                key={movie.id}
-                typeLabel={typeLabel}
-                dateLabel={movie.date ? formatCalendarDate(movie.date) : undefined}
-                title={formatTitleWithYear(movie.name, movie.releaseYear)}
-                onTitleClick={() => onOpenSubject(movie.id)}
-                tags={resolveTags(movie.tagIds)}
-                activeTagId={selectedTagId}
-                onTagClick={onTagClick}
-                createdBy={movie.createdBy}
-                updatedBy={movie.updatedBy}
-                onEdit={() => onOpenEditor({ kind: 'subject', existing: movie })}
-                onDelete={() =>
-                  onRequestDelete({
-                    title: movie.name,
-                    typeLabel,
-                    detailMessage:
-                      'Existing reviews will keep this title as visible text, and only the reusable link will be removed.',
-                    onConfirm: () => onDeleteSubject(movie.id),
-                  })
-                }
-              >
-                <div className="flex items-start gap-3">
-                  <MoviePoster posterPath={movie.posterPath} title={movie.name} size="sm" />
+              <article key={movie.id} className="movie-card">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <button
+                    type="button"
+                    className="border-0 bg-transparent p-0 shrink-0 rounded-[10px] overflow-hidden"
+                    onClick={() => onOpenSubject(movie.id)}
+                    aria-label={`Open ${movie.name}`}
+                  >
+                    <MoviePoster posterPath={movie.posterPath} title={movie.name} size="md" />
+                  </button>
+
                   <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-                    {isWatchlist && (
-                      <div>
-                        <span className="want-to-try-badge">
-                          <Bookmark size={11} />
-                          Want to watch
-                        </span>
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="type-pill">{typeLabel}</span>
+                        {isWatchlist ? (
+                          <span className="want-to-try-badge">
+                            <Bookmark size={10} />
+                            Watchlist
+                          </span>
+                        ) : (
+                          movie.date && (
+                            <span className="card-date">{formatCalendarDate(movie.date)}</span>
+                          )
+                        )}
+                      </div>
+
+                      <div className="card-actions reveal-actions">
+                        <button
+                          type="button"
+                          className="icon-btn !w-6 !h-6"
+                          onClick={() => onOpenEditor({ kind: 'subject', existing: movie })}
+                          aria-label={`Edit ${movie.name}`}
+                          title="Edit"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn danger !w-6 !h-6"
+                          onClick={() =>
+                            onRequestDelete({
+                              title: movie.name,
+                              typeLabel,
+                              detailMessage: 'Existing reviews keep the title as text.',
+                              onConfirm: () => onDeleteSubject(movie.id),
+                            })
+                          }
+                          aria-label={`Delete ${movie.name}`}
+                          title="Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h3 className="card-title">
+                      <button
+                        type="button"
+                        className="card-title-btn"
+                        onClick={() => onOpenSubject(movie.id)}
+                      >
+                        {formatTitleWithYear(movie.name, movie.releaseYear)}
+                      </button>
+                    </h3>
+
+                    {(summary.kariRating !== undefined || summary.emiRating !== undefined) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {summary.kariRating !== undefined && (
+                          <span className="movie-rating-pill">
+                            <span className="sbs-avatar-dot kari !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
+                              {profiles.kari.name.charAt(0).toUpperCase()}
+                            </span>
+                            {summary.kariRating}★
+                          </span>
+                        )}
+                        {summary.emiRating !== undefined && (
+                          <span className="movie-rating-pill">
+                            <span className="sbs-avatar-dot emi !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
+                              {profiles.emi.name.charAt(0).toUpperCase()}
+                            </span>
+                            {summary.emiRating}★
+                          </span>
+                        )}
+                        {summary.consensus ? (
+                          <span className={`sbs-consensus-pill ${summary.consensus.tone}`}>
+                            {summary.consensus.label}
+                          </span>
+                        ) : (
+                          summary.kariRating !== undefined &&
+                          summary.emiRating !== undefined &&
+                          summary.averageRating !== undefined && (
+                            <span className="status-badge">{summary.averageRating}★ avg</span>
+                          )
+                        )}
                       </div>
                     )}
 
-                    {ratingParts.length > 0 && (
-                      <div className="compact-row-meta-line font-medium text-ink">
-                        {ratingParts.join(' · ')}
-                      </div>
+                    {movie.notes && (
+                      <p className="m-0 text-[0.83rem] text-ink-secondary line-clamp-2 leading-snug">
+                        {movie.notes}
+                      </p>
                     )}
 
-                    {movie.notes && <p className="m-0">{movie.notes}</p>}
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 mt-auto">
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -250,22 +331,42 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                         }
                       >
                         <Star size={12} />
-                        {movieReviews.length > 0 ? 'Add review' : 'Review'}
+                        {summary.reviewCount > 0 ? 'Add review' : 'Review'}
                       </button>
-                      {isWatchlist && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => void onToggleTryStatus(movie, 'tried')}
-                        >
-                          <Check size={12} />
-                          Mark watched
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          onOpenEditor({
+                            kind: 'outing',
+                            defaultSubjectId: movie.id,
+                          })
+                        }
+                      >
+                        <Check size={12} />
+                        {isWatchlist ? 'Log as watched' : 'Log rewatch'}
+                      </button>
                     </div>
                   </div>
                 </div>
-              </ContentCard>
+
+                {tags.length > 0 && (
+                  <div className="card-footer">
+                    <div className="card-tags">
+                      {tags.map((tag) => (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          className={`tag-chip ${selectedTagId === tag.id ? 'active' : ''}`}
+                          onClick={() => onTagClick(tag.id)}
+                        >
+                          #{tag.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </article>
             );
           })}
         </div>

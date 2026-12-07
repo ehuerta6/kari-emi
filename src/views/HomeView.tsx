@@ -2,12 +2,15 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
+  CalendarRange,
   Check,
   Dices,
   MapPin,
   Pencil,
   Plus,
   RotateCcw,
+  Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ interface HomeViewProps {
   currentMemberName: string;
   pendingEvents: EventRecord[];
   filteredReviews: ReviewRecord[];
+  missingMyReviewCount: number;
   subjectMap: Map<string, SubjectRecord>;
   eventMap: Map<string, EventRecord>;
   profiles: Record<MemberId, MemberProfile>;
@@ -44,11 +48,12 @@ interface HomeViewProps {
   onTagClick: (tagId: string) => void;
   onClearFilters: () => void;
   onOpenSubject: (subjectId: string) => void;
+  onOpenEvent: (eventId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteEvent: (id: string) => Promise<boolean>;
   onDeleteReview: (id: string) => Promise<boolean>;
-  onNavigateReviews: () => void;
+  onNavigateReviews: (openMissingMine?: boolean) => void;
   onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
 }
@@ -57,6 +62,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   currentMemberName,
   pendingEvents,
   filteredReviews,
+  missingMyReviewCount,
   subjectMap,
   eventMap,
   profiles,
@@ -73,6 +79,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onTagClick,
   onClearFilters,
   onOpenSubject,
+  onOpenEvent,
   onOpenEditor,
   onRequestDelete,
   onDeleteEvent,
@@ -210,7 +217,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }}
               type="button"
               className="btn btn-ghost btn-sm"
-              title="Give this idea a date to turn it into a scheduled plan"
+              title="Give this idea a date"
               onClick={() => openSchedulePicker(ev)}
             >
               <CalendarPlus size={12} />
@@ -242,8 +249,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onRequestDelete({
                   title: ev.title,
                   typeLabel: isIdea ? 'Idea' : 'Scheduled plan',
-                  detailMessage:
-                    'Removing this card leaves any linked reviews untouched.',
+                  detailMessage: 'Linked reviews stay saved.',
                   onConfirm: () => onDeleteEvent(ev.id),
                 })
               }
@@ -276,6 +282,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
           <button
             type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'outing' })}
+          >
+            <CalendarRange size={13} />
+            Log memory
+          </button>
+          <button
+            type="button"
             className="btn btn-primary btn-sm"
             onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
           >
@@ -288,7 +302,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {toolbar}
 
       <div className="home-two-col">
-        {/* Left Column: Scheduled Plans first, then a separate Ideas section below */}
+        {/* Left Column: Scheduled Plans first, then Ideas below */}
         <div className="home-col-plans">
           <section aria-label="Scheduled plans">
             <div className="section-header">
@@ -303,13 +317,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className={`empty-state ${!hasActiveFilters ? 'empty-state-celebrate' : ''}`}
                 aria-live="polite"
               >
-                <h3>{hasActiveFilters ? 'No matching plans or ideas' : 'All caught up!'}</h3>
+                <div className="empty-state-icon" aria-hidden="true">
+                  <Sparkles size={18} />
+                </div>
+                <h3>{hasActiveFilters ? 'No matching plans or ideas' : 'All caught up'}</h3>
                 <p>
                   {searchQuery.trim()
-                    ? `No plans or ideas matched “${searchQuery.trim()}”.`
+                    ? `Nothing matched “${searchQuery.trim()}”.`
                     : hasActiveFilters
-                      ? 'No pending plans or ideas match the active tag.'
-                      : 'Nothing pending right now—ready to plan something fun together?'}
+                      ? 'No plans or ideas match this tag.'
+                      : 'Nothing on the calendar right now. Add a plan or log a memory.'}
                 </p>
                 <div className="empty-state-actions">
                   {hasActiveFilters && (
@@ -342,9 +359,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             ) : scheduledPlans.length === 0 ? (
               <div className="empty-state" aria-live="polite">
-                <p>
-                  No scheduled dates yet — give an idea below a date or create a new plan.
-                </p>
+                <p>No scheduled dates yet. Pick a date on an idea below or add a new plan.</p>
               </div>
             ) : (
               <div className="compact-list">
@@ -384,7 +399,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <p>
                     {hasActiveFilters
                       ? 'No matching ideas.'
-                      : 'Jot down things you want to do someday — give any idea a date to turn it into a plan.'}
+                      : 'Save ideas for later and give them a date whenever you are ready.'}
                   </p>
                 </div>
               ) : null
@@ -396,18 +411,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         </div>
 
-        {/* Right Column: Latest Reviews Preview + Link to Reviews tab */}
+        {/* Right Column: Latest Reviews Preview + Pending Reviews Nudge */}
         <section className="home-col-reviews">
           <div className="section-header section-header-wrap">
-            <h2 className="section-title">
-              Latest reviews
-              <span className="section-count">{filteredReviews.length}</span>
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="section-title">
+                Latest reviews
+                <span className="section-count">{filteredReviews.length}</span>
+              </h2>
+              {missingMyReviewCount > 0 && (
+                <button
+                  type="button"
+                  className="nudge-pill"
+                  onClick={() => onNavigateReviews(true)}
+                >
+                  <Star size={11} aria-hidden="true" />
+                  {missingMyReviewCount} waiting for your take
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={onNavigateReviews}
+              onClick={() => onNavigateReviews(false)}
             >
               All reviews
               <ArrowRight size={13} />
@@ -424,6 +451,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             activeTagId={selectedTagId}
             onTagClick={onTagClick}
             onOpenSubject={onOpenSubject}
+            onOpenEvent={onOpenEvent}
             onOpenEditor={onOpenEditor}
             onDeleteReview={(rev) =>
               onRequestDelete({

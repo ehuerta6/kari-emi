@@ -133,7 +133,17 @@ export interface StoreContextValue {
   quickLogin: (memberId: MemberId) => void;
   logout: () => Promise<void>;
   switchMember: (memberId: MemberId) => void;
-  updateProfile: (memberId: MemberId, patch: { name: string; shortBio: string }) => Promise<boolean>;
+  updateProfile: (
+    memberId: MemberId,
+    patch: {
+      name: string;
+      shortBio?: string;
+      avatarUrl?: string | null;
+      avatarPath?: string | null;
+      accentColor?: string;
+      bannerColor?: string;
+    }
+  ) => Promise<boolean>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
   resetDemoData: () => void;
 
@@ -262,7 +272,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       placeLocationsRes,
       entityPhotosRes,
     ] = await Promise.all([
-      supabase.from('members').select('id, auth_user_id, name, email, short_bio'),
+      supabase
+        .from('members')
+        .select('id, auth_user_id, name, email, short_bio, avatar_url, accent_color, banner_style'),
       supabase.from('tags').select('id, name').order('name'),
       supabase.from('subjects').select('*').order('updated_at', { ascending: false }),
       supabase.from('events').select('*').order('date', { ascending: false, nullsFirst: false }),
@@ -284,12 +296,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ]);
 
     if (!isCurrent()) return false;
+    let memberRows: DbMemberRow[];
     if (membersRes.error) {
-      setSyncError('Could not verify your account. Try signing in again.');
-      return false;
+      const errCode = (membersRes.error as { code?: string } | null)?.code;
+      if (errCode === '42703') {
+        const fallback = await supabase
+          .from('members')
+          .select('id, auth_user_id, name, email, short_bio');
+        if (!isCurrent()) return false;
+        if (fallback.error) {
+          setSyncError('Could not verify your account. Try signing in again.');
+          return false;
+        }
+        memberRows = (fallback.data ?? []) as DbMemberRow[];
+      } else {
+        setSyncError('Could not verify your account. Try signing in again.');
+        return false;
+      }
+    } else {
+      memberRows = (membersRes.data ?? []) as DbMemberRow[];
     }
-
-    const memberRows = (membersRes.data ?? []) as DbMemberRow[];
     const matched = memberRows.find((m) => m.auth_user_id === authUserId);
     if (!matched || (matched.id !== 'kari' && matched.id !== 'emi')) {
       setSyncError('This is a private space for Kari and Emi only.');
@@ -333,9 +359,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       photosComplete && entityPhotosRes.data
         ? (entityPhotosRes.data as DbEntityPhotoRow[])
         : [];
-    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap(
-      photoRows.map((p) => p.storage_path)
-    );
+    const avatarPaths = memberRows
+      .map((m) => m.avatar_url)
+      .filter((p): p is string => Boolean(p && p.startsWith('avatar/')));
+    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap([
+      ...photoRows.map((p) => p.storage_path),
+      ...avatarPaths,
+    ]);
     if (!isCurrent()) return false;
     if (photoQueryFailed || signedUrlFailed) {
       setSyncError('Could not load photos. Some images may be temporarily unavailable.');
@@ -353,7 +383,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
       return {
-        profiles: mapMemberProfiles(memberRows),
+        profiles: mapMemberProfiles(memberRows, signedUrlMap),
         taxonomies: mapTaxonomies(
           (taxonomiesRes.data as DbTaxonomyRow[] | null) ?? null,
           Boolean(taxonomiesRes.error)
@@ -661,12 +691,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProfile: StoreContextValue['updateProfile'] = async (memberId, patch) => {
+    const dbPatch: Record<string, unknown> = {
+      name: patch.name,
+    };
+    if (patch.shortBio !== undefined) dbPatch.short_bio = patch.shortBio;
+    if ('avatarPath' in patch) dbPatch.avatar_url = patch.avatarPath ?? null;
+    if (patch.accentColor !== undefined) dbPatch.accent_color = patch.accentColor;
+    if (patch.bannerColor !== undefined) dbPatch.banner_style = patch.bannerColor;
+
     if (
       supabase &&
       !(await writeRemote(
         supabase
           .from('members')
-          .update({ name: patch.name, short_bio: patch.shortBio })
+          .update(dbPatch)
           .eq('id', memberId)
           .select('id')
           .maybeSingle(),
@@ -680,14 +718,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         kari: { ...MEMBERS.kari, ...(prev.profiles?.kari ?? {}) },
         emi: { ...MEMBERS.emi, ...(prev.profiles?.emi ?? {}) },
       };
+      const prevProfile = currentProfiles[memberId];
       return {
         ...prev,
         profiles: {
           ...currentProfiles,
           [memberId]: {
-            ...currentProfiles[memberId],
+            ...prevProfile,
             name: patch.name,
-            shortBio: patch.shortBio,
+            ...(patch.shortBio !== undefined ? { shortBio: patch.shortBio } : {}),
+            ...('avatarUrl' in patch ? { avatarUrl: patch.avatarUrl ?? undefined } : {}),
+            ...('avatarPath' in patch ? { avatarPath: patch.avatarPath ?? undefined } : {}),
+            ...(patch.accentColor !== undefined ? { accentColor: patch.accentColor } : {}),
+            ...(patch.bannerColor !== undefined ? { bannerColor: patch.bannerColor } : {}),
           },
         },
       };

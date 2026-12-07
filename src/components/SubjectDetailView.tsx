@@ -90,7 +90,11 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         style={{ marginBottom: 12 }}
       >
         <ArrowLeft size={15} />
-        {subject.kind === 'place' ? 'Back to Places' : 'Back to Reviews'}
+        {subject.kind === 'place'
+          ? 'Back to Places'
+          : isMovie
+            ? 'Back to Movies'
+            : 'Back to Reviews'}
       </button>
 
       <section className="detail-banner">
@@ -175,22 +179,36 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         <div className="quick-create-bar">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-primary btn-sm"
             onClick={() =>
-              void updateSubject(subject.id, {
-                tryStatus: isWantToTry ? 'tried' : 'want_to_try',
+              onOpenEditor({
+                kind: 'outing',
+                defaultSubjectId: subject.id,
               })
             }
           >
             <Check size={13} />
             {isWantToTry
               ? isMovie
-                ? 'Mark watched'
-                : 'Mark tried'
+                ? 'Log as watched'
+                : 'Log visit'
               : isMovie
-                ? 'Want to watch'
-                : 'Want to try'}
+                ? 'Log rewatch'
+                : 'Log visit'}
           </button>
+          {!isWantToTry && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                void updateSubject(subject.id, {
+                  tryStatus: 'want_to_try',
+                })
+              }
+            >
+              {isMovie ? 'Move to watchlist' : 'Want to try'}
+            </button>
+          )}
           {isMovie && !subject.tmdbId && (
             <button
               type="button"

@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarRange,
   Check,
   ExternalLink,
   Gift,
+  Heart,
+  Palette,
   Pencil,
   Plus,
   RotateCcw,
@@ -15,19 +17,28 @@ import {
 import { useStore } from '../data/store';
 import type {
   MemberId,
+  MemberProfile,
+  PreferenceRecord,
   WishlistRecord,
   WishlistStatus,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
 import { formatUrlLabel, normalizeExternalUrl } from '../utils/links';
+import {
+  getProfileStyleVars,
+  resolveProfileAccentHex,
+  resolveProfileBannerHex,
+} from '../utils/profileTheme';
 import { computeCoupleRecap, getVisibleWishlistStatus } from '../utils/subjects';
 import { HalfStarDisplay } from './HalfStarRating';
+import { MoviePoster } from './MoviePoster';
 import { EditProfileModal } from './EditProfileModal';
 import type { EditorState } from './EntityFormModal';
 
 interface ProfileViewProps {
   onOpenSubject: (subjectId: string) => void;
   onOpenTimeline: () => void;
+  onOpenReviews?: () => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (payload: {
     title: string;
@@ -38,9 +49,40 @@ interface ProfileViewProps {
   onToast?: (message: string, onUndo?: () => Promise<boolean>) => void;
 }
 
+type ProfileSectionTab = 'likes' | 'wishlist' | 'reviews';
+type PersonFocus = 'both' | MemberId;
+
+const SECTION_TABS: readonly ProfileSectionTab[] = ['likes', 'wishlist', 'reviews'];
+const MAX_RECENT_REVIEWS_PER_PERSON = 6;
+
+const ProfileAvatar: React.FC<{
+  profile: MemberProfile;
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ profile, size = 'lg' }) => {
+  const accentHex = resolveProfileAccentHex(profile);
+  const initial = profile.name[0]?.toUpperCase() ?? '?';
+  const sizeClass =
+    size === 'sm'
+      ? 'profile-avatar-sm'
+      : size === 'md'
+        ? 'profile-avatar-md'
+        : 'profile-card-avatar';
+
+  return (
+    <div
+      className={sizeClass}
+      style={getProfileStyleVars(accentHex)}
+      aria-hidden="true"
+    >
+      {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" /> : <span>{initial}</span>}
+    </div>
+  );
+};
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenSubject,
   onOpenTimeline,
+  onOpenReviews,
   onOpenEditor,
   onRequestDelete,
   onToast,
@@ -49,6 +91,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     data,
     profiles,
     currentUserId,
+    preferenceCategories,
     getPreferenceCategoryLabel,
     getSubjectReviewBucket,
     deletePreference,
@@ -58,11 +101,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   } = useStore();
 
   const [editingProfileId, setEditingProfileId] = useState<MemberId | null>(null);
+  const [activeTab, setActiveTab] = useState<ProfileSectionTab>('likes');
+  const [personFocus, setPersonFocus] = useState<PersonFocus>('both');
 
-  const subjectMap = new Map(data.subjects.map((s) => [s.id, s]));
-  const doneEventsCount = data.events.filter((e) => e.status === 'done').length;
+  const subjectMap = useMemo(
+    () => new Map(data.subjects.map((s) => [s.id, s])),
+    [data.subjects]
+  );
   const pendingEventsCount = data.events.filter((e) => e.status === 'pending').length;
   const recap = computeCoupleRecap(data, getSubjectReviewBucket);
+
+  const visibleMembers: MemberId[] =
+    personFocus === 'both' ? ['kari', 'emi'] : [personFocus];
+
+  const tabCounts = useMemo(() => {
+    const memberSet = new Set<MemberId>(visibleMembers);
+    return {
+      likes: data.preferences.filter((p) => memberSet.has(p.personId)).length,
+      wishlist: data.wishlist.filter(
+        (w) => memberSet.has(w.recipientId) && w.status !== 'acquired'
+      ).length,
+      reviews: data.reviews.filter((r) => memberSet.has(r.authorId)).length,
+    };
+  }, [data.preferences, data.wishlist, data.reviews, visibleMembers]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % SECTION_TABS.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + SECTION_TABS.length) % SECTION_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = SECTION_TABS.length - 1;
+    else return;
+
+    e.preventDefault();
+    const nextTab = SECTION_TABS[nextIdx];
+    setActiveTab(nextTab);
+    document.getElementById(`profile-tab-${nextTab}`)?.focus();
+  };
 
   const handleSetWishlistStatus = async (
     item: WishlistRecord,
@@ -81,20 +157,213 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     ) {
       const label =
         nextStatus === 'reserved'
-          ? 'reserved (hidden from recipient)'
+          ? 'reserved as a surprise'
           : nextStatus === 'acquired'
-            ? 'acquired'
-            : 'pending';
+            ? 'got it'
+            : 'back on the wishlist';
       onToast?.(`Marked “${item.title}” as ${label}`, () =>
         updateWishlist(item.id, { status: prevStatus, reservedBy: prevReservedBy })
       );
     }
   };
 
-  const renderPersonColumn = (personId: MemberId) => {
+  const renderProfileCard = (personId: MemberId) => {
     const member = profiles[personId];
     const isMe = currentUserId === personId;
+    const accentHex = resolveProfileAccentHex(member);
+    const bannerHex = resolveProfileBannerHex(member);
+    const isFocused = personFocus === personId;
 
+    return (
+      <article
+        key={personId}
+        className={`profile-hero-card ${isFocused ? 'is-focused' : ''}`}
+        style={getProfileStyleVars(accentHex, bannerHex)}
+      >
+        <div className="profile-card-banner">
+          {isMe && (
+            <button
+              type="button"
+              className="profile-customize-btn"
+              onClick={() => setEditingProfileId(personId)}
+            >
+              <Palette size={12} aria-hidden="true" />
+              Customize
+            </button>
+          )}
+        </div>
+
+        <div className="profile-card-body">
+          <div className="profile-card-avatar-slot">
+            <ProfileAvatar profile={member} size="lg" />
+          </div>
+
+          <div className="profile-name-row mt-2">
+            <h2 className="profile-name">
+              <button
+                type="button"
+                className="profile-name-btn"
+                onClick={() => setPersonFocus(isFocused ? 'both' : personId)}
+                aria-pressed={isFocused}
+              >
+                {member.name}
+              </button>
+            </h2>
+            {isMe && <span className="profile-you-pill">You</span>}
+            {isFocused && (
+              <span className="ml-auto text-[0.72rem] font-semibold text-ink-muted">
+                Focused
+              </span>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  const renderLikesSection = (personId: MemberId) => {
+    const member = profiles[personId];
+    const accentHex = resolveProfileAccentHex(member);
+    const personPrefs = data.preferences
+      .filter((p) => p.personId === personId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    const categoryOrder = new Map(preferenceCategories.map((c, idx) => [c.slug, idx]));
+    const groupedMap = new Map<string, PreferenceRecord[]>();
+    for (const pref of personPrefs) {
+      const slug = pref.category || 'other';
+      const bucket = groupedMap.get(slug) ?? [];
+      bucket.push(pref);
+      groupedMap.set(slug, bucket);
+    }
+
+    const groups = Array.from(groupedMap.entries()).sort(
+      ([slugA], [slugB]) => (categoryOrder.get(slugA) ?? 999) - (categoryOrder.get(slugB) ?? 999)
+    );
+
+    return (
+      <section
+        key={personId}
+        className="profile-section-pane"
+        style={getProfileStyleVars(accentHex)}
+      >
+        <div className="profile-pane-header">
+          <div className="flex items-center gap-2 min-w-0">
+            <ProfileAvatar profile={member} size="sm" />
+            <h3 className="profile-pane-title">{member.name}&apos;s cheat sheet</h3>
+          </div>
+          {personFocus === 'both' && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: personId })}
+            >
+              <Plus size={13} aria-hidden="true" />
+              Add
+            </button>
+          )}
+        </div>
+
+        {personPrefs.length === 0 ? (
+          <div className="empty-state" aria-live="polite">
+            <div className="empty-state-icon" aria-hidden="true">
+              <Heart size={18} />
+            </div>
+            <p>
+              Save {member.name}&apos;s go-to orders, sizes, favorites, or notes to remember.
+            </p>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: personId })}
+              >
+                <Plus size={12} />
+                Add first note
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={`pref-bento-grid ${personFocus !== 'both' ? 'is-expanded' : ''}`}>
+            {groups.map(([catSlug, items]) => {
+              const catLabel = getPreferenceCategoryLabel(catSlug);
+              return (
+                <div key={catSlug} className="pref-bento-card">
+                  <div className="pref-bento-header">
+                    <span className="pref-bento-cat">{catLabel}</span>
+                    <span className="text-[0.72rem] text-ink-muted font-semibold">
+                      {items.length}
+                    </span>
+                  </div>
+
+                  <div className="pref-bento-items">
+                    {items.map((pref) => {
+                      const linkedSub = pref.subjectId ? subjectMap.get(pref.subjectId) : undefined;
+                      return (
+                        <article key={pref.id} className="pref-bento-item">
+                          <div className="min-w-0 flex-1">
+                            <h4 className="pref-item-title">{pref.title}</h4>
+                            {pref.note && <p className="pref-item-note">{pref.note}</p>}
+                            {(linkedSub || pref.subjectName) && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {linkedSub ? (
+                                  <button
+                                    type="button"
+                                    className="entity-link-pill clickable"
+                                    onClick={() => onOpenSubject(linkedSub.id)}
+                                  >
+                                    <Sparkles size={10} />
+                                    {linkedSub.name}
+                                  </button>
+                                ) : (
+                                  <span className="entity-link-pill">{pref.subjectName}</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div className="card-actions reveal-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => onOpenEditor({ kind: 'preference', existing: pref })}
+                              aria-label={`Edit ${pref.title}`}
+                              title="Edit"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn danger"
+                              onClick={() =>
+                                onRequestDelete({
+                                  title: pref.title,
+                                  typeLabel: 'Preference',
+                                  onConfirm: () => deletePreference(pref.id),
+                                })
+                              }
+                              aria-label={`Delete ${pref.title}`}
+                              title="Delete"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const renderWishlistSection = (personId: MemberId) => {
+    const member = profiles[personId];
+    const isMe = currentUserId === personId;
+    const accentHex = resolveProfileAccentHex(member);
     const personWishlist = data.wishlist
       .filter((w) => w.recipientId === personId)
       .sort((a, b) => {
@@ -102,264 +371,98 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
         return b.updatedAt.localeCompare(a.updatedAt);
       });
-
-    const personPreferences = data.preferences
-      .filter((p) => p.personId === personId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-    const personReviews = data.reviews
-      .filter((r) => r.authorId === personId)
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const acquiredCount = personWishlist.filter((w) => w.status === 'acquired').length;
 
     return (
-      <section key={personId} className="profile-col">
-        <div className={`profile-col-header ${personId}`}>
-          <div className="profile-identity">
-            <div className={`avatar-monogram ${personId}`} aria-hidden="true">
-              {member.name[0]?.toUpperCase() ?? '?'}
-            </div>
-            <div>
-              <div className="profile-name-row">
-                <h2 className="profile-name">{member.name}</h2>
-                {isMe && <span className="you-pill">You</span>}
-              </div>
-              <p className="profile-bio">{member.shortBio}</p>
-            </div>
+      <section
+        key={personId}
+        className="profile-section-pane"
+        style={getProfileStyleVars(accentHex)}
+      >
+        <div className="profile-pane-header">
+          <div className="flex items-center gap-2 min-w-0">
+            <ProfileAvatar profile={member} size="sm" />
+            <h3 className="profile-pane-title">Gifts for {member.name}</h3>
+            {acquiredCount > 0 && (
+              <span className="text-[0.74rem] text-ink-muted font-medium">
+                · {acquiredCount} got it
+              </span>
+            )}
           </div>
-
-          {isMe && (
-            <div className="profile-header-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setEditingProfileId(personId)}
-              >
-                <Pencil size={12} />
-                Edit profile
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Wishlist (Derived, no artificial dates, discreet Reserve for partner) */}
-        <div className="cozy-section">
-          <div className="section-header">
-            <h3 className="section-title">
-              Wishlist
-              <span className="section-count">{personWishlist.length}</span>
-            </h3>
+          {personFocus === 'both' && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: personId })}
             >
-              <Plus size={13} />
-              Add item
+              <Plus size={13} aria-hidden="true" />
+              Add gift
             </button>
-          </div>
-
-          {personWishlist.length === 0 ? (
-            <div className="empty-state" aria-live="polite">
-              <p>Wishlist for {member.name} is empty.</p>
-              <div className="empty-state-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: personId })}
-                >
-                  <Plus size={12} />
-                  Add wishlist item
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="compact-list">
-              {personWishlist.map((item) => {
-                const visibleStatus = getVisibleWishlistStatus(item, currentUserId);
-
-                return (
-                  <article key={item.id} className="compact-row">
-                    <div className="compact-row-main">
-                      <div className="compact-row-headline">
-                        <h4 className="compact-row-title">{item.title}</h4>
-                      </div>
-                      <div className="compact-row-meta-line">
-                        <span
-                          className={`status-badge ${visibleStatus === 'acquired' ? 'done' : ''}`}
-                        >
-                          {visibleStatus === 'acquired'
-                            ? 'Acquired'
-                            : visibleStatus === 'reserved'
-                              ? 'Reserved'
-                              : 'Pending'}
-                        </span>
-                        {item.occasion && <span>{item.occasion}</span>}
-                      </div>
-                      {item.notes && <p className="compact-row-sub">{item.notes}</p>}
-                      {normalizeExternalUrl(item.url) && (
-                        <div className="compact-row-links">
-                          <a
-                            href={normalizeExternalUrl(item.url)!}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="entity-link-pill clickable"
-                            style={{ textDecoration: 'none' }}
-                          >
-                            <ExternalLink size={11} />
-                            {formatUrlLabel(item.url)}
-                          </a>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="compact-row-actions">
-                      {!isMe && visibleStatus === 'pending' && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          title={`Discreetly reserve (hidden from ${member.name})`}
-                          onClick={() => void handleSetWishlistStatus(item, 'reserved')}
-                        >
-                          <Gift size={12} />
-                          Reserve
-                        </button>
-                      )}
-                      {!isMe && visibleStatus === 'reserved' && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => void handleSetWishlistStatus(item, 'pending')}
-                        >
-                          Unreserve
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          void handleSetWishlistStatus(
-                            item,
-                            visibleStatus === 'acquired' ? 'pending' : 'acquired'
-                          )
-                        }
-                      >
-                        {visibleStatus === 'acquired' ? (
-                          <>
-                            <RotateCcw size={12} />
-                            Reopen
-                          </>
-                        ) : (
-                          <>
-                            <Check size={12} />
-                            Acquired
-                          </>
-                        )}
-                      </button>
-                      <div className="card-actions reveal-actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => onOpenEditor({ kind: 'wishlist', existing: item })}
-                          aria-label={`Edit ${item.title}`}
-                          title="Edit"
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn danger"
-                          onClick={() =>
-                            onRequestDelete({
-                              title: item.title,
-                              typeLabel: 'Wishlist item',
-                              onConfirm: () => deleteWishlist(item.id),
-                            })
-                          }
-                          aria-label={`Delete ${item.title}`}
-                          title="Delete"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
           )}
         </div>
 
-        {/* Preferences (Derived, evergreen — category badge instead of artificial date) */}
-        <div className="cozy-section">
-          <div className="section-header">
-            <h3 className="section-title">
-              Preferences
-              <span className="section-count">{personPreferences.length}</span>
-            </h3>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: personId })}
-            >
-              <Plus size={13} />
-              Add preference
-            </button>
-          </div>
-
-          {personPreferences.length === 0 ? (
-            <div className="empty-state" aria-live="polite">
-              <p>No preferences saved for {member.name} yet.</p>
-              <div className="empty-state-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: personId })}
-                >
-                  <Plus size={12} />
-                  Add preference
-                </button>
-              </div>
+        {personWishlist.length === 0 ? (
+          <div className="empty-state" aria-live="polite">
+            <div className="empty-state-icon" aria-hidden="true">
+              <Gift size={18} />
             </div>
-          ) : (
-            <div className="compact-list">
-              {personPreferences.map((pref) => {
-                const linkedSub = pref.subjectId ? subjectMap.get(pref.subjectId) : undefined;
-                const catLabel =
-                  pref.category && pref.category !== 'other'
-                    ? getPreferenceCategoryLabel(pref.category)
-                    : null;
-                return (
-                  <article key={pref.id} className="compact-row">
-                    <div className="compact-row-main">
-                      <div className="compact-row-headline">
-                        <h4 className="compact-row-title">{pref.title}</h4>
-                        {catLabel && <span className="type-pill">{catLabel}</span>}
-                      </div>
-                      {pref.note && <p className="compact-row-sub">{pref.note}</p>}
-                      {(linkedSub || pref.subjectName) && (
-                        <div className="compact-row-links">
-                          {linkedSub ? (
-                            <button
-                              type="button"
-                              className="entity-link-pill clickable"
-                              onClick={() => onOpenSubject(linkedSub.id)}
-                            >
-                              <Sparkles size={11} />
-                              {linkedSub.name}
-                            </button>
-                          ) : (
-                            <span className="entity-link-pill">{pref.subjectName}</span>
-                          )}
-                        </div>
+            <p>Drop gift ideas for {member.name} here — big or small.</p>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: personId })}
+              >
+                <Plus size={12} />
+                Add gift idea
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={`gift-card-grid ${personFocus !== 'both' ? 'is-expanded' : ''}`}>
+            {personWishlist.map((item) => {
+              const visibleStatus = getVisibleWishlistStatus(item, currentUserId);
+              const isAcquired = visibleStatus === 'acquired';
+              const isReserved = visibleStatus === 'reserved';
+              const safeUrl = normalizeExternalUrl(item.url);
+
+              return (
+                <article
+                  key={item.id}
+                  className={`gift-card ${isAcquired ? 'is-acquired' : ''} ${isReserved ? 'is-reserved' : ''}`}
+                >
+                  <div className="gift-card-top">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span
+                        className={`gift-status-pill ${
+                          isAcquired ? 'got-it' : isReserved ? 'reserved' : 'wanted'
+                        }`}
+                      >
+                        {isAcquired ? (
+                          <>
+                            <Check size={11} aria-hidden="true" />
+                            Got it
+                          </>
+                        ) : isReserved ? (
+                          <>
+                            <Gift size={11} aria-hidden="true" />
+                            Reserved surprise
+                          </>
+                        ) : (
+                          'Wanted'
+                        )}
+                      </span>
+                      {item.occasion && (
+                        <span className="gift-occasion-pill">{item.occasion}</span>
                       )}
                     </div>
 
-                    <div className="compact-row-actions reveal-actions">
+                    <div className="card-actions reveal-actions">
                       <button
                         type="button"
                         className="icon-btn"
-                        onClick={() => onOpenEditor({ kind: 'preference', existing: pref })}
-                        aria-label={`Edit ${pref.title}`}
+                        onClick={() => onOpenEditor({ kind: 'wishlist', existing: item })}
+                        aria-label={`Edit ${item.title}`}
                         title="Edit"
                       >
                         <Pencil size={13} />
@@ -369,190 +472,313 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         className="icon-btn danger"
                         onClick={() =>
                           onRequestDelete({
-                            title: pref.title,
-                            typeLabel: 'Preference',
-                            onConfirm: () => deletePreference(pref.id),
+                            title: item.title,
+                            typeLabel: 'Wishlist item',
+                            onConfirm: () => deleteWishlist(item.id),
                           })
                         }
-                        aria-label={`Delete ${pref.title}`}
+                        aria-label={`Delete ${item.title}`}
                         title="Delete"
                       >
                         <Trash2 size={13} />
                       </button>
                     </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  </div>
 
-        {/* Reviews Authored (Derived, keeps chronological date) */}
-        <div className="cozy-section">
-          <div className="section-header">
-            <h3 className="section-title">
-              Reviews
-              <span className="section-count">{personReviews.length}</span>
-            </h3>
+                  <h4 className="gift-card-title">{item.title}</h4>
+                  {item.notes && <p className="gift-card-notes">{item.notes}</p>}
+
+                  {safeUrl && (
+                    <div className="mt-1">
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="entity-link-pill clickable"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={11} />
+                        {formatUrlLabel(item.url)}
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="gift-card-footer">
+                    {!isMe && visibleStatus === 'pending' && (
+                      <button
+                        type="button"
+                        className="btn btn-warm btn-sm"
+                        title={`Discreetly reserve (hidden from ${member.name})`}
+                        onClick={() => void handleSetWishlistStatus(item, 'reserved')}
+                      >
+                        <Gift size={12} />
+                        Reserve
+                      </button>
+                    )}
+                    {!isMe && isReserved && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => void handleSetWishlistStatus(item, 'pending')}
+                      >
+                        Release
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        void handleSetWishlistStatus(item, isAcquired ? 'pending' : 'acquired')
+                      }
+                    >
+                      {isAcquired ? (
+                        <>
+                          <RotateCcw size={12} />
+                          Move back
+                        </>
+                      ) : (
+                        <>
+                          <Check size={12} />
+                          Got it
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const renderReviewsSection = (personId: MemberId) => {
+    const member = profiles[personId];
+    const accentHex = resolveProfileAccentHex(member);
+    const allPersonReviews = data.reviews
+      .filter((r) => r.authorId === personId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const shownReviews = allPersonReviews.slice(0, MAX_RECENT_REVIEWS_PER_PERSON);
+
+    return (
+      <section
+        key={personId}
+        className="profile-section-pane"
+        style={getProfileStyleVars(accentHex)}
+      >
+        <div className="profile-pane-header">
+          <div className="flex items-center gap-2 min-w-0">
+            <ProfileAvatar profile={member} size="sm" />
+            <h3 className="profile-pane-title">{member.name}&apos;s takes</h3>
+          </div>
+          {personFocus === 'both' && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => onOpenEditor({ kind: 'review', defaultAuthorId: personId })}
             >
-              <Star size={13} />
-              Write review
+              <Plus size={13} aria-hidden="true" />
+              Write
             </button>
-          </div>
+          )}
+        </div>
 
-          {personReviews.length === 0 ? (
-            <div className="empty-state" aria-live="polite">
-              <p>{member.name} hasn&apos;t posted a review yet.</p>
+        {shownReviews.length === 0 ? (
+          <div className="empty-state" aria-live="polite">
+            <div className="empty-state-icon" aria-hidden="true">
+              <Star size={18} />
             </div>
-          ) : (
-            <div className="compact-list">
-              {personReviews.map((rev) => {
-                const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
-                return (
-                  <article key={rev.id} className="compact-row">
-                    <div className="compact-row-main">
-                      <div className="compact-row-headline">
-                        <h4 className="compact-row-title">
-                          {linkedSub ? (
-                            <button
-                              type="button"
-                              className="card-title-btn"
-                              onClick={() => onOpenSubject(linkedSub.id)}
-                            >
-                              {rev.subjectName}
-                            </button>
-                          ) : (
-                            rev.subjectName
-                          )}
-                        </h4>
-                        <span className="compact-row-meta">{formatCalendarDate(rev.date)}</span>
+            <p>{member.name} hasn&apos;t posted a review yet.</p>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenEditor({ kind: 'review', defaultAuthorId: personId })}
+              >
+                <Plus size={12} />
+                Write first review
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={`profile-reviews-grid ${personFocus !== 'both' ? 'is-expanded' : ''}`}>
+            {shownReviews.map((rev) => {
+              const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
+              const isMovie = linkedSub && getSubjectReviewBucket(linkedSub.kind) === 'movies';
+
+              return (
+                <article key={rev.id} className="profile-review-card">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {isMovie && (
+                      <MoviePoster
+                        posterPath={linkedSub.posterPath}
+                        title={linkedSub.name}
+                        size="sm"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="profile-review-title">
+                            {linkedSub ? (
+                              <button
+                                type="button"
+                                className="card-title-btn"
+                                onClick={() => onOpenSubject(linkedSub.id)}
+                              >
+                                {rev.subjectName}
+                              </button>
+                            ) : (
+                              rev.subjectName
+                            )}
+                          </h4>
+                          <span className="text-[0.75rem] text-ink-muted">
+                            {formatCalendarDate(rev.date)}
+                          </span>
+                        </div>
+                        <div className="card-actions reveal-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            onClick={() => onOpenEditor({ kind: 'review', existing: rev })}
+                            aria-label={`Edit review of ${rev.subjectName}`}
+                            title="Edit"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn danger"
+                            onClick={() =>
+                              onRequestDelete({
+                                title: `${member.name}'s review of ${rev.subjectName}`,
+                                typeLabel: 'Review',
+                                onConfirm: () => deleteReview(rev.id),
+                              })
+                            }
+                            aria-label={`Delete review of ${rev.subjectName}`}
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
+
                       {rev.rating !== undefined && (
-                        <div style={{ marginTop: 2 }}>
+                        <div className="mt-1">
                           <HalfStarDisplay rating={rev.rating} />
                         </div>
                       )}
-                      {rev.text && <p className="compact-row-sub">{rev.text}</p>}
+                      {rev.text && <p className="profile-review-excerpt">{rev.text}</p>}
                     </div>
-
-                    <div className="compact-row-actions reveal-actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => onOpenEditor({ kind: 'review', existing: rev })}
-                        aria-label={`Edit review of ${rev.subjectName}`}
-                        title="Edit"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        onClick={() =>
-                          onRequestDelete({
-                            title: `${member.name}'s review of ${rev.subjectName}`,
-                            typeLabel: 'Review',
-                            onConfirm: () => deleteReview(rev.id),
-                          })
-                        }
-                        aria-label={`Delete review of ${rev.subjectName}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  </div>
+                </article>
+              );
+            })}
+            {onOpenReviews && allPersonReviews.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm justify-start col-span-full text-blue"
+                onClick={onOpenReviews}
+              >
+                See all {allPersonReviews.length} reviews
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
       </section>
     );
   };
 
+  const focusedMember = personFocus !== 'both' ? profiles[personFocus] : null;
+  const navBarStyle = focusedMember
+    ? getProfileStyleVars(resolveProfileAccentHex(focusedMember))
+    : undefined;
+
+  const handleSinglePersonAdd = () => {
+    if (personFocus === 'both') return;
+    if (activeTab === 'likes') {
+      onOpenEditor({ kind: 'preference', defaultPersonId: personFocus });
+    } else if (activeTab === 'wishlist') {
+      onOpenEditor({ kind: 'wishlist', defaultRecipientId: personFocus });
+    } else {
+      onOpenEditor({ kind: 'review', defaultAuthorId: personFocus });
+    }
+  };
+
+  const singlePersonAddLabel = focusedMember
+    ? activeTab === 'likes'
+      ? `Add note for ${focusedMember.name}`
+      : activeTab === 'wishlist'
+        ? `Add gift for ${focusedMember.name}`
+        : `Write review as ${focusedMember.name}`
+    : '';
+
+  const tabMeta: Record<
+    ProfileSectionTab,
+    { label: string; count: number; icon: React.ReactNode }
+  > = {
+    likes: {
+      label: 'Likes & Cheat Sheet',
+      count: tabCounts.likes,
+      icon: <Heart size={13} aria-hidden="true" />,
+    },
+    wishlist: {
+      label: 'Wishlist',
+      count: tabCounts.wishlist,
+      icon: <Gift size={13} aria-hidden="true" />,
+    },
+    reviews: {
+      label: 'Reviews',
+      count: tabCounts.reviews,
+      icon: <Star size={13} aria-hidden="true" />,
+    },
+  };
+
   return (
-    <div>
-      <div className="compact-page-bar">
-        <div className="compact-page-title-wrap">
-          <h1 className="page-title">
-            {profiles.kari.name} &amp; {profiles.emi.name}
-          </h1>
+    <div className="profiles-page">
+      {/* Light Editorial Couple Masthead */}
+      <section className="couple-hero" aria-label={`${recap.year} together`}>
+        <div className="couple-hero-main">
+          <div className="couple-hero-avatars" aria-hidden="true">
+            <ProfileAvatar profile={profiles.kari} size="md" />
+            <ProfileAvatar profile={profiles.emi} size="md" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="page-title">
+              {profiles.kari.name} &amp; {profiles.emi.name}
+            </h1>
+            <p className="couple-hero-stats">
+              <span>
+                <strong>{recap.completedEventsCount}</strong>{' '}
+                {recap.completedEventsCount === 1 ? 'memory' : 'memories'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong>{recap.newPlacesCount}</strong>{' '}
+                {recap.newPlacesCount === 1 ? 'place' : 'places'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong>{recap.moviesWatchedCount}</strong>{' '}
+                {recap.moviesWatchedCount === 1 ? 'movie' : 'movies'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong>{pendingEventsCount}</strong>{' '}
+                {pendingEventsCount === 1 ? 'plan' : 'plans'}
+              </span>
+            </p>
+          </div>
         </div>
 
-        <div className="quick-create-bar">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() =>
-              onOpenEditor({ kind: 'wishlist', defaultRecipientId: currentUserId ?? 'kari' })
-            }
-          >
-            <Plus size={14} />
-            Wishlist item
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() =>
-              onOpenEditor({ kind: 'preference', defaultPersonId: currentUserId ?? 'kari' })
-            }
-          >
-            <Plus size={13} />
-            Preference
-          </button>
-        </div>
-      </div>
-
-      {/* Compact link to shared timeline instead of duplicating the full event list */}
-      <aside className="throwback-strip" style={{ marginBottom: 14 }}>
-        <div className="throwback-main">
-          <span className="throwback-badge">
-            <CalendarRange size={12} aria-hidden="true" />
-            Shared history
-          </span>
-          <span className="throwback-date">
-            {doneEventsCount} {doneEventsCount === 1 ? 'past event' : 'past events'} · {pendingEventsCount}{' '}
-            {pendingEventsCount === 1 ? 'plan' : 'plans'} together
-          </span>
-        </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenTimeline}>
-          Open Timeline
-          <ArrowRight size={13} />
-        </button>
-      </aside>
-
-      {/* Couple Recap stats */}
-      <section className="recap-card" aria-label={`${recap.year} couple recap`}>
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
-          <h2 className="m-0 text-[0.9rem] font-bold text-ink flex items-center gap-1.5">
-            <Sparkles size={14} aria-hidden="true" />
-            {recap.year} together
-          </h2>
-          <span className="text-[0.76rem] text-ink-muted">
-            {recap.wantToTryCount} saved to try next
-          </span>
-        </div>
-        <div className="recap-grid">
-          <div className="recap-stat">
-            <span className="recap-stat-value">{recap.completedEventsCount}</span>
-            <span className="recap-stat-label">Events logged</span>
-          </div>
-          <div className="recap-stat">
-            <span className="recap-stat-value">{recap.newPlacesCount}</span>
-            <span className="recap-stat-label">Places explored</span>
-          </div>
-          <div className="recap-stat">
-            <span className="recap-stat-value">{recap.moviesWatchedCount}</span>
-            <span className="recap-stat-label">Movies watched</span>
-          </div>
+        <div className="couple-hero-highlights">
           {recap.topRatedTogether && (
-            <div className="recap-stat">
-              <span className="recap-stat-value text-[0.92rem]">
+            <div className="couple-highlight-chip warm">
+              <span className="couple-highlight-label">Top together</span>
+              <span className="couple-highlight-value">
                 {recap.topRatedTogether.subjectId ? (
                   <button
                     type="button"
@@ -564,15 +790,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 ) : (
                   recap.topRatedTogether.subjectName
                 )}
-              </span>
-              <span className="recap-stat-label">
-                Top rated together ({recap.topRatedTogether.avgRating}★ avg)
+                <span className="couple-highlight-score">
+                  {recap.topRatedTogether.avgRating}★
+                </span>
               </span>
             </div>
           )}
+
           {recap.biggestDisagreement && (
-            <div className="recap-stat">
-              <span className="recap-stat-value text-[0.92rem]">
+            <div className="couple-highlight-chip blue">
+              <span className="couple-highlight-label">Biggest split</span>
+              <span className="couple-highlight-value">
                 {recap.biggestDisagreement.subjectId ? (
                   <button
                     type="button"
@@ -584,19 +812,114 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 ) : (
                   recap.biggestDisagreement.subjectName
                 )}
-              </span>
-              <span className="recap-stat-label">
-                Biggest split ({profiles.kari.name} {recap.biggestDisagreement.kariRating}★ vs{' '}
-                {profiles.emi.name} {recap.biggestDisagreement.emiRating}★)
+                <span className="couple-highlight-score">
+                  {profiles.kari.name[0]} {recap.biggestDisagreement.kariRating}★ vs{' '}
+                  {profiles.emi.name[0]} {recap.biggestDisagreement.emiRating}★
+                </span>
               </span>
             </div>
           )}
+
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenTimeline}>
+            <CalendarRange size={13} aria-hidden="true" />
+            Timeline
+            <ArrowRight size={12} aria-hidden="true" />
+          </button>
         </div>
       </section>
 
-      <div className="profiles-sbs-grid">
-        {renderPersonColumn('kari')}
-        {renderPersonColumn('emi')}
+      {/* Expressive Customizable Profile Cards */}
+      <div className="profile-cards-grid">
+        {renderProfileCard('kari')}
+        {renderProfileCard('emi')}
+      </div>
+
+      {/* Unified Person Focus + Accessible Editorial Section Tabs */}
+      <div
+        className="profile-nav-bar"
+        data-focus={personFocus}
+        style={navBarStyle}
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="segmented" role="group" aria-label="Show profile content for">
+            <button
+              type="button"
+              className={`segmented-btn ${personFocus === 'both' ? 'active' : ''}`}
+              aria-pressed={personFocus === 'both'}
+              onClick={() => setPersonFocus('both')}
+            >
+              Both
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${personFocus === 'kari' ? 'active' : ''}`}
+              aria-pressed={personFocus === 'kari'}
+              onClick={() => setPersonFocus('kari')}
+            >
+              {profiles.kari.name}
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${personFocus === 'emi' ? 'active' : ''}`}
+              aria-pressed={personFocus === 'emi'}
+              onClick={() => setPersonFocus('emi')}
+            >
+              {profiles.emi.name}
+            </button>
+          </div>
+
+          <div className="profile-section-tabs" role="tablist" aria-label="Profile sections">
+            {SECTION_TABS.map((tab, idx) => {
+              const info = tabMeta[tab];
+              const isSelected = activeTab === tab;
+              return (
+                <button
+                  key={tab}
+                  id={`profile-tab-${tab}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  aria-controls={`profile-panel-${tab}`}
+                  tabIndex={isSelected ? 0 : -1}
+                  className={`profile-tab-btn ${isSelected ? 'active' : ''}`}
+                  onClick={() => setActiveTab(tab)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                >
+                  {info.icon}
+                  {info.label}
+                  <span className="profile-tab-count">{info.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {focusedMember && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={handleSinglePersonAdd}
+          >
+            <Plus size={14} aria-hidden="true" />
+            {singlePersonAddLabel}
+          </button>
+        )}
+      </div>
+
+      {/* Focused Section Content */}
+      <div
+        id={`profile-panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`profile-tab-${activeTab}`}
+        className={`profile-content-grid ${personFocus === 'both' ? 'is-split' : 'is-single'}`}
+      >
+        {visibleMembers.map((memberId) =>
+          activeTab === 'likes'
+            ? renderLikesSection(memberId)
+            : activeTab === 'wishlist'
+              ? renderWishlistSection(memberId)
+              : renderReviewsSection(memberId)
+        )}
       </div>
 
       {editingProfileId && (

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowDownRight,
+  CalendarRange,
   History,
   MapPin,
   Pencil,
@@ -26,6 +27,7 @@ import {
   getMonthYearKey,
 } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
+import { inferEventReviewContext } from '../utils/outingFlow';
 import { getPlaceLocations, isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { MoviePoster } from './MoviePoster';
@@ -45,6 +47,7 @@ interface VisualTimelineProps {
   allReviews: ReviewRecord[];
   standaloneReviews: ReviewRecord[];
   subjectMap: Map<string, SubjectRecord>;
+  eventMap?: Map<string, EventRecord>;
   resolveTags: (ids: string[]) => TagRecord[];
   activeTagId: string | null;
   onTagClick: (tagId: string) => void;
@@ -70,6 +73,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   allReviews,
   standaloneReviews,
   subjectMap,
+  eventMap,
   resolveTags,
   activeTagId,
   onTagClick,
@@ -82,7 +86,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   searchQuery = '',
   onClearFilters,
 }) => {
-  const { profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
+  const { profiles, currentUserId, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
 
   const entries: TimelineEntry[] = [];
   for (const ev of events) {
@@ -104,13 +108,16 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     const cleanQuery = searchQuery.trim();
     return (
       <div className="empty-state" aria-live="polite">
-        <h3>{hasActiveFilters ? 'No matching timeline entries' : 'Your timeline starts here'}</h3>
+        <div className="empty-state-icon" aria-hidden="true">
+          <CalendarRange size={18} />
+        </div>
+        <h3>{hasActiveFilters ? 'No matching memories' : 'No memories yet'}</h3>
         <p>
           {cleanQuery
             ? `Nothing matched “${cleanQuery}”.`
             : hasActiveFilters
-              ? 'No entries match the active filter.'
-              : 'Complete a plan, log a past event, or add a dated movie, place, or review to build your shared timeline.'}
+              ? 'No entries match this filter.'
+              : 'Log a memory, finish a plan, or add a dated review to see it here.'}
         </p>
         <div className="empty-state-actions">
           {hasActiveFilters && onClearFilters && (
@@ -124,14 +131,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             className="btn btn-primary btn-sm"
             onClick={() =>
               onOpenEditor({
-                kind: 'event',
-                defaultStatus: 'done',
+                kind: 'outing',
                 defaultTitle: cleanQuery || undefined,
               })
             }
           >
             <Plus size={12} />
-            {cleanQuery ? `Log “${cleanQuery}”` : 'Log event'}
+            {cleanQuery ? `Log “${cleanQuery}”` : 'Log memory'}
           </button>
         </div>
       </div>
@@ -233,6 +239,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 const ev = entry.event;
                 const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
                 const linkedReviews = allReviews.filter((r) => r.eventId === ev.id);
+                const reviewCtx = inferEventReviewContext(ev, linkedReviews, subjectMap, currentUserId);
+                const primaryMovieSubject = linkedReviews
+                  .map((r) => (r.subjectId ? subjectMap.get(r.subjectId) : undefined))
+                  .find((sub) => sub && isMovieSubject(sub, getSubjectReviewBucket));
                 const tags = resolveTags(ev.tagIds);
                 nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
                 nodeTime = formatInstantTimeLocal(ev.startsAt);
@@ -240,14 +250,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 cardElement = (
                   <article
                     id={`timeline-event-${ev.id}`}
-                    className={`content-card vtimeline-card vtimeline-card-${side}`}
+                    className={`content-card vtimeline-card vtimeline-card-outing vtimeline-card-${side}`}
                   >
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">
                         {nodeDay}
                         {nodeTime ? ` · ${nodeTime}` : ''}
                       </span>
-                      <span className="status-badge done mr-auto max-[700px]:hidden">Event</span>
+                      <span className="status-badge done mr-auto max-[700px]:hidden">Memory</span>
                       <div className="card-actions reveal-actions">
                         <button
                           type="button"
@@ -256,12 +266,16 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                             onOpenEditor({
                               kind: 'review',
                               defaultEventId: ev.id,
-                              defaultSubjectId: ev.placeId,
+                              defaultSubjectId: reviewCtx.defaultSubjectId,
+                              defaultSubjectName: reviewCtx.defaultSubjectName,
+                              defaultAuthorId: reviewCtx.defaultAuthorId,
                             })
                           }
                         >
                           <Star size={12} />
-                          Review
+                          {reviewCtx.missingAuthorId
+                            ? `Add ${profiles[reviewCtx.missingAuthorId].name}'s review`
+                            : 'Review'}
                         </button>
                         <button
                           type="button"
@@ -284,31 +298,77 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
-                    <h3 className="card-title">{ev.title}</h3>
-                    {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
+                    <div className={primaryMovieSubject ? 'flex items-start gap-3' : undefined}>
+                      {primaryMovieSubject && (
+                        <MoviePoster
+                          posterPath={primaryMovieSubject.posterPath}
+                          title={primaryMovieSubject.name}
+                          size="xs"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <h3 className="card-title">{ev.title}</h3>
+                        {ev.notes && <p className="vtimeline-notes">{ev.notes}</p>}
+                      </div>
+                    </div>
 
                     {ev.photos && ev.photos.length > 0 && (
                       <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
                     )}
 
-                    {(place || linkedReviews.length > 0) && (
+                    {place && (
                       <div className="link-pills-row">
-                        {place && (
-                          <button
-                            type="button"
-                            className="entity-link-pill clickable"
-                            onClick={() => onOpenSubject(place.id)}
-                          >
-                            <MapPin size={11} />
-                            {place.name}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="entity-link-pill clickable"
+                          onClick={() => onOpenSubject(place.id)}
+                        >
+                          <MapPin size={11} />
+                          {place.name}
+                        </button>
+                      </div>
+                    )}
+
+                    {linkedReviews.length > 0 && (
+                      <div className="flex flex-col gap-1.5 mt-1.5 pt-2 border-t border-border/70">
                         {linkedReviews.map((rev) => (
-                          <span key={rev.id} className="entity-link-pill">
-                            <Star size={11} />
-                            {profiles[rev.authorId].name}: {rev.subjectName}
-                            {rev.rating ? ` (${rev.rating}★)` : ''}
-                          </span>
+                          <div
+                            key={rev.id}
+                            className="flex items-start justify-between gap-2 text-[0.81rem]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="inline-flex items-center gap-1.5 align-middle">
+                                <span className={`sbs-avatar-dot ${rev.authorId}`} aria-hidden="true">
+                                  {profiles[rev.authorId].name.charAt(0).toUpperCase()}
+                                </span>
+                                <span className="font-semibold text-ink">
+                                  {profiles[rev.authorId].name}
+                                </span>
+                              </span>
+                              {rev.rating !== undefined && (
+                                <span className="ml-1.5 font-semibold text-brown">
+                                  {rev.rating}★
+                                </span>
+                              )}
+                              {rev.subjectName && rev.subjectName !== ev.title && (
+                                <span className="ml-1.5 text-ink-muted">· {rev.subjectName}</span>
+                              )}
+                              {rev.text && (
+                                <p className="m-0 mt-0.5 text-ink-secondary line-clamp-2 leading-snug">
+                                  {rev.text}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              className="icon-btn shrink-0 !w-6 !h-6"
+                              onClick={() => onOpenEditor({ kind: 'review', existing: rev })}
+                              aria-label={`Edit ${profiles[rev.authorId].name}'s review`}
+                              title="Edit review"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -338,7 +398,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 nodeDay = formatTimelineNodeDate(sub.date);
 
                 cardElement = (
-                  <article className={`content-card vtimeline-card vtimeline-card-${side}`}>
+                  <article className={`content-card vtimeline-card vtimeline-card-subject vtimeline-card-${side}`}>
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">{nodeDay}</span>
                       <span className="type-pill mr-auto max-[700px]:hidden">
@@ -462,6 +522,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               } else {
                 const rev = entry.review;
                 const linkedSub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
+                const linkedEvent = rev.eventId ? eventMap?.get(rev.eventId) : undefined;
                 const isMovieReview = Boolean(
                   linkedSub && isMovieSubject(linkedSub, getSubjectReviewBucket)
                 );
@@ -469,7 +530,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 nodeDay = formatTimelineNodeDate(rev.date);
 
                 cardElement = (
-                  <article className={`content-card vtimeline-card vtimeline-card-${side}`}>
+                  <article className={`content-card vtimeline-card vtimeline-card-review vtimeline-card-${side}`}>
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">{nodeDay}</span>
                       <span className="status-badge mr-auto max-[700px]:hidden">
@@ -526,6 +587,15 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                         </div>
 
                         {rev.text && <p className="vtimeline-notes">{rev.text}</p>}
+
+                        {linkedEvent && (
+                          <div className="link-pills-row mt-1.5">
+                            <span className="entity-link-pill">
+                              <CalendarRange size={11} />
+                              {linkedEvent.title}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 

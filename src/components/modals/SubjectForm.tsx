@@ -23,7 +23,7 @@ import type {
 import { getTodayLocalDate } from '../../utils/dates';
 import { HalfStarPicker } from '../HalfStarRating';
 import { MoviePoster } from '../MoviePoster';
-import { PhotoStrip } from '../PhotoStrip';
+import { PendingPhotoPicker, PhotoStrip } from '../PhotoStrip';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
@@ -87,6 +87,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
     createSubject,
     updateSubject,
     createReview,
+    addEntityPhoto,
   } = useStore();
   const lockedLabel = getSubjectTypeLabel(defaultKind).toLowerCase();
   const initialParentId = existing?.parentPlaceId ?? defaultParentPlaceId;
@@ -127,6 +128,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   const [savedSubject, setSavedSubject] = useState<SubjectRecord>();
   const quickReviewNoteRef = useRef<HTMLInputElement>(null);
 
+  const [pendingPhotos, setPendingPhotos] = useState<File[]>([]);
   const [date, setDate] = useState(existing?.date ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
@@ -413,8 +415,11 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 
       const created = await createSubject(payload);
       if (!created) {
-        setError('Could not save this card. Check your connection and try again.');
+        setError('Could not save this item. Check your connection and try again.');
         return;
+      }
+      for (const file of pendingPhotos) {
+        await addEntityPhoto('subject', created.id, file);
       }
       if (showQuickReview && hasQuickReview && !(await saveQuickReview(created))) {
         setSavedSubject(created);
@@ -908,17 +913,23 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 
       {showQuickReview && quickReviewFields}
 
-      {existing && (
-        <div className="field">
-          <label>Photos (optional, up to 3)</label>
+      <div className="field">
+        <label>Photos (optional, up to 3)</label>
+        {existing ? (
           <PhotoStrip
             entityType="subject"
             entityId={existing.id}
             photos={data.subjects.find((s) => s.id === existing.id)?.photos ?? existing.photos}
             editable
           />
-        </div>
-      )}
+        ) : (
+          <PendingPhotoPicker
+            files={pendingPhotos}
+            onChange={setPendingPhotos}
+            disabled={saving}
+          />
+        )}
+      </div>
 
       <div>
         <button

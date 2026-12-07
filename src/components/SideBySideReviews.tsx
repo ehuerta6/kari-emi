@@ -26,6 +26,7 @@ interface SideBySideReviewsProps {
   activeTagId: string | null;
   onTagClick: (tagId: string) => void;
   onOpenSubject: (subjectId: string) => void;
+  onOpenEvent?: (eventId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
   onDeleteReview: (rev: ReviewRecord) => void;
   hasActiveFilters?: boolean;
@@ -71,6 +72,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   activeTagId,
   onTagClick,
   onOpenSubject,
+  onOpenEvent,
   onOpenEditor,
   onDeleteReview,
   hasActiveFilters = false,
@@ -303,7 +305,18 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                   <div className="sbs-meta-line">
                     {linkedSub && <span>{getSubjectTypeLabel(linkedSub.kind)}</span>}
                     {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
-                    {linkedEvent && <span>{linkedEvent.title}</span>}
+                    {linkedEvent &&
+                      (onOpenEvent ? (
+                        <button
+                          type="button"
+                          className="inline-place-link"
+                          onClick={() => onOpenEvent(linkedEvent.id)}
+                        >
+                          {linkedEvent.title}
+                        </button>
+                      ) : (
+                        <span>{linkedEvent.title}</span>
+                      ))}
                   </div>
                 </div>
               </div>

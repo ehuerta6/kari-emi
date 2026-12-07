@@ -9,18 +9,28 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Moon,
   Plus,
   Search,
   SlidersHorizontal,
   Star,
+  Sun,
   Tag,
   Users,
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
-import type { EventRecord, MemberId, SubjectRecord, TryStatus } from './types/domain';
+import type { EventRecord, MemberId, SubjectRecord } from './types/domain';
+import {
+  computeReviewCompareCounts,
+  sortMovies,
+  sortPlaces,
+  type MovieSortMode,
+  type PlaceSortMode,
+} from './utils/catalogSort';
 import { getEventCalendarDate, getTodayLocalDate } from './utils/dates';
 import { buildHashRoute, parseHashRoute, type CozyTab } from './utils/hashRoute';
+import { getTimelineReviewsForFilter } from './utils/outingFlow';
 import { matchesSubjectQuery, type DatePickerMode } from './utils/subjects';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
@@ -95,9 +105,30 @@ export const App: React.FC = () => {
     updateEvent,
     deleteEvent,
     deleteReview,
-    updateSubject,
     deleteSubject,
   } = useStore();
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = window.localStorage.getItem('kari-emi-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
+    } catch {
+      // ignore storage errors
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('kari-emi-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
   const [tab, setTab] = useState<CozyTab>(initialRoute.tab);
@@ -105,7 +136,9 @@ export const App: React.FC = () => {
   const [reviewCompareFilter, setReviewCompareFilter] = useState<ReviewCompareFilter>('all');
   const [reviewCategoryFilter, setReviewCategoryFilter] = useState<ReviewCategoryFilter>('all');
   const [placeTryFilter, setPlaceTryFilter] = useState<PlaceTryFilter>('all');
+  const [placeSortMode, setPlaceSortMode] = useState<PlaceSortMode>('recent');
   const [movieTryFilter, setMovieTryFilter] = useState<MovieTryFilter>('all');
+  const [movieSortMode, setMovieSortMode] = useState<MovieSortMode>('recent');
   const [timelineFilter, setTimelineFilter] = useState<TimelineItemFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
@@ -394,6 +427,21 @@ export const App: React.FC = () => {
     window.scrollTo(0, 0);
   };
 
+  const openTimelineEvent = (eventId: string) => {
+    setSelectedSubjectId(null);
+    setTab('timeline');
+    setTimelineFilter('all');
+    setOpenHeaderMenu(null);
+    const nextHash = buildHashRoute('timeline', null);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById(`timeline-event-${eventId}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 240);
+  };
+
   const openQuickEditor = (nextEditor: EditorState) => {
     quickAddTriggerRef.current?.focus();
     setOpenHeaderMenu(null);
@@ -442,11 +490,13 @@ export const App: React.FC = () => {
 
   const handleCompletePlan = async (ev: EventRecord) => {
     const hadDate = Boolean(ev.date);
+    const completedDate = hadDate ? ev.date : getTodayLocalDate();
     const patch: Partial<EventRecord> = {
       status: 'done',
-      ...(hadDate ? {} : { date: getTodayLocalDate() }),
+      ...(hadDate ? {} : { date: completedDate }),
     };
     if (await updateEvent(ev.id, patch)) {
+      const completedEvent: EventRecord = { ...ev, ...patch, status: 'done', date: completedDate };
       showToast(
         `Moved “${ev.title}” to Timeline`,
         () =>
@@ -455,27 +505,14 @@ export const App: React.FC = () => {
             ...(hadDate ? {} : { date: undefined }),
           }),
         {
-          label: 'Add review',
+          label: 'Add reviews',
           onClick: () =>
             setEditor({
-              kind: 'review',
-              defaultEventId: ev.id,
+              kind: 'outing',
+              existingEvent: completedEvent,
               defaultSubjectId: ev.placeId,
             }),
         }
-      );
-    }
-  };
-
-  const handleToggleTryStatus = async (subject: SubjectRecord, nextStatus: TryStatus) => {
-    const previous = subject.tryStatus ?? 'tried';
-    const isMovie = getSubjectReviewBucket(subject.kind) === 'movies';
-    if (await updateSubject(subject.id, { tryStatus: nextStatus })) {
-      showToast(
-        nextStatus === 'tried'
-          ? `Marked “${subject.name}” as ${isMovie ? 'watched' : 'tried'}`
-          : `Moved “${subject.name}” to ${isMovie ? 'Watchlist' : 'Want to try'}`,
-        () => updateSubject(subject.id, { tryStatus: previous })
       );
     }
   };
@@ -530,19 +567,24 @@ export const App: React.FC = () => {
 
   const datedSubjectIds = new Set(data.subjects.filter((s) => Boolean(s.date)).map((s) => s.id));
 
-  const filteredStandaloneReviews = data.reviews
+  const filteredAllDatedReviews = data.reviews
     .filter(
       (r) =>
         Boolean(r.date) &&
-        !(r.eventId && doneEventIds.has(r.eventId)) &&
-        !(r.subjectId && datedSubjectIds.has(r.subjectId)) &&
         matchesTagAndSearch(r.tagIds, [
           r.subjectName,
           r.text,
           profiles[r.authorId].name,
+          r.eventId ? eventMap.get(r.eventId)?.title : undefined,
         ])
     )
     .sort((a, b) => b.date.localeCompare(a.date));
+
+  const filteredStandaloneReviews = filteredAllDatedReviews.filter(
+    (r) =>
+      !(r.eventId && doneEventIds.has(r.eventId)) &&
+      !(r.subjectId && datedSubjectIds.has(r.subjectId))
+  );
 
   const timelineEvents = doneEvents.filter((event) => {
     if (!getEventCalendarDate(event)) return false;
@@ -567,24 +609,46 @@ export const App: React.FC = () => {
         : timelineFilter === 'places'
           ? filteredDatedSubjects.filter((s) => s.kind === 'place')
           : [];
-  const timelineReviews =
-    timelineFilter === 'all' || timelineFilter === 'reviews' ? filteredStandaloneReviews : [];
+  const timelineReviews = getTimelineReviewsForFilter(
+    filteredAllDatedReviews,
+    filteredStandaloneReviews,
+    timelineFilter
+  );
   const timelineTotalCount = timelineEvents.length + timelineSubjects.length + timelineReviews.length;
 
-  const filteredReviews = data.reviews
+  const baseFilteredReviews = data.reviews.filter((r) =>
+    matchesTagAndSearch(r.tagIds, [
+      r.subjectName,
+      r.text,
+      profiles[r.authorId].name,
+      r.eventId ? eventMap.get(r.eventId)?.title : undefined,
+    ])
+  );
+
+  const reviewCategoryCounts: Record<ReviewCategoryFilter, number> = {
+    all: baseFilteredReviews.length,
+    food: 0,
+    movies: 0,
+    places: 0,
+    other: 0,
+  };
+  for (const r of baseFilteredReviews) {
+    const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
+    const bucket = getSubjectReviewBucket(linkedSub?.kind);
+    reviewCategoryCounts[bucket] += 1;
+  }
+
+  const filteredReviews = baseFilteredReviews
     .filter((r) => {
       if (tab === 'reviews' && reviewCategoryFilter !== 'all') {
         const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
         if (getSubjectReviewBucket(linkedSub?.kind) !== reviewCategoryFilter) return false;
       }
-      return matchesTagAndSearch(r.tagIds, [
-        r.subjectName,
-        r.text,
-        profiles[r.authorId].name,
-        r.eventId ? eventMap.get(r.eventId)?.title : undefined,
-      ]);
+      return true;
     })
     .sort((a, b) => b.date.localeCompare(a.date));
+
+  const missingMyReviewCount = computeReviewCompareCounts(data.reviews, currentUserId).missing_mine;
 
   // Physical places ONLY in the dedicated Places tab
   const searchAndTagFilteredPlaces = data.subjects.filter((s) => {
@@ -597,13 +661,16 @@ export const App: React.FC = () => {
   ).length;
   const triedPlacesCount = searchAndTagFilteredPlaces.length - wantToTryPlacesCount;
 
-  const filteredPlaces = searchAndTagFilteredPlaces
-    .filter((s) => {
+  const filteredPlaces = sortPlaces(
+    searchAndTagFilteredPlaces.filter((s) => {
       if (placeTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
       if (placeTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
       return true;
-    })
-    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    }),
+    placeSortMode,
+    data.reviews,
+    data.events
+  );
 
   // Movies & Shows in the dedicated Movies tab
   const searchAndTagFilteredMovies = data.subjects.filter((s) => {
@@ -618,13 +685,15 @@ export const App: React.FC = () => {
 
   const subjectRecencyKey = (s: SubjectRecord) => s.date || s.updatedAt || '';
 
-  const filteredMovies = searchAndTagFilteredMovies
-    .filter((s) => {
+  const filteredMovies = sortMovies(
+    searchAndTagFilteredMovies.filter((s) => {
       if (movieTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
       if (movieTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
       return true;
-    })
-    .sort((a, b) => subjectRecencyKey(b).localeCompare(subjectRecencyKey(a)));
+    }),
+    movieSortMode,
+    data.reviews
+  );
 
   const reviewedSubjectIds = new Set(
     data.reviews.map((r) => r.subjectId).filter((id): id is string => Boolean(id))
@@ -743,6 +812,13 @@ export const App: React.FC = () => {
             onClick={() => navigateTo('home')}
             aria-label="Go to Home"
           >
+            <img
+              src="/logo-192.png"
+              alt=""
+              className="brand-logo"
+              width={30}
+              height={30}
+            />
             <span>{profiles.kari.name}</span>
             <span className="brand-separator">+</span>
             <span>{profiles.emi.name}</span>
@@ -830,20 +906,20 @@ export const App: React.FC = () => {
                     role="menuitem"
                     tabIndex={-1}
                     className="account-menu-item"
-                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'pending' })}
+                    onClick={() => openQuickEditor({ kind: 'outing' })}
                   >
-                    <CalendarPlus size={14} aria-hidden="true" />
-                    Plan / Idea
+                    <CalendarRange size={14} aria-hidden="true" />
+                    Log memory
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     tabIndex={-1}
                     className="account-menu-item"
-                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'done' })}
+                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'pending' })}
                   >
-                    <CalendarRange size={14} aria-hidden="true" />
-                    Past event
+                    <CalendarPlus size={14} aria-hidden="true" />
+                    Plan / Idea
                   </button>
                   <button
                     type="button"
@@ -894,6 +970,16 @@ export const App: React.FC = () => {
               }}
             >
               <Search size={15} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn shrink-0"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
             </button>
 
             {/* Desktop controls (>= 960px): Kari & Emi profile pill + Manage + Sign out */}
@@ -1058,6 +1144,7 @@ export const App: React.FC = () => {
                 currentMemberName={currentMember.name}
                 pendingEvents={pendingEvents}
                 filteredReviews={filteredReviews}
+                missingMyReviewCount={missingMyReviewCount}
                 subjectMap={subjectMap}
                 eventMap={eventMap}
                 profiles={profiles}
@@ -1074,11 +1161,15 @@ export const App: React.FC = () => {
                 onTagClick={handleTagClick}
                 onClearFilters={clearFilters}
                 onOpenSubject={openSubjectDetail}
+                onOpenEvent={openTimelineEvent}
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteEvent={deleteEvent}
                 onDeleteReview={deleteReview}
-                onNavigateReviews={() => navigateTo('reviews')}
+                onNavigateReviews={(openMissingMine) => {
+                  if (openMissingMine) setReviewCompareFilter('missing_mine');
+                  navigateTo('reviews');
+                }}
                 onOpenDatePicker={() => setPickerMode('all')}
                 toolbar={renderCompactToolbar('Search plans or reviews...')}
               />
@@ -1095,15 +1186,15 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => setEditor({ kind: 'event', defaultStatus: 'done' })}
+                    onClick={() => setEditor({ kind: 'outing' })}
                   >
                     <Plus size={14} />
-                    Log event
+                    Log memory
                   </button>
                 </div>
 
                 {renderCompactToolbar(
-                  'Search events, movies, places, or reviews...',
+                  'Search memories, movies, places, or reviews...',
                   <div className="segmented segmented-compact" role="group" aria-label="Filter timeline">
                     {(
                       [
@@ -1133,6 +1224,7 @@ export const App: React.FC = () => {
                   allReviews={data.reviews}
                   standaloneReviews={timelineReviews}
                   subjectMap={subjectMap}
+                  eventMap={eventMap}
                   resolveTags={resolveTags}
                   activeTagId={selectedTagId}
                   onTagClick={handleTagClick}
@@ -1141,9 +1233,8 @@ export const App: React.FC = () => {
                   onDeleteEvent={(ev) =>
                     setDeletePrompt({
                       title: ev.title,
-                      typeLabel: 'Past event',
-                      detailMessage:
-                        'Any reviews linked to this event will remain saved, with only their event link cleared.',
+                      typeLabel: 'Memory',
+                      detailMessage: 'Linked reviews stay saved.',
                       onConfirm: () => deleteEvent(ev.id),
                     })
                   }
@@ -1151,8 +1242,7 @@ export const App: React.FC = () => {
                     setDeletePrompt({
                       title: sub.name,
                       typeLabel: getSubjectTypeLabel(sub.kind),
-                      detailMessage:
-                        'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
+                      detailMessage: 'Existing reviews keep the name as text.',
                       onConfirm: () => deleteSubject(sub.id),
                     })
                   }
@@ -1176,6 +1266,8 @@ export const App: React.FC = () => {
                 triedCount={triedPlacesCount}
                 tryFilter={placeTryFilter}
                 onTryFilterChange={setPlaceTryFilter}
+                sortMode={placeSortMode}
+                onSortModeChange={setPlaceSortMode}
                 allReviews={data.reviews}
                 allSubjects={data.subjects}
                 allEvents={data.events}
@@ -1189,7 +1281,6 @@ export const App: React.FC = () => {
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteSubject={deleteSubject}
-                onToggleTryStatus={handleToggleTryStatus}
                 onOpenDatePicker={() => setPickerMode('places')}
                 toolbar={renderCompactToolbar('Search cafes, restaurants, or neighborhoods...')}
               />
@@ -1201,6 +1292,8 @@ export const App: React.FC = () => {
                 watchedCount={watchedMoviesCount}
                 tryFilter={movieTryFilter}
                 onTryFilterChange={setMovieTryFilter}
+                sortMode={movieSortMode}
+                onSortModeChange={setMovieSortMode}
                 allReviews={data.reviews}
                 profiles={profiles}
                 getSubjectTypeLabel={getSubjectTypeLabel}
@@ -1214,13 +1307,14 @@ export const App: React.FC = () => {
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteSubject={deleteSubject}
-                onToggleTryStatus={handleToggleTryStatus}
                 onOpenDatePicker={() => setPickerMode('movies')}
                 toolbar={renderCompactToolbar('Search movies, shows, or release years...')}
               />
             ) : tab === 'reviews' ? (
               <ReviewsView
+                currentUserId={currentUserId}
                 filteredReviews={filteredReviews}
+                categoryCounts={reviewCategoryCounts}
                 unreviewedCatalogItems={unreviewedCatalogItems}
                 reviewCategoryFilter={reviewCategoryFilter}
                 onReviewCategoryFilterChange={setReviewCategoryFilter}
@@ -1237,11 +1331,11 @@ export const App: React.FC = () => {
                 onTagClick={handleTagClick}
                 onClearFilters={clearFilters}
                 onOpenSubject={openSubjectDetail}
+                onOpenEvent={openTimelineEvent}
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteReview={deleteReview}
                 onDeleteSubject={deleteSubject}
-                onToggleTryStatus={handleToggleTryStatus}
                 toolbar={renderCompactToolbar('Search dishes, movies, places, or notes...')}
               />
             ) : tab === 'profiles' ? (
@@ -1249,6 +1343,7 @@ export const App: React.FC = () => {
                 <ProfileView
                   onOpenSubject={openSubjectDetail}
                   onOpenTimeline={() => navigateTo('timeline')}
+                  onOpenReviews={() => navigateTo('reviews')}
                   onOpenEditor={setEditor}
                   onRequestDelete={setDeletePrompt}
                   onToast={showToast}

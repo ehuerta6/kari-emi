@@ -5,7 +5,7 @@
   }
 
   .compact-row {
-    @apply flex items-start justify-between gap-3 px-4 py-3 border-b border-surface-tint transition-colors duration-150 last:border-b-0 hover:bg-[#fafbfc];
+    @apply flex items-start justify-between gap-3 px-4 py-3 border-b border-surface-tint transition-colors duration-150 last:border-b-0 hover:bg-surface-tint/60;
   }
 
   .compact-row.is-active {
@@ -45,9 +45,9 @@
     @apply inline-flex items-center gap-[3px] border-0 bg-transparent p-0 text-blue text-[0.78rem] font-medium hover:underline hover:underline-offset-2;
   }
 
-  /* Subtle-by-default secondary edit/delete actions (no dead floating gap) */
+  /* Always-discoverable secondary edit/delete actions */
   .reveal-actions {
-    @apply opacity-40 transition-opacity duration-150;
+    @apply opacity-70 transition-opacity duration-150;
   }
 
   .compact-row:hover .reveal-actions,
@@ -55,13 +55,19 @@
   .content-card:hover .reveal-actions,
   .content-card:focus-within .reveal-actions,
   .sbs-col:hover .reveal-actions,
-  .sbs-col:focus-within .reveal-actions {
+  .sbs-col:focus-within .reveal-actions,
+  .pref-bento-item:hover .reveal-actions,
+  .pref-bento-item:focus-within .reveal-actions,
+  .gift-card:hover .reveal-actions,
+  .gift-card:focus-within .reveal-actions,
+  .profile-review-card:hover .reveal-actions,
+  .profile-review-card:focus-within .reveal-actions {
     @apply opacity-100;
   }
 
   /* ---------- Inline Quick-Add Plan Bar ---------- */
   .quick-add-form {
-    @apply flex items-center gap-2 mb-2.5 py-1 pr-[5px] pl-3 bg-white/65 border border-dashed border-border-strong rounded-[16px] transition-colors duration-150 focus-within:bg-surface focus-within:border-solid focus-within:border-blue;
+    @apply flex items-center gap-2 mb-2.5 py-1 pr-[5px] pl-3 bg-surface/75 border border-dashed border-border-strong rounded-[16px] transition-colors duration-150 focus-within:bg-surface focus-within:border-solid focus-within:border-blue;
   }
 
   .quick-add-input {
@@ -349,6 +355,39 @@
     @apply relative;
   }
 
+  .vtimeline-card-outing {
+    @apply border-l-[3px] border-l-brown;
+  }
+
+  .vtimeline-card-subject {
+    @apply border-l-[3px] border-l-blue;
+  }
+
+  .vtimeline-card-review {
+    @apply border-l-[3px] border-l-blue-border;
+  }
+
+  /* ---------- Movie Card Identity, Rating Pills & Nudge ---------- */
+  .movie-card {
+    @apply bg-surface border border-border rounded-[16px] p-3.5 shadow-soft flex flex-col gap-2.5 min-w-0 transition-colors duration-150 hover:border-border-strong;
+  }
+
+  .movie-rating-pill {
+    @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-border bg-surface-tint text-[0.76rem] font-semibold text-ink;
+  }
+
+  .recap-score-bar {
+    @apply h-1.5 w-full rounded-full bg-bg-soft overflow-hidden mt-1;
+  }
+
+  .recap-score-fill {
+    @apply h-full rounded-full bg-brown transition-all duration-300;
+  }
+
+  .nudge-pill {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brown-soft border border-brown-border text-brown text-[0.76rem] font-semibold transition-colors duration-150 hover:opacity-90;
+  }
+
   .vtimeline-card-left::before,
   .vtimeline-card-left::after {
     content: "";
@@ -554,69 +593,425 @@
     @apply bg-surface text-ink shadow-[0_1px_3px_rgba(43,50,59,0.08)];
   }
 
-  /* ---------- Profiles, Couple Recap & Subject Detail ---------- */
-  .recap-card {
-    @apply bg-surface border border-border rounded-[20px] px-5 py-4 mb-5 shadow-soft;
+  /* ---------- Profiles, Couple Hero & Customizable Cards ---------- */
+  .profiles-page {
+    @apply flex flex-col gap-4;
   }
 
-  .recap-grid {
-    @apply grid grid-cols-4 gap-3 max-[760px]:grid-cols-2;
+  .couple-hero {
+    @apply pb-4 border-b border-border/80 flex flex-wrap items-center justify-between gap-4;
   }
 
-  .recap-stat {
-    @apply bg-surface-tint border border-border/70 rounded-[14px] px-3.5 py-2.5 flex flex-col gap-0.5;
+  .couple-hero-main {
+    @apply flex items-center gap-3.5 min-w-0;
   }
 
-  .recap-stat-value {
-    @apply font-display text-[1.45rem] font-bold text-ink leading-tight;
+  .couple-hero-avatars {
+    @apply flex items-center shrink-0;
   }
 
-  .recap-stat-label {
-    @apply text-[0.76rem] text-ink-muted font-medium;
+  .couple-hero-avatars > :last-child {
+    @apply -ml-2.5;
   }
 
-  .profiles-sbs-grid {
-    @apply grid grid-cols-2 gap-5 items-start max-[900px]:grid-cols-1;
+  .couple-hero-stats {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-0.5 m-0 mt-0.5 text-[0.83rem] text-ink-secondary;
   }
 
-  .profile-col {
-    @apply min-w-0;
+  .couple-hero-stats strong {
+    @apply text-ink font-semibold;
   }
 
-  .profile-col-header {
-    @apply flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-[16px] bg-surface border border-border shadow-soft;
+  .couple-hero-highlights {
+    @apply flex flex-wrap items-center gap-2;
   }
 
-  .profile-col-header.kari {
-    @apply border-l-[3px] border-l-brown;
+  .couple-highlight-chip {
+    @apply inline-flex flex-col gap-px px-3 py-1.5 rounded-[13px] border text-[0.78rem] leading-tight;
   }
 
-  .profile-col-header.emi {
-    @apply border-l-[3px] border-l-blue;
+  .couple-highlight-chip.warm {
+    @apply bg-brown-soft/75 border-brown-border;
   }
 
-  .profile-identity {
-    @apply flex items-center gap-2.5 min-w-0;
+  .couple-highlight-chip.blue {
+    @apply bg-blue-soft/75 border-blue-border;
+  }
+
+  .couple-highlight-label {
+    @apply text-[0.68rem] uppercase tracking-[0.04em] font-semibold text-ink-muted;
+  }
+
+  .couple-highlight-value {
+    @apply inline-flex items-center gap-1.5 font-semibold text-ink;
+  }
+
+  .couple-highlight-score {
+    @apply text-[0.74rem] font-bold text-brown;
+  }
+
+  .couple-highlight-chip.blue .couple-highlight-score {
+    @apply text-blue;
+  }
+
+  .profile-cards-grid {
+    @apply grid grid-cols-2 gap-4 items-stretch max-[820px]:grid-cols-1;
+  }
+
+  .profile-hero-card,
+  .profile-section-pane,
+  .profile-preview-card,
+  .profile-nav-bar {
+    --p-accent: var(--profile-accent, var(--color-blue));
+    --p-accent-ink: var(--profile-accent-ink-light, var(--p-accent));
+    --p-accent-soft: color-mix(in oklch, var(--p-accent) 13%, transparent);
+    --p-accent-border: color-mix(in oklch, var(--p-accent-ink) 32%, transparent);
+    --p-banner: var(--profile-banner, #dce8f3);
+  }
+
+  :root[data-theme="dark"] .profile-hero-card,
+  :root[data-theme="dark"] .profile-section-pane,
+  :root[data-theme="dark"] .profile-preview-card,
+  :root[data-theme="dark"] .profile-nav-bar {
+    --p-accent-ink: var(--profile-accent-ink-dark, var(--p-accent));
+    --p-accent-soft: color-mix(in oklch, var(--p-accent) 20%, transparent);
+    --p-accent-border: color-mix(in oklch, var(--p-accent-ink) 36%, transparent);
+  }
+
+  .profile-hero-card {
+    @apply bg-surface border border-border rounded-[20px] shadow-soft overflow-hidden flex flex-col transition-all duration-150;
+  }
+
+  .profile-hero-card.is-focused {
+    border-color: var(--p-accent-border);
+    box-shadow: 0 0 0 2px var(--p-accent-soft), var(--shadow-soft);
+  }
+
+  .profile-card-banner {
+    @apply relative h-[62px] w-full flex items-start justify-end p-2.5;
+    background: linear-gradient(
+      130deg,
+      color-mix(in oklch, var(--p-banner) 90%, white) 0%,
+      var(--p-banner) 58%,
+      color-mix(in oklch, var(--p-banner) 84%, black 6%) 100%
+    );
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-border) 55%, transparent);
+  }
+
+  :root[data-theme="dark"] .profile-card-banner {
+    background: linear-gradient(
+      130deg,
+      color-mix(in oklch, var(--p-banner) 42%, #181a1f) 0%,
+      color-mix(in oklch, var(--p-banner) 54%, #1e2128) 55%,
+      color-mix(in oklch, var(--p-banner) 34%, #15171c) 100%
+    );
+  }
+
+  .profile-card-banner.compact {
+    @apply h-[56px];
+  }
+
+  .profile-customize-btn {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-ink text-[0.74rem] font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-surface;
+    background: color-mix(in srgb, var(--color-surface) 86%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .profile-card-body {
+    @apply px-4 pb-3.5 pt-0 flex-1 flex flex-col;
+  }
+
+  .profile-card-avatar-slot {
+    @apply -mt-[30px] relative z-[1] w-fit;
+  }
+
+  .profile-card-avatar,
+  .profile-avatar-md,
+  .profile-avatar-sm {
+    --p-accent: var(--profile-accent, var(--color-blue));
+    --p-accent-ink: var(--profile-accent-ink-light, var(--p-accent));
+    @apply rounded-full overflow-hidden flex items-center justify-center font-display font-bold shrink-0 select-none;
+    background-color: color-mix(in oklch, var(--p-accent) 16%, var(--color-surface));
+    color: var(--p-accent-ink);
+    border: 3px solid var(--color-surface);
+    box-shadow: 0 2px 8px rgba(43, 50, 59, 0.12), 0 0 0 1px color-mix(in srgb, var(--color-border) 55%, transparent);
+  }
+
+  :root[data-theme="dark"] .profile-card-avatar,
+  :root[data-theme="dark"] .profile-avatar-md,
+  :root[data-theme="dark"] .profile-avatar-sm {
+    --p-accent-ink: var(--profile-accent-ink-dark, var(--p-accent));
+    background-color: color-mix(in oklch, var(--p-accent) 22%, var(--color-surface));
+  }
+
+  .profile-card-avatar {
+    @apply w-[60px] h-[60px] text-[1.45rem];
+  }
+
+  .profile-card-avatar.compact {
+    @apply w-[52px] h-[52px] text-[1.25rem];
+  }
+
+  .profile-avatar-md {
+    @apply w-[40px] h-[40px] text-[1.05rem] border-2;
+  }
+
+  .profile-avatar-sm {
+    @apply w-[26px] h-[26px] text-[0.76rem] border-[1.5px] shadow-none;
+  }
+
+  .profile-card-avatar img,
+  .profile-avatar-md img,
+  .profile-avatar-sm img {
+    @apply w-full h-full object-cover block;
   }
 
   .profile-name-row {
-    @apply flex items-center gap-1.5;
-  }
-
-  .you-pill {
-    @apply inline-flex items-center px-[7px] py-px rounded-full bg-blue-soft text-blue text-[0.7rem] font-bold;
-  }
-
-  .profile-header-actions {
-    @apply flex items-center gap-1 shrink-0;
+    @apply flex items-center gap-2;
   }
 
   .profile-name {
-    @apply m-0 font-display text-[1.15rem] leading-[1.2];
+    @apply m-0 font-display text-[1.22rem] font-bold leading-[1.2] text-ink;
   }
 
-  .profile-bio {
-    @apply mt-0.5 mb-0 text-ink-secondary text-[0.8rem];
+  .profile-name-btn {
+    @apply border-0 bg-transparent p-0 text-left hover:underline hover:underline-offset-2;
+    font: inherit;
+    color: inherit;
+  }
+
+  .profile-you-pill {
+    @apply inline-flex items-center px-2 py-px rounded-full text-[0.7rem] font-bold;
+    background-color: var(--p-accent-soft);
+    color: var(--p-accent-ink);
+    border: 1px solid var(--p-accent-border);
+  }
+
+  /* Navigation bar below Profile Cards */
+  .profile-nav-bar {
+    --nav-accent: var(--color-ink);
+    @apply flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-border/80;
+  }
+
+  .profile-nav-bar[data-focus="kari"],
+  .profile-nav-bar[data-focus="emi"] {
+    --nav-accent: var(--p-accent-ink);
+  }
+
+  .profile-section-tabs {
+    @apply inline-flex flex-wrap items-center gap-1;
+  }
+
+  .profile-tab-btn {
+    @apply relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-0 bg-transparent text-ink-secondary text-[0.83rem] font-semibold transition-colors duration-150 hover:text-ink hover:bg-surface-tint;
+  }
+
+  .profile-tab-btn.active {
+    color: var(--nav-accent);
+    background-color: color-mix(in oklch, var(--nav-accent) 8%, transparent);
+  }
+
+  .profile-tab-btn.active::after {
+    content: "";
+    @apply absolute left-3 right-3 -bottom-[9px] h-[2px] rounded-full;
+    background-color: var(--nav-accent);
+  }
+
+  .profile-tab-count {
+    @apply inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[0.7rem] font-bold bg-bg-soft text-ink-secondary;
+  }
+
+  .profile-tab-btn.active .profile-tab-count {
+    background-color: color-mix(in oklch, var(--nav-accent) 14%, transparent);
+    color: var(--nav-accent);
+  }
+
+  /* Section Content Grid */
+  .profile-content-grid.is-split {
+    @apply grid grid-cols-2 gap-5 items-start max-[900px]:grid-cols-1;
+  }
+
+  .profile-content-grid.is-single {
+    @apply grid grid-cols-1 gap-4;
+  }
+
+  .profile-section-pane {
+    @apply min-w-0 flex flex-col gap-3;
+  }
+
+  .profile-pane-header {
+    @apply flex items-center justify-between gap-2;
+  }
+
+  .profile-pane-title {
+    @apply m-0 font-display text-[1.04rem] font-bold text-ink truncate;
+  }
+
+  /* Preferences Bento Grid */
+  .pref-bento-grid {
+    @apply grid grid-cols-1 gap-3;
+  }
+
+  .pref-bento-grid.is-expanded {
+    @apply grid-cols-2 max-[700px]:grid-cols-1;
+  }
+
+  .pref-bento-card {
+    @apply bg-surface border border-border rounded-[16px] p-3.5 shadow-soft flex flex-col gap-2.5;
+  }
+
+  .pref-bento-header {
+    @apply flex items-center justify-between gap-2 pb-1.5 border-b border-surface-tint;
+  }
+
+  .pref-bento-cat {
+    @apply inline-flex items-center gap-1.5 text-[0.76rem] font-bold uppercase tracking-[0.04em] pl-2;
+    color: var(--p-accent-ink);
+    border-left: 2px solid var(--p-accent-ink);
+  }
+
+  .pref-bento-items {
+    @apply flex flex-col gap-2.5;
+  }
+
+  .pref-bento-item {
+    @apply flex items-start justify-between gap-2 pt-2 border-t border-surface-tint first:pt-0 first:border-t-0;
+  }
+
+  .pref-item-title {
+    @apply m-0 font-display text-[0.94rem] font-semibold text-ink leading-[1.3] break-words;
+  }
+
+  .pref-item-note {
+    @apply m-0 mt-0.5 text-[0.83rem] text-ink-secondary leading-[1.4] break-words;
+  }
+
+  /* Wishlist Visual Gift Cards */
+  .gift-card-grid {
+    @apply grid grid-cols-1 gap-3;
+  }
+
+  .gift-card-grid.is-expanded {
+    @apply grid-cols-2 max-[700px]:grid-cols-1;
+  }
+
+  .gift-card {
+    @apply bg-surface border border-border rounded-[16px] p-3.5 shadow-soft flex flex-col gap-2 transition-colors duration-150 hover:border-border-strong;
+  }
+
+  .gift-card.is-reserved {
+    border-color: var(--p-accent-border);
+    background: linear-gradient(
+      to bottom right,
+      var(--color-surface),
+      color-mix(in oklch, var(--p-accent) 11%, var(--color-surface))
+    );
+  }
+
+  .gift-card.is-acquired {
+    @apply opacity-75 bg-surface-tint/65;
+  }
+
+  .gift-card-top {
+    @apply flex items-center justify-between gap-2;
+  }
+
+  .gift-status-pill {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.71rem] font-semibold;
+  }
+
+  .gift-status-pill.wanted {
+    @apply bg-surface-tint text-ink-secondary border border-border;
+  }
+
+  .gift-status-pill.reserved {
+    background-color: var(--p-accent-soft);
+    color: var(--p-accent-ink);
+    border: 1px solid var(--p-accent-border);
+  }
+
+  .gift-status-pill.got-it {
+    @apply bg-brown-soft text-brown;
+  }
+
+  .gift-occasion-pill {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full bg-blue-soft/75 text-blue text-[0.71rem] font-semibold;
+  }
+
+  .gift-card-title {
+    @apply m-0 font-display text-[0.98rem] font-semibold text-ink leading-[1.3] break-words;
+  }
+
+  .gift-card.is-acquired .gift-card-title {
+    @apply line-through text-ink-secondary;
+  }
+
+  .gift-card-notes {
+    @apply m-0 text-[0.84rem] text-ink-secondary leading-[1.4] break-words;
+  }
+
+  .gift-card-footer {
+    @apply flex flex-wrap items-center gap-1.5 pt-2 mt-auto border-t border-surface-tint;
+  }
+
+  /* Profile Reviews Grid */
+  .profile-reviews-grid {
+    @apply grid grid-cols-1 gap-2.5;
+  }
+
+  .profile-reviews-grid.is-expanded {
+    @apply grid-cols-2 max-[760px]:grid-cols-1;
+  }
+
+  .profile-review-card {
+    @apply bg-surface border border-border rounded-[16px] p-3.5 shadow-soft transition-colors duration-150 hover:border-border-strong;
+  }
+
+  .profile-review-title {
+    @apply m-0 font-display text-[0.96rem] font-semibold text-ink leading-[1.25] break-words;
+  }
+
+  .profile-review-excerpt {
+    @apply m-0 mt-1.5 text-[0.84rem] text-ink-secondary leading-[1.42] break-words;
+  }
+
+  /* Customize Profile Modal Controls */
+  .profile-preview-card {
+    --p-accent: var(--profile-accent, var(--color-blue));
+    --p-banner: var(--profile-banner, #dce8f3);
+    @apply rounded-[16px] border border-border bg-surface overflow-hidden shadow-soft;
+  }
+
+  .profile-preview-body {
+    @apply flex flex-col items-start px-4 pb-3.5 pt-0 -mt-[26px] relative z-[1];
+  }
+
+  .color-picker-control {
+    @apply flex items-center gap-2;
+  }
+
+  .color-wheel-input {
+    @apply w-10 h-9 p-0.5 rounded-[10px] border border-border bg-surface cursor-pointer shrink-0;
+  }
+
+  .color-hex-input {
+    @apply font-mono text-[0.82rem] uppercase tracking-[0.03em] py-1.5;
+  }
+
+  .accent-swatch-row {
+    @apply flex flex-wrap items-center gap-2 pt-0.5;
+  }
+
+  .accent-swatch-btn {
+    @apply w-6 h-6 rounded-full border-2 border-surface transition-transform duration-150 hover:scale-110;
+    background-color: var(--swatch-color);
+    box-shadow: 0 0 0 1.5px var(--color-border);
+  }
+
+  .accent-swatch-btn.active {
+    box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--swatch-color);
+    transform: scale(1.08);
   }
 
   .avatar-monogram {
@@ -649,11 +1044,19 @@
 
   /* ---------- Empty State ---------- */
   .empty-state {
-    @apply bg-white/65 border border-dashed border-border-strong rounded-[16px] px-[18px] py-[22px] text-center text-ink-secondary;
+    @apply bg-surface/70 border border-dashed border-border-strong rounded-[16px] px-[18px] py-[22px] text-center text-ink-secondary;
+  }
+
+  .empty-state-icon {
+    @apply w-9 h-9 mx-auto mb-2 rounded-full bg-blue-soft text-blue inline-flex items-center justify-center;
   }
 
   .empty-state-celebrate {
     @apply bg-brown-soft/55 border-brown-border;
+  }
+
+  .empty-state-celebrate .empty-state-icon {
+    @apply bg-brown-soft text-brown;
   }
 
   .empty-state h3 {
@@ -673,7 +1076,7 @@
     background: linear-gradient(
       90deg,
       var(--color-bg-soft) 25%,
-      #f1f4f7 50%,
+      var(--color-surface-tint) 50%,
       var(--color-bg-soft) 75%
     );
     background-size: 200% 100%;

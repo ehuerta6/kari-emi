@@ -97,6 +97,47 @@ export function getEntityPhotoPath(
   return `${entityType}/${entityId}/${photoId}.${getExtension(file)}`;
 }
 
+export function getProfileAvatarPath(memberId: string, file: File): string {
+  return `avatar/${memberId}/avatar-${Date.now().toString(36)}.${getExtension(file)}`;
+}
+
+export async function uploadProfileAvatarFile(
+  memberId: string,
+  file: File
+): Promise<{ storagePath: string; url: string } | { error: string }> {
+  const validationError = validatePhotoFile(file);
+  if (validationError) return { error: validationError };
+
+  if (supabase) {
+    const storagePath = getProfileAvatarPath(memberId, file);
+    const { error: uploadError } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .upload(storagePath, file, {
+        contentType: file.type,
+        cacheControl: '3600',
+        upsert: true,
+      });
+    if (uploadError) {
+      return { error: 'Could not upload avatar. Check your connection and try again.' };
+    }
+    const { data: signed } = await supabase.storage
+      .from(PHOTO_BUCKET)
+      .createSignedUrl(storagePath, 3600);
+    return { storagePath, url: signed?.signedUrl ?? '' };
+  }
+
+  if (isLocalDemoMode) {
+    try {
+      const url = await compressDemoPhotoToDataUrl(file);
+      return { storagePath: url, url };
+    } catch {
+      return { error: 'Could not read that image file.' };
+    }
+  }
+
+  return { error: 'Photo storage is not configured.' };
+}
+
 export async function uploadEntityPhotoFile(
   storagePath: string,
   file: File

@@ -1,9 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Film, Loader2, Plus, X } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { formatTitleWithYear } from '../../lib/tmdb';
+import {
+  formatTitleWithYear,
+  searchTmdbTitles,
+  type TmdbSearchMatch,
+} from '../../lib/tmdb';
 import type { SubjectKind } from '../../types/domain';
 import { sortSubjectsNewestFirst } from '../../utils/subjects';
+import { MoviePoster } from '../MoviePoster';
 
 interface SubjectComboboxProps {
   id: string;
@@ -34,11 +39,26 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   hint,
   onChange,
 }) => {
-  const { data, subjectTypes, getSubjectTypeLabel, createSubject } = useStore();
+  const {
+    data,
+    subjectTypes,
+    getSubjectTypeLabel,
+    getSubjectReviewBucket,
+    createSubject,
+  } = useStore();
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [creating, setCreating] = useState(false);
   const [createKind, setCreateKind] = useState<SubjectKind>(filterKind ?? defaultCreateKind);
+
+  // Live TMDB search when creating a Movie/Show inline
+  const [tmdbMatches, setTmdbMatches] = useState<TmdbSearchMatch[]>([]);
+  const [tmdbLoading, setTmdbLoading] = useState(false);
+  const [tmdbQueryLoaded, setTmdbQueryLoaded] = useState('');
+
+  const effectiveCreateKind = filterKind ?? createKind;
+  const isMovieCreateKind = getSubjectReviewBucket(effectiveCreateKind) === 'movies';
 
   const candidates = useMemo(() => {
     const basePool = filterKind
@@ -63,6 +83,49 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
         s.name.toLowerCase() === trimmed.toLowerCase()
     );
   }, [data.subjects, filterKind, trimmed]);
+
+  // Close on outside click so interactive controls inside the panel work reliably
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [open]);
+
+  // Debounced TMDB lookup when typing a new movie/show inline
+  useEffect(() => {
+    if (!open || !isMovieCreateKind || hasExactMatch || trimmed.length < 2) {
+      setTmdbLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setTmdbLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchTmdbTitles(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setTmdbMatches(res.results.slice(0, 4));
+          setTmdbQueryLoaded(trimmed);
+          setTmdbLoading(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setTmdbMatches([]);
+          setTmdbQueryLoaded(trimmed);
+          setTmdbLoading(false);
+        }
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, isMovieCreateKind, hasExactMatch, trimmed]);
 
   const clampedActiveIndex =
     open && activeIndex >= 0 && activeIndex < candidates.length ? activeIndex : -1;
@@ -128,13 +191,17 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     }
   };
 
-  const handleCreateInline = async () => {
-    if (!trimmed || creating) return;
+  const handleCreateInline = async (tmdbMatch?: TmdbSearchMatch) => {
+    if ((!trimmed && !tmdbMatch) || creating) return;
     setCreating(true);
     try {
       const created = await createSubject({
-        name: trimmed,
-        kind: filterKind ?? createKind,
+        name: tmdbMatch ? tmdbMatch.title : trimmed,
+        kind: effectiveCreateKind,
+        tmdbId: tmdbMatch?.tmdbId,
+        tmdbMediaType: tmdbMatch?.mediaType,
+        releaseYear: tmdbMatch?.releaseYear,
+        posterPath: tmdbMatch?.posterPath,
         tagIds: [],
       });
       if (created) {
@@ -147,10 +214,12 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     }
   };
 
+  const visibleTmdbMatches =
+    isMovieCreateKind && !hasExactMatch && tmdbQueryLoaded === trimmed ? tmdbMatches : [];
   const showListbox = Boolean(open && (candidates.length > 0 || (trimmed && !hasExactMatch)));
 
   return (
-    <div className="field" style={{ position: 'relative' }}>
+    <div ref={containerRef} className="field" style={{ position: 'relative' }}>
       <label htmlFor={id}>{label}</label>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <input
@@ -161,12 +230,6 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
           onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onFocus={() => setOpen(true)}
-          onBlur={() => {
-            window.setTimeout(() => {
-              setOpen(false);
-              setActiveIndex(-1);
-            }, 160);
-          }}
           placeholder={placeholder}
           required={required}
           data-autofocus={autoFocus ? '' : undefined}
@@ -183,7 +246,6 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             className="icon-btn"
             style={{ position: 'absolute', right: 4, width: 26, height: 26 }}
             aria-label="Clear selection"
-            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               onChange({ subjectId: '', subjectName: '' });
               setOpen(false);
@@ -217,7 +279,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       )}
       {!valueId && trimmed && allowFreeText && (
         <span className="field-hint">
-          Will be saved as plain text, or click below to save it for reuse.
+          Will be saved as plain text, or save it as a reusable item below.
         </span>
       )}
       {!valueId && !trimmed && hint && <span className="field-hint">{hint}</span>}
@@ -226,94 +288,128 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
         <div
           id={`${id}-listbox`}
           role="listbox"
-          onMouseDown={(e) => e.preventDefault()}
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            left: 0,
-            right: 0,
-            zIndex: 40,
-            background: '#ffffff',
-            border: '1px solid var(--color-border-strong)',
-            borderRadius: '10px',
-            boxShadow: 'var(--shadow-float)',
-            padding: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-            maxHeight: 220,
-            overflowY: 'auto',
-          }}
+          className="absolute top-[calc(100%+4px)] left-0 right-0 z-40 bg-surface border border-border-strong rounded-[14px] shadow-float p-2 flex flex-col gap-1 max-h-[300px] overflow-y-auto"
         >
-          {candidates.map((sub, idx) => {
-            const isHighlighted = idx === clampedActiveIndex;
-            return (
-              <button
-                key={sub.id}
-                id={`${id}-opt-${sub.id}`}
-                type="button"
-                role="option"
-                aria-selected={valueId === sub.id}
-                className="btn btn-ghost btn-sm"
-                style={{
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  fontWeight: valueId === sub.id ? 600 : 500,
-                  background: isHighlighted ? 'var(--color-accent-soft)' : undefined,
-                }}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
-                  onChange({ subjectId: sub.id, subjectName: sub.name });
-                  setOpen(false);
-                  setActiveIndex(-1);
-                }}
-              >
-                <span>{formatTitleWithYear(sub.name, sub.releaseYear)}</span>
-                <span style={{ fontSize: '0.72rem', color: 'var(--color-ink-muted)' }}>
-                  {[getSubjectTypeLabel(sub.kind), sub.kind === 'place' ? sub.locations?.[0]?.label : sub.date]
-                    .filter(Boolean).join(' · ')}
-                </span>
-              </button>
-            );
-          })}
+          {candidates.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              {candidates.map((sub, idx) => {
+                const isHighlighted = idx === clampedActiveIndex;
+                return (
+                  <button
+                    key={sub.id}
+                    id={`${id}-opt-${sub.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={valueId === sub.id}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[10px] border-0 text-left text-[0.84rem] transition-colors ${
+                      isHighlighted
+                        ? 'bg-blue-soft text-ink'
+                        : 'bg-transparent text-ink hover:bg-surface-tint'
+                    }`}
+                    style={{ fontWeight: valueId === sub.id ? 600 : 500 }}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => {
+                      onChange({ subjectId: sub.id, subjectName: sub.name });
+                      setOpen(false);
+                      setActiveIndex(-1);
+                    }}
+                  >
+                    <span className="truncate">{formatTitleWithYear(sub.name, sub.releaseYear)}</span>
+                    <span className="text-[0.72rem] text-ink-muted shrink-0">
+                      {[
+                        getSubjectTypeLabel(sub.kind),
+                        sub.kind === 'place' ? sub.locations?.[0]?.label : sub.date,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {trimmed && !hasExactMatch && (
             <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                borderTop: candidates.length > 0 ? '1px solid var(--color-border)' : undefined,
-                paddingTop: candidates.length > 0 ? 6 : 0,
-                marginTop: candidates.length > 0 ? 4 : 0,
-              }}
+              className={`flex flex-col gap-2 ${
+                candidates.length > 0 ? 'border-t border-border pt-2 mt-1' : ''
+              }`}
             >
               {!filterKind && (
-                <select
-                  className="select"
-                  style={{ width: 'auto', padding: '4px 8px', fontSize: '0.76rem' }}
-                  aria-label="Item type"
-                  value={createKind}
-                  onChange={(e) => setCreateKind(e.target.value as SubjectKind)}
-                >
-                  {subjectTypes.map((t) => (
-                    <option key={t.slug} value={t.slug}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[0.72rem] font-semibold text-ink-muted px-0.5">
+                    Save as reusable item:
+                  </span>
+                  <div
+                    className="flex flex-wrap gap-1"
+                    role="group"
+                    aria-label="Choose item type"
+                  >
+                    {subjectTypes.map((t) => {
+                      const active = createKind === t.slug;
+                      return (
+                        <button
+                          key={t.slug}
+                          type="button"
+                          className={`tag-chip ${active ? 'active' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => setCreateKind(t.slug)}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
+
+              {isMovieCreateKind && tmdbLoading && (
+                <div className="flex items-center gap-1.5 px-1 text-[0.75rem] text-ink-muted">
+                  <Loader2 size={12} className="animate-spin" />
+                  Searching TMDB for “{trimmed}”...
+                </div>
+              )}
+
+              {visibleTmdbMatches.length > 0 && (
+                <div className="flex flex-col gap-1 rounded-[10px] border border-border bg-surface-tint/60 p-1.5">
+                  <span className="text-[0.7rem] font-semibold text-ink-muted px-1 flex items-center gap-1">
+                    <Film size={11} />
+                    Link from TMDB (with poster &amp; year)
+                  </span>
+                  {visibleTmdbMatches.map((match) => (
+                    <button
+                      key={`${match.mediaType}-${match.tmdbId}`}
+                      type="button"
+                      disabled={creating}
+                      className="w-full flex items-center gap-2 p-1.5 rounded-[8px] border-0 bg-transparent text-left hover:bg-surface transition-colors"
+                      onClick={() => void handleCreateInline(match)}
+                    >
+                      <MoviePoster posterPath={match.posterPath} title={match.title} size="xs" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[0.82rem] font-semibold text-ink truncate">
+                          {match.title}
+                          {match.releaseYear ? ` (${match.releaseYear})` : ''}
+                        </div>
+                        <div className="text-[0.7rem] text-ink-muted">
+                          {match.mediaType === 'tv' ? 'TV Show' : 'Movie'} · TMDB
+                        </div>
+                      </div>
+                      <Plus size={13} className="text-blue shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1, justifyContent: 'flex-start' }}
+                className="btn btn-secondary btn-sm w-full justify-start"
                 disabled={creating}
                 onClick={() => void handleCreateInline()}
               >
                 <Plus size={13} />
                 {creating
                   ? 'Saving...'
-                  : `Save “${trimmed}” as ${getSubjectTypeLabel(filterKind ?? createKind).toLowerCase()}`}
+                  : `Save “${trimmed}” as ${getSubjectTypeLabel(effectiveCreateKind).toLowerCase()}`}
               </button>
             </div>
           )}
