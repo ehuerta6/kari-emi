@@ -8,7 +8,6 @@ import {
   Star,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import { SUBJECT_KIND_LABELS } from '../types/domain';
 import { formatCalendarDate, formatEventDateTime } from '../utils/dates';
 import { Modal } from './modals/Modal';
 import type { EditorState } from './EntityFormModal';
@@ -24,7 +23,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onOpenSubject,
   onOpenEditor,
 }) => {
-  const { data, profiles } = useStore();
+  const { data, profiles, getSubjectTypeLabel } = useStore();
   const [query, setQuery] = useState('');
 
   const q = query.trim().toLowerCase();
@@ -92,7 +91,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           className="search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search places, plans, memories, reviews, preferences, wishlist, or #tags..."
+          placeholder="Search places, movies, events, reviews, preferences, wishlist, or #tags..."
           aria-label="Search across all cards"
           data-autofocus
         />
@@ -111,7 +110,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           {results!.subjects.length > 0 && (
             <div>
               <p className="field-hint" style={{ fontWeight: 600, marginBottom: 6 }}>
-                Places &amp; Things ({results!.subjects.length})
+                Places, Movies &amp; Items ({results!.subjects.length})
               </p>
               <div className="compact-list">
                 {results!.subjects.map((sub) => (
@@ -130,7 +129,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         <Bookmark size={13} aria-hidden="true" />
                         <span className="compact-row-title">{sub.name}</span>
                         <span className="compact-row-meta">
-                          · {SUBJECT_KIND_LABELS[sub.kind]}
+                          · {getSubjectTypeLabel(sub.kind)}
                         </span>
                       </div>
                       {sub.location && <p className="compact-row-sub">{sub.location}</p>}
@@ -144,7 +143,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           {results!.events.length > 0 && (
             <div>
               <p className="field-hint" style={{ fontWeight: 600, marginBottom: 6 }}>
-                Plans &amp; Memories ({results!.events.length})
+                Events &amp; Plans ({results!.events.length})
               </p>
               <div className="compact-list">
                 {results!.events.map((ev) => (
@@ -163,7 +162,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         <CalendarRange size={13} aria-hidden="true" />
                         <span className="compact-row-title">{ev.title}</span>
                         <span className={`status-badge ${ev.status === 'done' ? 'done' : ''}`}>
-                          {ev.status === 'done' ? 'Memory' : 'Plan'}
+                          {ev.status === 'done' ? 'Event' : 'Plan'}
                         </span>
                       </div>
                       <p className="compact-row-sub">

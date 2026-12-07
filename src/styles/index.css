@@ -150,15 +150,19 @@
   }
 
   .quick-login-btn {
-    @apply flex flex-col items-start gap-0.5 px-3.5 py-[13px] rounded-[16px] border border-border bg-surface-tint text-left transition-all duration-150 hover:bg-blue-soft hover:border-blue-border hover:-translate-y-px;
+    @apply flex items-center gap-2.5 px-3.5 py-3 rounded-[16px] border border-border bg-surface-tint text-left transition-all duration-150 hover:bg-blue-soft hover:border-blue-border hover:-translate-y-px;
+  }
+
+  .quick-login-btn.kari:hover {
+    @apply bg-brown-soft border-brown-border;
   }
 
   .quick-login-btn strong {
-    @apply text-[0.92rem] font-semibold text-ink;
+    @apply block text-[0.9rem] font-semibold text-ink leading-tight;
   }
 
   .quick-login-btn span {
-    @apply text-[0.76rem] text-ink-muted;
+    @apply block text-[0.74rem] text-ink-muted mt-0.5;
   }
 
   .divider-label {
@@ -202,6 +206,14 @@
     @apply flex items-center gap-1.5;
   }
 
+  .header-manage-btn {
+    @apply inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border border-border bg-surface text-ink-secondary text-[0.8rem] font-semibold transition-colors duration-150 hover:text-ink hover:bg-surface-tint hover:border-border-strong max-[960px]:px-2;
+  }
+
+  .header-manage-btn.active {
+    @apply bg-blue border-blue text-white hover:bg-blue-hover hover:text-white;
+  }
+
   .member-switch-pill {
     @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.81rem] font-semibold transition-colors duration-150 hover:bg-[#e8ddd3];
   }
@@ -237,7 +249,7 @@
   }
 
   .search-input-wrap {
-    @apply relative flex-[1_1_220px] max-w-[420px] min-w-0;
+    @apply relative flex-[1_1_240px] max-w-[480px] min-w-0;
   }
 
   .search-input-wrap svg {
@@ -328,9 +340,9 @@
     @apply inline-flex items-center gap-[3px] border-0 bg-transparent p-0 text-blue text-[0.78rem] font-medium hover:underline hover:underline-offset-2;
   }
 
-  /* Progressive disclosure of secondary row/card edit & delete buttons */
+  /* Subtle-by-default secondary edit/delete actions (no dead floating gap) */
   .reveal-actions {
-    @apply opacity-0 transition-opacity duration-150;
+    @apply opacity-40 transition-opacity duration-150;
   }
 
   .compact-row:hover .reveal-actions,
@@ -703,7 +715,15 @@
   }
 
   .sbs-col-empty {
-    @apply justify-center items-start;
+    @apply justify-center items-start bg-surface-tint/65 border border-dashed border-border-strong rounded-[12px] px-3.5 py-2.5 self-stretch;
+  }
+
+  .sbs-col-empty.sbs-col-emi {
+    @apply ml-3.5 max-[700px]:ml-0 max-[700px]:mt-2.5;
+  }
+
+  .sbs-col-empty.sbs-col-kari {
+    @apply mr-3.5 border-r border-border-strong max-[700px]:mr-0 max-[700px]:mb-2.5;
   }
 
   .sbs-col-header {
@@ -798,7 +818,15 @@
   }
 
   .profile-col-header {
-    @apply flex items-center justify-between gap-3 mb-2.5 px-0.5;
+    @apply flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-[16px] bg-surface border border-border shadow-soft;
+  }
+
+  .profile-col-header.kari {
+    @apply border-l-[3px] border-l-brown;
+  }
+
+  .profile-col-header.emi {
+    @apply border-l-[3px] border-l-blue;
   }
 
   .profile-identity {

@@ -1,13 +1,12 @@
 import React from 'react';
 import { ArrowUpRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useStore } from '../data/store';
-import {
-  SUBJECT_KIND_LABELS,
-  type EventRecord,
-  type MemberId,
-  type ReviewRecord,
-  type SubjectRecord,
-  type TagRecord,
+import type {
+  EventRecord,
+  MemberId,
+  ReviewRecord,
+  SubjectRecord,
+  TagRecord,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
 import { HalfStarDisplay } from './HalfStarRating';
@@ -76,7 +75,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   hideDetailsLink = false,
   maxGroups,
 }) => {
-  const { profiles, currentUserId } = useStore();
+  const { profiles, currentUserId, getSubjectTypeLabel } = useStore();
   const groupMap = new Map<string, ReviewGroup>();
 
   for (const rev of reviews) {
@@ -287,7 +286,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                   )}
                 </div>
                 <div className="sbs-meta-line">
-                  {linkedSub && <span>{SUBJECT_KIND_LABELS[linkedSub.kind]}</span>}
+                  {linkedSub && <span>{getSubjectTypeLabel(linkedSub.kind)}</span>}
                   {linkedSub && linkedEvent && <span aria-hidden="true">·</span>}
                   {linkedEvent && <span>{linkedEvent.title}</span>}
                 </div>

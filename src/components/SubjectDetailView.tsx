@@ -10,11 +10,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import {
-  PREFERENCE_CATEGORY_LABELS,
-  SUBJECT_KIND_LABELS,
-  type SubjectRecord,
-} from '../types/domain';
+import type { SubjectRecord } from '../types/domain';
 import { formatEventDateTime, getEventCalendarDate } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
 import { SideBySideReviews } from './SideBySideReviews';
@@ -43,6 +39,8 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   const {
     data,
     profiles,
+    getSubjectTypeLabel,
+    getPreferenceCategoryLabel,
     deleteEvent,
     deletePreference,
     deleteReview,
@@ -81,13 +79,13 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         style={{ marginBottom: 12 }}
       >
         <ArrowLeft size={15} />
-        Back to Places &amp; Things
+        {subject.kind === 'place' ? 'Back to Places' : 'Back to Reviews'}
       </button>
 
       <section className="detail-banner">
         <div style={{ minWidth: 0, flex: '1 1 260px' }}>
           <div className="card-meta-left" style={{ marginBottom: 6 }}>
-            <span className="type-pill">{SUBJECT_KIND_LABELS[subject.kind]}</span>
+            <span className="type-pill">{getSubjectTypeLabel(subject.kind)}</span>
           </div>
           <h1 className="page-title">{subject.name}</h1>
           {subject.notes && <p className="detail-notes">{subject.notes}</p>}
@@ -156,7 +154,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             onClick={() =>
               onRequestDelete({
                 title: subject.name,
-                typeLabel: SUBJECT_KIND_LABELS[subject.kind],
+                typeLabel: getSubjectTypeLabel(subject.kind),
                 detailMessage:
                   'Existing reviews will keep this subject name as visible text, and only the reusable link will be removed.',
                 onConfirm: async () => {
@@ -239,6 +237,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 onOpenEditor({
                   kind: 'subject',
                   defaultKind: 'menu_item',
+                  lockKind: true,
                   defaultParentPlaceId: subject.id,
                 })
               }
@@ -334,7 +333,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     <span className="compact-row-meta">
                       {profiles[pref.personId].name}
                       {pref.category && pref.category !== 'other'
-                        ? ` · ${PREFERENCE_CATEGORY_LABELS[pref.category]}`
+                        ? ` · ${getPreferenceCategoryLabel(pref.category)}`
                         : ''}
                     </span>
                   </div>
@@ -396,7 +395,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
           </div>
           {linkedEvents.length === 0 ? (
             <div className="empty-state" aria-live="polite">
-              <p>No plans or memories linked to {subject.name} yet.</p>
+              <p>No plans or events linked to {subject.name} yet.</p>
             </div>
           ) : (
             <div className="compact-list">
@@ -406,7 +405,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     <div className="compact-row-headline">
                       <h3 className="compact-row-title">{ev.title}</h3>
                       <span className={`status-badge ${ev.status === 'done' ? 'done' : ''}`}>
-                        {ev.status === 'done' ? 'Memory' : 'Plan'}
+                        {ev.status === 'done' ? 'Event' : 'Plan'}
                       </span>
                     </div>
                     <div className="compact-row-meta-line">
@@ -439,7 +438,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                         onClick={() =>
                           onRequestDelete({
                             title: ev.title,
-                            typeLabel: ev.status === 'done' ? 'Memory' : 'Pending plan',
+                            typeLabel: ev.status === 'done' ? 'Past event' : 'Pending plan',
                             onConfirm: () => deleteEvent(ev.id),
                           })
                         }

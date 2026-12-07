@@ -7,16 +7,16 @@ import {
   Gift,
   Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import {
-  PREFERENCE_CATEGORY_LABELS,
-  type MemberId,
-  type WishlistRecord,
-  type WishlistStatus,
+import type {
+  MemberId,
+  WishlistRecord,
+  WishlistStatus,
 } from '../types/domain';
 import { formatCalendarDate } from '../utils/dates';
 import { formatUrlLabel, normalizeExternalUrl } from '../utils/links';
@@ -48,6 +48,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     data,
     profiles,
     currentUserId,
+    getPreferenceCategoryLabel,
     deletePreference,
     deleteReview,
     deleteWishlist,
@@ -109,7 +110,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
     return (
       <section key={personId} className="profile-col">
-        <div className="profile-col-header">
+        <div className={`profile-col-header ${personId}`}>
           <div className="profile-identity">
             <div className={`avatar-monogram ${personId}`} aria-hidden="true">
               {member.name[0]?.toUpperCase() ?? '?'}
@@ -180,6 +181,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="compact-row-main">
                       <div className="compact-row-headline">
                         <h4 className="compact-row-title">{item.title}</h4>
+                      </div>
+                      <div className="compact-row-meta-line">
                         <span
                           className={`status-badge ${visibleStatus === 'acquired' ? 'done' : ''}`}
                         >
@@ -189,9 +192,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               ? 'Reserved'
                               : 'Pending'}
                         </span>
-                        {item.occasion && (
-                          <span className="compact-row-meta">· {item.occasion}</span>
-                        )}
+                        {item.occasion && <span>{item.occasion}</span>}
                       </div>
                       {item.notes && <p className="compact-row-sub">{item.notes}</p>}
                       {normalizeExternalUrl(item.url) && (
@@ -241,8 +242,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           )
                         }
                       >
-                        <Check size={12} />
-                        {visibleStatus === 'acquired' ? 'Pending' : 'Acquired'}
+                        {visibleStatus === 'acquired' ? (
+                          <>
+                            <RotateCcw size={12} />
+                            Reopen
+                          </>
+                        ) : (
+                          <>
+                            <Check size={12} />
+                            Acquired
+                          </>
+                        )}
                       </button>
                       <div className="card-actions reveal-actions">
                         <button
@@ -315,7 +325,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 const linkedSub = pref.subjectId ? subjectMap.get(pref.subjectId) : undefined;
                 const catLabel =
                   pref.category && pref.category !== 'other'
-                    ? PREFERENCE_CATEGORY_LABELS[pref.category]
+                    ? getPreferenceCategoryLabel(pref.category)
                     : null;
                 return (
                   <article key={pref.id} className="compact-row">
@@ -505,7 +515,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Shared history
           </span>
           <span className="throwback-date">
-            {doneEventsCount} {doneEventsCount === 1 ? 'memory' : 'memories'} · {pendingEventsCount}{' '}
+            {doneEventsCount} {doneEventsCount === 1 ? 'past event' : 'past events'} · {pendingEventsCount}{' '}
             {pendingEventsCount === 1 ? 'plan' : 'plans'} together
           </span>
         </div>

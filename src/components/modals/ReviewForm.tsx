@@ -120,7 +120,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         allowFreeText
         required
         autoFocus
-        hint="Pick a saved Place/Thing, create one inline, or just type any name."
+        hint="Pick a saved place, movie, or menu item, create one inline, or just type any name."
         onChange={(next) => {
           setSubjectId(next.subjectId);
           setSubjectName(next.subjectName);
