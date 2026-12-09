@@ -1,6 +1,6 @@
 # Kari + Emi — Technical Architecture
 
-- **Status:** Architecture for the two-person MVP. The feature branch includes the React app, Supabase integration, schema, and Vercel workflow. Hosted setup and verification are pending. Product and major stack choices are approved. Reversible defaults marked as proposed remain open.
+- **Status:** Architecture for the deployed two-person Kari + Emi app. It runs on Vercel with Supabase Auth, PostgreSQL, and private Storage. Proposed future behavior remains labeled as such; hosted security and user-journey verification is ongoing.
 - **Last updated:** 2026-12-09.
 
 ## Architecture
@@ -9,10 +9,10 @@
 - **Hosting:** Vercel static hosting. The user approved this recommendation and delegated setup details to engineering.
 - **Backend and database:** Supabase Auth and PostgreSQL, with Row Level Security (RLS) on every exposed table.
 - **Plan:** Supabase Free. The user accepts the possibility of pausing after a period of low activity and manually resuming the project from the dashboard.
-- **Connectivity:** Online use only is approved. **Proposed for the MVP:** no Realtime, offline cache, service worker, notifications, calendar integration, or custom backend/API.
-- **Storage:** No file storage in the MVP because photos are out of scope.
+- **Connectivity:** Online use only is approved. Current scope has no Realtime sync, offline cache, service worker, notifications, calendar integration, or custom backend/API.
+- **Storage:** A private Supabase Storage bucket serves member avatars and event/catalog photos. Kari and Emi are the only authorized readers and writers.
 
-React + Vite covers the private interactive UI without server rendering. PostgreSQL fits the relationships between events, reviews, subjects, preferences, and profiles. Next.js and Firestore are not selected because the MVP does not need public SEO pages, server rendering, or offline use.
+React + Vite covers the private interactive UI without server rendering. PostgreSQL fits the relationships between events, reviews, subjects, preferences, and profiles. Next.js and Firestore are not selected because the product does not need public SEO pages, server rendering, or offline use.
 
 ## Authentication and access
 
@@ -58,8 +58,8 @@ Every user-facing content card has an editable calendar date defaulting to the c
 ## Photo attachments, caching & data maintenance
 
 - **Client-side photo compression (`src/lib/storage.ts`):** Uploaded avatars and entity photos (up to 3 per card in a private Supabase Storage bucket) are resized and compressed via HTML5 Canvas (`max 1600px`, JPEG quality `0.82`, skipping GIFs and falling back if the compressed result is larger) before upload. PostgreSQL records each attachment before upload and queues object cleanup on deletion.
-- **Session caching & memoization (`src/lib/tmdb.ts`, `src/data/store.tsx`, `src/App.tsx`):** TMDB title searches use an in-memory 60-entry / 10-minute TTL cache. Signed Supabase Storage URLs are cached in memory for 40 minutes across reloads and cleared on sign-out. `StoreContext.Provider` value and derived view collections in `App.tsx` are memoized with `useMemo`.
-- **Atomic duplicate merge & JSON backup (`src/utils/duplicateMerge.ts`, `src/utils/exportBackup.ts`, `supabase/migrations/20261209000000_merge_duplicate_subjects.sql`):** `public.merge_duplicate_subjects(p_keep_id, p_drop_id)` runs atomically (`security invoker`, `set search_path = ''`, granted to `authenticated`) to repoint reviews, preferences, events, and child menu items, merge tags and non-duplicate locations, fill missing metadata, and delete the duplicate record. `exportBackup.ts` builds a portable JSON backup stripping transient signed URLs.
+- **Session caching & memoization (`src/lib/tmdb.ts`, `src/data/store.tsx`, `src/App.tsx`):** TMDB title searches use an in-memory 60-entry / 10-minute TTL cache. Signed Supabase Storage URLs are cached in memory for 40 minutes during the current page session and cleared on sign-out. `StoreContext.Provider` value and derived view collections in `App.tsx` are memoized with `useMemo`.
+- **Atomic duplicate merge & JSON backup (`src/utils/duplicateMerge.ts`, `src/utils/exportBackup.ts`, `supabase/migrations/20261209191503_harden_duplicate_subject_merge.sql`):** `public.merge_duplicate_subjects(p_keep_id, p_drop_id)` runs atomically (`security invoker`, `set search_path = ''`, granted to `authenticated`) to repoint linked records, tags, locations, child items, and photo metadata while retaining existing Storage objects; incompatible types, cross-venue menu items, and merges exceeding three photos are rejected. The JSON backup embeds attachment/avatar image data and excludes transient signed URLs.
 
 ## Frontend modularity & routing conventions
 
@@ -71,7 +71,7 @@ Every user-facing content card has an editable calendar date defaulting to the c
 
 ## Implementation verification
 
-Before launch, verify RLS by table and operation for both members, anonymous access, and a third account; verify relationship spoofing is rejected; exercise password reset; and run the product journeys in the [product specification](product-spec.md). Local CI covers the migration, two-member RLS, transactional card writes, and deletion behavior. Verify recovery email, account provisioning, and the Vercel deployment in the hosted environment. See the [setup instructions](../README.md#supabase-setup).
+For each release, verify RLS by table and operation for both members, anonymous access, and a third account; verify relationship spoofing is rejected; exercise password reset; and run the product journeys in the [product specification](product-spec.md). Local CI covers migrations, two-member RLS, transactional card writes, and deletion behavior. Verify recovery email, account provisioning, and production deployment in the hosted environment. See the [setup instructions](../README.md#supabase-setup).
 
 ## Technical references
 

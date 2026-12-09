@@ -1,4 +1,4 @@
--- Kari + Emi MVP Schema (Supabase PostgreSQL)
+-- Kari + Emi shared app schema (Supabase PostgreSQL)
 -- Strictly two pre-provisioned members (kari, emi), non-recursive SECURITY DEFINER RLS,
 -- immutable identity/audit guards, non-cascading deletes, half-star ratings (1.0 - 5.0),
 -- and timestamptz instants (`starts_at`) for timed events.

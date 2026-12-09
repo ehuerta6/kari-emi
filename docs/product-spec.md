@@ -1,6 +1,6 @@
-# Kari + Emi — MVP Product Specification
+# Kari + Emi — Product Specification
 
-- **Status:** MVP requirements. The app is implemented on the feature branch. Final approval of the draft proposals and hosted verification are pending.
+- **Status:** Current product requirements for the deployed Kari + Emi app. Proposed decisions remain clearly labeled; hosted verification is ongoing.
 - **Users:** Kari and Emi only.
 - **Last updated:** 2026-12-09.
 
@@ -22,18 +22,17 @@ Plans, reviews, preferences, wishlists, and shared memories are scattered across
 
 - More than two members, public registration, or public profiles.
 - Points and rewards.
-- Photos in the MVP.
 - Offline use.
 
-### Proposed exclusions for the first release
+### Proposed future exclusions
 
-- Social features, chat, push notifications, calendar sync, recurring events, maps, and location tracking.
+- Social features, chat, push notifications, calendar sync, recurring events, in-app mapping, and location tracking. Place records may still link out to Google Maps.
 - Native mobile apps and imported movie or restaurant catalogs.
 - Live collaborative editing. This remains a reversible technical default, not an explicit user decision.
 
 ## Functional requirements
 
-The MVP includes:
+The product includes:
 
 - Timeline of completed events and a list of pending events.
 - Reviews with a named subject, optional event link, optional text, and optional half-star rating.
@@ -42,14 +41,16 @@ The MVP includes:
 - Reusable places, menu items, and other named subjects.
 - Profiles derived from events, reviews, preferences, and wishlist records.
 - Shared tags for classification and filtering.
+- Member avatars and up to three private photos per event or catalog item.
+- Duplicate catalog maintenance and portable JSON backups that include attached images.
 - Basic CRUD for all content cards.
 
 ## Constraints
 
 - The shared space has exactly two members. All content is visible and editable by both.
 - The application requires an internet connection; offline use is excluded.
-- No photos are included in the MVP.
-- Proposed first-release exclusions are listed under Scope boundaries; reversible engineering defaults are identified in the Technical Architecture.
+- Members can use custom profile avatars and attach up to three private photos to an event or catalog item.
+- Proposed future exclusions are listed under Scope boundaries; reversible engineering defaults are identified in the Technical Architecture.
 
 ## User-visible behavior
 
@@ -145,7 +146,7 @@ The MVP includes:
 
 ## Implementation decisions
 
-The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). See the architecture for the current implementation and launch checks.
+The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). See the architecture for current implementation and operational checks.
 
 ## Acceptance criteria
 
@@ -161,10 +162,11 @@ The approved stack and proposed technical defaults are described in the [Technic
 10. Events, reviews, preferences, wishlist items, places, menu items, and reusable subjects have editable dates defaulting to the current local date; editing a date does not alter the creation timestamp.
 11. Anonymous sessions and third accounts cannot read or change shared data. Password recovery is sent by email.
 12. Timeline, Plans, Reviews, Profiles, and subject details are usable on phone and desktop without horizontal overflow hiding actions.
+13. Profile avatars and event/catalog photos are private, retain their data when duplicate subjects are merged, and appear in portable JSON backups. Subject merges preserve the three-photo limit and reject incompatible types or menu items from different places.
 
 ## Verification
 
-After implementation, verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify the complete hosted journeys before launch.
+Verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; photo upload, access, deletion, backup, and merge behavior; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify complete hosted journeys in the deployed environment.
 
 ## Open decisions
 
@@ -172,4 +174,4 @@ After implementation, verify each content type's CRUD; event state transitions; 
 
 ## Review status
 
-The preceding Spanish design underwent independent product, security/architecture, specification, and implementation-readiness reviews. Their findings were reconciled in this English version. The English consolidation itself has not received a new independent review. P-12 and the exclusions/defaults labeled **Proposed** remain subject to final spec approval.
+The product and architecture have been reviewed against the deployed behavior. P-12 and other items labeled **Proposed** remain open until explicitly approved.

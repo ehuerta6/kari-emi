@@ -43,7 +43,7 @@ describe('duplicateMerge', () => {
   it('detects duplicate subjects by kind + normalized name and recommends the richer record', () => {
     const subjects: SubjectRecord[] = [
       makeSubject({ id: 'sub-a', name: 'Panecitos', kind: 'menu_item', parentPlaceId: 'place-1' }),
-      makeSubject({ id: 'sub-b', name: '  panecitos ', kind: 'menu_item' }),
+      makeSubject({ id: 'sub-b', name: '  panecitos ', kind: 'menu_item', parentPlaceId: 'place-1' }),
       makeSubject({ id: 'sub-c', name: 'Unique Spot', kind: 'place' }),
     ];
     const reviews: ReviewRecord[] = [
@@ -65,6 +65,57 @@ describe('duplicateMerge', () => {
 
     const groups = findDuplicateSubjectGroups(subjects, [], []);
     expect(groups).toHaveLength(0);
+  });
+
+  it('keeps unlinked menu items separate from same-named items at different venues', () => {
+    const subjects: SubjectRecord[] = [
+      makeSubject({ id: 'a-1', name: 'Taco', kind: 'menu_item', parentPlaceId: 'place-a' }),
+      makeSubject({ id: 'a-2', name: ' taco ', kind: 'menu_item', parentPlaceId: 'place-a' }),
+      makeSubject({ id: 'b-1', name: 'Taco', kind: 'menu_item', parentPlaceId: 'place-b' }),
+      makeSubject({ id: 'unlinked', name: 'Taco', kind: 'menu_item' }),
+    ];
+
+    const groups = findDuplicateSubjectGroups(subjects, [], []);
+    expect(groups.map((group) => group.subjects.map((subject) => subject.id))).toEqual([
+      ['a-1', 'a-2'],
+    ]);
+  });
+
+  it('preserves photos when reassigning a subject and refuses to exceed the photo limit', () => {
+    const photo = (id: string, entityId: string) => ({
+      id,
+      entityType: 'subject' as const,
+      entityId,
+      storagePath: `subject/${entityId}/${id}.jpg`,
+      url: `https://example.test/${id}.jpg`,
+      sortOrder: 0,
+      createdBy: 'emi' as const,
+      createdAt: '2026-12-01T00:00:00Z',
+    });
+    const keep = makeSubject({ id: 'keep', name: 'Cafe', kind: 'place', photos: [photo('one', 'keep')] });
+    const drop = makeSubject({ id: 'drop', name: 'Cafe', kind: 'place', photos: [photo('two', 'drop')] });
+    const state: AppDataState = {
+      subjects: [keep, drop], events: [], reviews: [], preferences: [], wishlist: [], tags: [],
+    };
+
+    const merged = applyLocalSubjectMerge(state, 'keep', 'drop', 'emi', '2026-12-09T12:00:00Z');
+    expect(merged.subjects).toHaveLength(1);
+    expect(merged.subjects[0].photos?.map((entry) => entry.entityId)).toEqual(['keep', 'keep']);
+    expect(merged.subjects[0].photos?.map((entry) => entry.storagePath)).toEqual([
+      'subject/keep/one.jpg',
+      'subject/drop/two.jpg',
+    ]);
+
+    const tooMany = {
+      ...state,
+      subjects: [
+        makeSubject({ id: 'keep', name: 'Cafe', kind: 'place', photos: [
+          photo('one', 'keep'), photo('two', 'keep'), photo('three', 'keep'),
+        ] }),
+        drop,
+      ],
+    };
+    expect(applyLocalSubjectMerge(tooMany, 'keep', 'drop', 'emi', '2026-12-09T12:00:00Z')).toBe(tooMany);
   });
 
   it('merges metadata, tags, locations, and repoints reviews, preferences, events, and child items', () => {

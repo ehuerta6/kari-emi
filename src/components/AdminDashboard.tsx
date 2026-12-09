@@ -126,6 +126,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         name: sub.name,
         reviewCount: reviewCounts.get(sub.id) ?? 0,
         eventCount: eventCounts.get(sub.id) ?? 0,
+        photoCount: sub.photos?.length ?? 0,
         locationSummary: getSubjectPlaceContext(sub, subjectMap),
       })),
     }));
@@ -208,9 +209,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setQuery('');
   };
 
-  const handleExportBackup = () => {
-    const filename = downloadBackupJson(data, profiles);
-    onToast(`Downloaded backup (${filename})`);
+  const handleExportBackup = async () => {
+    try {
+      const filename = await downloadBackupJson(data, profiles);
+      onToast(`Downloaded backup (${filename})`);
+    } catch {
+      onToast('Could not export every photo or avatar. Refresh the page and try again.');
+    }
   };
 
   return (

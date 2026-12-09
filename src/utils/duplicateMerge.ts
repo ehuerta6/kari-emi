@@ -16,6 +16,25 @@ export interface DuplicateSubjectGroup {
   recommendedKeepId: string;
 }
 
+export const MAX_SUBJECT_PHOTOS = 3;
+
+export function canMergeSubjects(keep: SubjectRecord, drop: SubjectRecord): boolean {
+  if (
+    keep.id === drop.id ||
+    keep.kind !== drop.kind ||
+    normalizeSubjectMatchKey(keep.name) !== normalizeSubjectMatchKey(drop.name)
+  ) return false;
+  if (
+    keep.kind === 'menu_item' &&
+    keep.parentPlaceId &&
+    drop.parentPlaceId &&
+    keep.parentPlaceId !== drop.parentPlaceId
+  ) {
+    return false;
+  }
+  return (keep.photos?.length ?? 0) + (drop.photos?.length ?? 0) <= MAX_SUBJECT_PHOTOS;
+}
+
 function scoreSubjectForKeep(
   subject: SubjectRecord,
   reviewCount: number,
@@ -52,8 +71,8 @@ export function findDuplicateSubjectGroups(
     }
   }
 
-  // Group by (kind, normalizedName). For menu_item, keep items from different parent places
-  // separate unless one of them is unlinked (no parentPlaceId).
+  // Group by (kind, normalizedName). Unlinked menu items stay in their own group because
+  // their venue is unknown; never use one unlinked record to join different venues.
   const byKindAndName = new Map<string, SubjectRecord[]>();
   for (const sub of subjects) {
     const normalizedName = normalizeSubjectMatchKey(sub.name);
@@ -72,32 +91,28 @@ export function findDuplicateSubjectGroups(
     const normalizedName = normalizeSubjectMatchKey(list[0].name);
 
     if (kind === 'menu_item') {
-      const parentIds = new Set(list.map((s) => s.parentPlaceId).filter(Boolean));
-      const hasUnlinked = list.some((s) => !s.parentPlaceId);
-      if (parentIds.size > 1 && !hasUnlinked) {
-        // Group strictly by parentPlaceId so items at different restaurants don't collide.
-        const byParent = new Map<string, SubjectRecord[]>();
-        for (const sub of list) {
-          const pk = sub.parentPlaceId ?? '';
-          const bucket = byParent.get(pk);
-          if (bucket) bucket.push(sub);
-          else byParent.set(pk, [sub]);
-        }
-        for (const [parentId, bucket] of byParent.entries()) {
-          if (bucket.length < 2) continue;
-          groups.push(
-            buildDuplicateGroup(
-              `${baseKey}::${parentId}`,
-              kind,
-              normalizedName,
-              bucket,
-              reviewCountBySubject,
-              eventCountBySubject
-            )
-          );
-        }
-        continue;
+      const byParent = new Map<string, SubjectRecord[]>();
+      for (const sub of list) {
+        const parentKey = sub.parentPlaceId ?? '';
+        const bucket = byParent.get(parentKey);
+        if (bucket) bucket.push(sub);
+        else byParent.set(parentKey, [sub]);
       }
+
+      for (const [parentId, bucket] of byParent.entries()) {
+        if (bucket.length < 2) continue;
+        groups.push(
+          buildDuplicateGroup(
+            `${baseKey}::${parentId}`,
+            kind,
+            normalizedName,
+            bucket,
+            reviewCountBySubject,
+            eventCountBySubject
+          )
+        );
+      }
+      continue;
     }
 
     groups.push(
@@ -173,11 +188,11 @@ export function applyLocalSubjectMerge(
   if (keepId === dropId) return data;
   const keep = data.subjects.find((s) => s.id === keepId);
   const drop = data.subjects.find((s) => s.id === dropId);
-  if (!keep || !drop) return data;
+  if (!keep || !drop || !canMergeSubjects(keep, drop)) return data;
 
   const mergedTagIds = Array.from(new Set([...keep.tagIds, ...drop.tagIds]));
   const mergedLocations = mergeLocations(keep.locations, drop.locations);
-  const mergedPhotos = [...(keep.photos ?? []), ...(drop.photos ?? [])].slice(0, 3).map((p, idx) => ({
+  const mergedPhotos = [...(keep.photos ?? []), ...(drop.photos ?? [])].map((p, idx) => ({
     ...p,
     entityId: keep.id,
     sortOrder: idx,

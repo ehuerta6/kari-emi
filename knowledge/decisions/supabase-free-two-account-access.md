@@ -1,13 +1,13 @@
 # Decision: Supabase Free and two-account access
 
-- **Status:** Approved. Auth and database access are implemented on the feature branch. Hosted setup and verification are pending.
+- **Status:** Approved and deployed. Hosted security and recovery journeys continue to be verified.
 - **Date:** 2026-12-06
 - **Approval source:** The user explicitly accepted Supabase Free and limited access to Karina and Emi, preferring email and password.
 
 ## Decision
 
-- Use Supabase Free for the MVP and accept a possible pause after a period of low activity.
-- Use Supabase Auth and PostgreSQL with RLS. No file storage is needed because photos are outside the MVP.
+- Use Supabase Free and accept a possible pause after a period of low activity.
+- Use Supabase Auth and PostgreSQL with RLS, plus a private Storage bucket for profile avatars and event/catalog photos.
 - Allow only two pre-created accounts, with public sign-up and anonymous access disabled.
 - Use email and password sign-in, with password recovery by email.
 - Do not use Google Sign-In or approve a recurring paid plan.

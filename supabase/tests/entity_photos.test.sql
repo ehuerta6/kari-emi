@@ -43,7 +43,7 @@ $$, 'P0001', 'Maximum of 3 photos allowed per card', 'A fourth photo is rejected
 select throws_ok($$
   update public.entity_photos set storage_path = 'event/test-photo-event/replacement.jpg'
   where id = 'test-photo-a'
-$$, 'P0001', 'Only caption and sort_order may be updated on entity_photos',
+$$, 'P0001', 'Only the linked entity, caption and sort order may be updated on entity_photos',
   'Photo storage identity cannot change after insertion');
 
 set local request.jwt.claim.sub = '02222222-2222-4222-8222-222222222222';

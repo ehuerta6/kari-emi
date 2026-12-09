@@ -32,7 +32,7 @@ import {
   validatePhotoFile,
 } from '../lib/storage';
 import { getTodayLocalDate } from '../utils/dates';
-import { applyLocalSubjectMerge } from '../utils/duplicateMerge';
+import { applyLocalSubjectMerge, canMergeSubjects } from '../utils/duplicateMerge';
 import type { OutingSaveInput } from '../utils/outingFlow';
 import { INITIAL_MOCK_DATA } from './mockData';
 import { createSessionLoadScope } from './sessionLoadScope';
@@ -1116,6 +1116,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const mergeSubjects: StoreContextValue['mergeSubjects'] = async (keepId, dropId) => {
     if (!keepId || !dropId || keepId === dropId) return false;
+    const keep = data.subjects.find((subject) => subject.id === keepId);
+    const drop = data.subjects.find((subject) => subject.id === dropId);
+    if (!keep || !drop || !canMergeSubjects(keep, drop)) return false;
     if (supabase) {
       const ok = await writeRemote(
         supabase.rpc('merge_duplicate_subjects', {

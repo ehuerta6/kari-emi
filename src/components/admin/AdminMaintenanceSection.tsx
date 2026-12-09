@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Download, GitMerge, ShieldCheck } from 'lucide-react';
+import { MAX_SUBJECT_PHOTOS } from '../../utils/duplicateMerge';
 
 export interface DuplicateSubjectItemView {
   id: string;
   name: string;
   reviewCount: number;
   eventCount: number;
+  photoCount: number;
   locationSummary?: string;
 }
 
@@ -48,6 +50,10 @@ export const AdminMaintenanceSection: React.FC<AdminMaintenanceSectionProps> = (
     drop: DuplicateSubjectItemView
   ) => {
     if (mergingKey) return;
+    if (keep.photoCount + drop.photoCount > MAX_SUBJECT_PHOTOS) {
+      onToast(`These items have more than ${MAX_SUBJECT_PHOTOS} photos between them. Remove a photo before merging.`);
+      return;
+    }
     setMergingKey(`${groupKey}:${drop.id}`);
     try {
       const ok = await onMergeSubjects(keep.id, drop.id);
@@ -73,7 +79,8 @@ export const AdminMaintenanceSection: React.FC<AdminMaintenanceSectionProps> = (
             </h2>
             <p className="m-0 mt-1 text-[0.82rem] text-ink-secondary">
               Finds places, movies, or dishes saved twice with the same name so you can merge their
-              reviews, memories, tags, and locations into one record.
+              reviews, memories, tags, locations, and photos into one record. Menu items at different
+              places stay separate; subjects with more than three combined photos need a photo removed first.
             </p>
           </div>
           <span className="section-count">

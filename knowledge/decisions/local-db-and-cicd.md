@@ -1,6 +1,6 @@
 # Decision: Local mock database, Supabase RLS, testing, and Vercel CI/CD
 
-- **Status:** Approved. The workflow and local checks are in the feature branch. Hosted deployment is pending.
+- **Status:** Approved and deployed. Local checks run in CI and production is hosted on Vercel with Supabase.
 - **Date:** 2026-12-06
 - **Approval source:** User request for an isolated local database with mock data for PRs/debugging, local seed and test scripts, deploy-ready CI/CD, and follow-up security/architecture review fixes.
 
@@ -13,7 +13,7 @@ Contributors and PR reviewers need a safe way to debug, seed, reset, and run aut
 - **Supabase Auth & PostgreSQL (`src/lib/supabase.ts`, `src/data/store.tsx`):**
   - Production builds require `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or the legacy anon key) and authenticate via Supabase email/password (`signInWithPassword`, `resetPasswordForEmail`, `signOut`, `onAuthStateChange`).
   - Local mock mode (`localStorage`) is available in development with missing Supabase settings or an explicit `VITE_DATA_SOURCE=local` override.
-- **Hardened non-recursive RLS (`supabase/migrations/20261206000000_init_mvp_schema.sql`):**
+- **Hardened non-recursive RLS (`supabase/migrations/20261206000000_init_schema.sql`):**
   - `private.current_member_id()` and `private.is_kari_or_emi()` run as `SECURITY DEFINER` with `SET search_path = ''`, with `EXECUTE` revoked from `PUBLIC`/`anon` and granted only to `authenticated`, breaking recursive policy evaluation on `public.members`.
   - `public.members` allows `SELECT` for Kari/Emi and `UPDATE` only for the signed-in member's own row (`auth_user_id = auth.uid()`), backed by a `BEFORE UPDATE` trigger (`protect_member_identity`) that blocks changes to `id`, `auth_user_id`, or `email`.
   - Content tables use explicit per-operation RLS policies validating `created_by = current_member_id()` on `INSERT` and `updated_by = current_member_id()` on `UPDATE`, plus a `BEFORE UPDATE` trigger (`preserve_audit_columns`) keeping `created_by` and `created_at` immutable.
