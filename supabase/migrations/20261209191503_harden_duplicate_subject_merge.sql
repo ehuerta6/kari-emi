@@ -1,7 +1,7 @@
 -- Keep the existing Storage object path when an attachment changes catalog owner.
 -- The entity ID is relational metadata; the object path is an immutable object key.
 alter table public.entity_photos
-  drop constraint if exists entity_photos_storage_path_check;
+  drop constraint if exists entity_photos_check;
 
 alter table public.entity_photos
   add constraint entity_photos_storage_path_check check (
