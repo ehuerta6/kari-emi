@@ -2,6 +2,7 @@ import React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useStore } from '../data/store';
 import type { MemberId, TagRecord } from '../types/domain';
+import { MemberAvatar } from './MemberAvatar';
 
 interface ContentCardProps {
   typeLabel?: string;
@@ -138,7 +139,10 @@ export const ContentCard: React.FC<ContentCardProps> = ({
             </button>
           ))}
         </div>
-        <span className="card-audit">{auditText}</span>
+        <span className="card-audit inline-flex items-center gap-1.5">
+          <MemberAvatar profile={profiles[createdBy]} size="xs" />
+          <span>{auditText}</span>
+        </span>
       </div>
     </article>
   );

@@ -136,3 +136,18 @@ export function getProfileStyleVars(
     ...(bannerHex ? { '--profile-banner': bannerHex } : {}),
   } as React.CSSProperties;
 }
+
+export function getGlobalMemberVars(
+  profiles: Record<MemberId, MemberProfile>
+): React.CSSProperties {
+  const kariAccent = resolveProfileAccentHex(profiles.kari);
+  const emiAccent = resolveProfileAccentHex(profiles.emi);
+  return {
+    '--member-kari-accent': kariAccent,
+    '--member-kari-ink-light': resolveAccentInk(kariAccent, '#fbfaf7', 'light'),
+    '--member-kari-ink-dark': resolveAccentInk(kariAccent, '#1c2128', 'dark'),
+    '--member-emi-accent': emiAccent,
+    '--member-emi-ink-light': resolveAccentInk(emiAccent, '#fbfaf7', 'light'),
+    '--member-emi-ink-dark': resolveAccentInk(emiAccent, '#1c2128', 'dark'),
+  } as React.CSSProperties;
+}

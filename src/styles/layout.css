@@ -118,14 +118,6 @@
     @apply flex items-center gap-1.5 max-[960px]:hidden;
   }
 
-  .header-manage-btn {
-    @apply inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border border-border bg-surface text-ink-secondary text-[0.8rem] font-semibold transition-colors duration-150 hover:text-ink hover:bg-surface-tint hover:border-border-strong;
-  }
-
-  .header-manage-btn.active {
-    @apply bg-blue border-blue text-white hover:bg-blue-hover hover:text-white;
-  }
-
   .member-switch-pill {
     @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.81rem] font-semibold transition-colors duration-150 hover:opacity-90;
   }

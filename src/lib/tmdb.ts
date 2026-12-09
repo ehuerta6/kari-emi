@@ -16,6 +16,19 @@ export interface TmdbSearchResponse {
 }
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
+const TMDB_CACHE_MAX_ENTRIES = 60;
+const TMDB_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface TmdbCacheEntry {
+  expiresAt: number;
+  response: TmdbSearchResponse;
+}
+
+const tmdbSearchCache = new Map<string, TmdbCacheEntry>();
+
+export function clearTmdbSearchCache(): void {
+  tmdbSearchCache.clear();
+}
 
 export function getTmdbPosterUrl(
   posterPath?: string,
@@ -37,6 +50,15 @@ export async function searchTmdbTitles(
   const clean = query.trim();
   if (clean.length < 2) return { results: [] };
 
+  const cacheKey = clean.toLowerCase();
+  const cached = tmdbSearchCache.get(cacheKey);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) {
+      return cached.response;
+    }
+    tmdbSearchCache.delete(cacheKey);
+  }
+
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (supabase) {
@@ -54,10 +76,23 @@ export async function searchTmdbTitles(
       return { results: [], unavailable: true };
     }
     const payload = (await res.json()) as TmdbSearchResponse;
-    return {
+    const response: TmdbSearchResponse = {
       results: Array.isArray(payload.results) ? payload.results : [],
       unavailable: Boolean(payload.unavailable),
     };
+
+    if (!response.unavailable) {
+      if (tmdbSearchCache.size >= TMDB_CACHE_MAX_ENTRIES) {
+        const oldestKey = tmdbSearchCache.keys().next().value;
+        if (oldestKey !== undefined) tmdbSearchCache.delete(oldestKey);
+      }
+      tmdbSearchCache.set(cacheKey, {
+        expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+        response,
+      });
+    }
+
+    return response;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;

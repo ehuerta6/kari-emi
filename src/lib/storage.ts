@@ -12,6 +12,8 @@ export const ALLOWED_PHOTO_MIME_TYPES = new Set([
 ]);
 
 const SIGNED_URL_CHUNK_SIZE = 100;
+const UPLOAD_MAX_DIMENSION = 1600;
+const UPLOAD_JPEG_QUALITY = 0.82;
 const LOCAL_DEMO_MAX_DIMENSION = 1200;
 const LOCAL_DEMO_JPEG_QUALITY = 0.78;
 
@@ -27,6 +29,7 @@ function getExtension(file: File): string {
       return 'jpg';
   }
 }
+
 export function validatePhotoFile(file: File): string | null {
   if (!ALLOWED_PHOTO_MIME_TYPES.has(file.type)) {
     return 'Please choose a JPG, PNG, WebP, or GIF image.';
@@ -50,6 +53,60 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Could not read photo file.'));
     reader.readAsDataURL(file);
   });
+}
+
+async function compressPhotoForUpload(file: File): Promise<File> {
+  if (
+    file.type === 'image/gif' ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return file;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise<File>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = Math.max(img.width || 1, img.height || 1);
+          const scale = Math.min(1, UPLOAD_MAX_DIMENSION / maxSide);
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx || typeof canvas.toBlob !== 'function') {
+            resolve(file);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob || blob.size === 0 || blob.size >= file.size) {
+                resolve(file);
+                return;
+              }
+              const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+              resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+            },
+            'image/jpeg',
+            UPLOAD_JPEG_QUALITY
+          );
+        } catch {
+          resolve(file);
+        }
+      };
+      img.onerror = () => resolve(file);
+      img.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 async function compressDemoPhotoToDataUrl(file: File): Promise<string> {
@@ -113,11 +170,12 @@ export async function uploadProfileAvatarFile(
   if (validationError) return { error: validationError };
 
   if (supabase) {
-    const storagePath = `avatar/${memberId}/${crypto.randomUUID()}.${getExtension(file)}`;
+    const preparedFile = await compressPhotoForUpload(file);
+    const storagePath = `avatar/${memberId}/${crypto.randomUUID()}.${getExtension(preparedFile)}`;
     const bucket = supabase.storage.from(PHOTO_BUCKET);
     try {
-      const { error: uploadError } = await bucket.upload(storagePath, file, {
-        contentType: file.type,
+      const { error: uploadError } = await bucket.upload(storagePath, preparedFile, {
+        contentType: preparedFile.type,
         cacheControl: '3600',
         upsert: false,
       });
@@ -149,10 +207,11 @@ export async function uploadEntityPhotoFile(
   file: File
 ): Promise<{ url?: string } | { error: string }> {
   if (supabase) {
+    const preparedFile = await compressPhotoForUpload(file);
     const { error: uploadError } = await supabase.storage
       .from(PHOTO_BUCKET)
-      .upload(storagePath, file, {
-        contentType: file.type,
+      .upload(storagePath, preparedFile, {
+        contentType: preparedFile.type,
         cacheControl: '3600',
         upsert: false,
       });

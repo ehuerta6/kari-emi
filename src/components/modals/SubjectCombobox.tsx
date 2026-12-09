@@ -7,6 +7,11 @@ import {
   type TmdbSearchMatch,
 } from '../../lib/tmdb';
 import type { SubjectKind, SubjectRecord } from '../../types/domain';
+import {
+  findExactSubjectMatches,
+  getSubjectPlaceContext,
+  normalizeSubjectMatchKey,
+} from '../../utils/reviewLinking';
 import { sortSubjectsNewestFirst } from '../../utils/subjects';
 import { MoviePoster } from '../MoviePoster';
 
@@ -71,6 +76,11 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   const effectiveCreateKind = filterKind ?? createKind;
   const isMovieCreateKind = getSubjectReviewBucket(effectiveCreateKind) === 'movies';
 
+  const subjectMap = useMemo(
+    () => new Map(data.subjects.map((s) => [s.id, s])),
+    [data.subjects]
+  );
+
   const candidates = useMemo(() => {
     const basePool = filterKind
       ? data.subjects.filter((s) => s.kind === filterKind)
@@ -78,20 +88,27 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     const pool = sortSubjectsNewestFirst(basePool);
     const q = valueName.trim().toLowerCase();
     if (!q) return pool;
-    return pool.filter(
-      (s) =>
+    return pool.filter((s) => {
+      const placeContext = getSubjectPlaceContext(s, subjectMap);
+      return (
         s.name.toLowerCase().includes(q) ||
-        getSubjectTypeLabel(s.kind).toLowerCase().includes(q)
-    );
-  }, [data.subjects, filterKind, getSubjectTypeLabel, valueName]);
+        getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
+        Boolean(placeContext && placeContext.toLowerCase().includes(q))
+      );
+    });
+  }, [data.subjects, filterKind, getSubjectTypeLabel, subjectMap, valueName]);
 
   const trimmed = valueName.trim();
-  const hasExactMatch = useMemo(() => {
+  const exactMatches = useMemo(
+    () => findExactSubjectMatches(data.subjects, trimmed, filterKind),
+    [data.subjects, trimmed, filterKind]
+  );
+  const hasExactMatch = exactMatches.length > 0;
+  const hasSameKindExactMatch = useMemo(() => {
     if (!trimmed) return false;
+    const key = normalizeSubjectMatchKey(trimmed);
     return data.subjects.some(
-      (s) =>
-        s.kind === effectiveCreateKind &&
-        s.name.toLowerCase() === trimmed.toLowerCase()
+      (s) => s.kind === effectiveCreateKind && normalizeSubjectMatchKey(s.name) === key
     );
   }, [data.subjects, effectiveCreateKind, trimmed]);
 
@@ -118,7 +135,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
   // Debounced TMDB lookup when typing a new movie/show inline
   useEffect(() => {
-    if (!open || !canCreate || !isMovieCreateKind || hasExactMatch || trimmed.length < 2) {
+    if (!open || !canCreate || !isMovieCreateKind || hasSameKindExactMatch || trimmed.length < 2) {
       setTmdbLoading(false);
       return;
     }
@@ -144,7 +161,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, canCreate, isMovieCreateKind, hasExactMatch, trimmed]);
+  }, [open, canCreate, isMovieCreateKind, hasSameKindExactMatch, trimmed]);
 
   const clampedActiveIndex =
     open && activeIndex >= 0 && activeIndex < candidates.length ? activeIndex : -1;
@@ -157,12 +174,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   }, [activeOptionId]);
 
   const handleInputChange = (nextText: string) => {
-    const normalized = nextText.trim().toLowerCase();
-    const matches = normalized && !onDraftSubject
-      ? data.subjects.filter(
-          (s) => (!filterKind || s.kind === filterKind) && s.name.toLowerCase() === normalized
-        )
-      : [];
+    const matches = findExactSubjectMatches(data.subjects, nextText, filterKind);
     if (matches.length === 1) {
       onChange({ subjectId: matches[0].id, subjectName: matches[0].name });
     } else {
@@ -204,7 +216,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   };
 
   const handleCreateInline = async (tmdbMatch?: TmdbSearchMatch) => {
-    if (!canCreate || hasExactMatch || creating) return;
+    if (!canCreate || hasSameKindExactMatch || creating) return;
     const draft: SubjectDraft = {
       name: tmdbMatch ? tmdbMatch.title : trimmed,
       kind: effectiveCreateKind,
@@ -235,8 +247,12 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
     }
   };
 
+  const selectedSubject = valueId ? subjectMap.get(valueId) : undefined;
+  const selectedPlaceContext = selectedSubject
+    ? getSubjectPlaceContext(selectedSubject, subjectMap)
+    : undefined;
   const visibleTmdbMatches =
-    isMovieCreateKind && !hasExactMatch && tmdbQueryLoaded === trimmed ? tmdbMatches : [];
+    isMovieCreateKind && !hasSameKindExactMatch && tmdbQueryLoaded === trimmed ? tmdbMatches : [];
   const showListbox = open && candidates.length > 0;
   const showCreatePanel = open && canCreate;
   const showHint = Boolean(valueId || draftSelected || (trimmed ? allowFreeText : hint));
@@ -308,19 +324,21 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
         )}
       </div>
 
-      {valueId && (
+      {valueId && selectedSubject && (
         <span className="field-hint" id={`${id}-hint`}>
-          Linked to saved{' '}
-          {getSubjectTypeLabel(
-            data.subjects.find((s) => s.id === valueId)?.kind ?? 'other'
-          ).toLowerCase()}
-          .
+          Linked to saved {getSubjectTypeLabel(selectedSubject.kind).toLowerCase()}
+          {selectedPlaceContext ? ` · ${selectedPlaceContext}` : ''}.
         </span>
       )}
       {draftSelected && (
         <span className="field-hint" id={`${id}-hint`}>A new reusable item will be saved with this memory.</span>
       )}
-      {!valueId && !draftSelected && trimmed && allowFreeText && (
+      {!valueId && !draftSelected && trimmed && exactMatches.length > 1 && (
+        <span className="field-hint" id={`${id}-hint`}>
+          {exactMatches.length} saved items match “{trimmed}” — pick the right place from the list above.
+        </span>
+      )}
+      {!valueId && !draftSelected && trimmed && exactMatches.length <= 1 && allowFreeText && (
         <span className="field-hint" id={`${id}-hint`}>
           Use this name as plain text or add a reusable item.
         </span>
@@ -338,6 +356,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
             <div id={`${id}-listbox`} role="listbox" aria-labelledby={`${id}-label`} className="flex flex-col gap-0.5">
               {candidates.map((sub, idx) => {
                 const isHighlighted = idx === clampedActiveIndex;
+                const placeContext = getSubjectPlaceContext(sub, subjectMap);
                 return (
                   <button
                     key={sub.id}
@@ -359,7 +378,11 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                     <span className="text-[0.72rem] text-ink-muted shrink-0">
                       {[
                         getSubjectTypeLabel(sub.kind),
-                        sub.kind === 'place' ? sub.locations?.[0]?.label : sub.date,
+                        sub.parentPlaceId && placeContext
+                          ? `at ${placeContext}`
+                          : sub.kind === 'place'
+                            ? placeContext
+                            : sub.date,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -376,7 +399,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 candidates.length > 0 ? 'border-t border-border pt-2 mt-1' : ''
               }`}
             >
-              {!filterKind && (
+              {!filterKind && !hasExactMatch && (
                 <div className="flex flex-col gap-1">
                   <span className="text-[0.72rem] font-semibold text-ink-muted px-0.5">
                     Save as reusable item:
@@ -443,7 +466,11 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
               )}
 
               {hasExactMatch ? (
-                <span className="field-hint">Select the matching item above to reuse it.</span>
+                <span className="field-hint">
+                  {exactMatches.length > 1
+                    ? `${exactMatches.length} saved items match “${trimmed}” — select the right one above.`
+                    : 'Select the matching item above to reuse it.'}
+                </span>
               ) : (
                 <button
                   type="button"

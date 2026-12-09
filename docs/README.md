@@ -1,6 +1,6 @@
 # Kari + Emi documentation
 
-These documents describe the requirements and architecture for the MVP. Check the status in each document for open decisions and verification still needed before launch.
+These documents describe the current requirements and architecture of the deployed Kari + Emi app. Check each document for proposed decisions and verification still in progress.
 
 - [Product specification](product-spec.md): users, scope, workflows, behavior, acceptance criteria, and open decisions.
 - [Technical architecture](technical-architecture.md): stack, data relationships, access control, and operational constraints.

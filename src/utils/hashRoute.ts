@@ -20,9 +20,14 @@ export function parseHashRoute(hash: string): { tab: CozyTab; subjectId: string 
 
   if (firstSegment === 'home') return { tab: 'home', subjectId: null };
   if (firstSegment === 'timeline') return { tab: 'timeline', subjectId: null };
-  if (firstSegment === 'reviews') return { tab: 'reviews', subjectId: null };
   if (firstSegment === 'profiles') return { tab: 'profiles', subjectId: null };
   if (firstSegment === 'manage') return { tab: 'manage', subjectId: null };
+  if (firstSegment === 'reviews') {
+    return { tab: 'reviews', subjectId: rest ? safeDecodeSegment(rest) : null };
+  }
+  if (firstSegment === 'menu-items' || firstSegment === 'items') {
+    return { tab: 'reviews', subjectId: rest ? safeDecodeSegment(rest) : null };
+  }
   if (firstSegment === 'places') {
     return { tab: 'places', subjectId: rest ? safeDecodeSegment(rest) : null };
   }
@@ -33,8 +38,26 @@ export function parseHashRoute(hash: string): { tab: CozyTab; subjectId: string 
 }
 
 export function buildHashRoute(tab: CozyTab, subjectId: string | null): string {
-  if ((tab === 'places' || tab === 'movies') && subjectId) {
+  if ((tab === 'places' || tab === 'movies' || tab === 'reviews') && subjectId) {
     return `#/${tab}/${encodeURIComponent(subjectId)}`;
   }
   return `#/${tab}`;
+}
+
+export function getSubjectTab(kind: string, isMovie: boolean): CozyTab {
+  if (kind === 'place') return 'places';
+  if (isMovie) return 'movies';
+  return 'reviews';
+}
+
+export function buildSubjectHashRoute(
+  subjectId: string,
+  kind: string,
+  isMovie: boolean
+): string {
+  const encoded = encodeURIComponent(subjectId);
+  if (kind === 'place') return `#/places/${encoded}`;
+  if (isMovie) return `#/movies/${encoded}`;
+  if (kind === 'menu_item') return `#/menu-items/${encoded}`;
+  return `#/items/${encoded}`;
 }

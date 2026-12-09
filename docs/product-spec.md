@@ -1,8 +1,8 @@
-# Kari + Emi — MVP Product Specification
+# Kari + Emi — Product Specification
 
-- **Status:** MVP requirements. The app is implemented on the feature branch. Final approval of the draft proposals and hosted verification are pending.
+- **Status:** Current product requirements for the deployed Kari + Emi app. Proposed decisions remain clearly labeled; hosted verification is ongoing.
 - **Users:** Kari and Emi only.
-- **Last updated:** 2026-12-06.
+- **Last updated:** 2026-12-09.
 
 ## Problem
 
@@ -22,18 +22,17 @@ Plans, reviews, preferences, wishlists, and shared memories are scattered across
 
 - More than two members, public registration, or public profiles.
 - Points and rewards.
-- Photos in the MVP.
 - Offline use.
 
-### Proposed exclusions for the first release
+### Proposed future exclusions
 
-- Social features, chat, push notifications, calendar sync, recurring events, maps, and location tracking.
+- Social features, chat, push notifications, calendar sync, recurring events, in-app mapping, and location tracking. Place records may still link out to Google Maps.
 - Native mobile apps and imported movie or restaurant catalogs.
 - Live collaborative editing. This remains a reversible technical default, not an explicit user decision.
 
 ## Functional requirements
 
-The MVP includes:
+The product includes:
 
 - Timeline of completed events and a list of pending events.
 - Reviews with a named subject, optional event link, optional text, and optional half-star rating.
@@ -42,14 +41,16 @@ The MVP includes:
 - Reusable places, menu items, and other named subjects.
 - Profiles derived from events, reviews, preferences, and wishlist records.
 - Shared tags for classification and filtering.
+- Member avatars and up to three private photos per event or catalog item.
+- Duplicate catalog maintenance and portable JSON backups that include attached images.
 - Basic CRUD for all content cards.
 
 ## Constraints
 
 - The shared space has exactly two members. All content is visible and editable by both.
 - The application requires an internet connection; offline use is excluded.
-- No photos are included in the MVP.
-- Proposed first-release exclusions are listed under Scope boundaries; reversible engineering defaults are identified in the Technical Architecture.
+- Members can use custom profile avatars and attach up to three private photos to an event or catalog item.
+- Proposed future exclusions are listed under Scope boundaries; reversible engineering defaults are identified in the Technical Architecture.
 
 ## User-visible behavior
 
@@ -61,34 +62,48 @@ The MVP includes:
 - Every content card has an editable date that defaults to the current local date. The system creation timestamp remains separate and does not change when the visible date is edited.
 - Tags and derived profile views are metadata/views, not dated content cards.
 
-### Events and timeline
+### Events, plans, and timeline
 
 - Every event is shared by Kari and Emi; there is no participant selector or individual event mode.
-- An event has one of two states: `pending` or `done`.
-- Pending events are split into two sections in the Plans column (with visual spacing between them):
-  - **Scheduled plans** (top): pending events that have a date (and optional time), ordered chronologically.
-  - **Ideas** (below): undated pending events ("Someday" ideas) that Kari and Emi want to do eventually, ordered newest first.
-- Giving an idea a date promotes it into **Scheduled plans**. Dates and optional times can be changed at any time.
-- Marking either a scheduled plan or an idea done moves the same card to the Timeline; it does not create a duplicate. If an undated idea is marked done, its date defaults to today. The editable event date determines its timeline position.
-- Canceling a pending plan or idea means deleting that event.
+- Vocabulary is unified across views and forms: completed items (`done`) are called **Memories**, scheduled `pending` items are **Plans**, and undated `pending` items are **Ideas**.
+- Home places a single quick-capture bar at the top of the Plans column with 1-tap date chips (**Someday**, **Today**, **Tomorrow**, plus a custom date picker) so either a scheduled Plan or a Someday Idea can be added in one Enter.
+- Pending events are split into two sections below the quick-capture bar:
+  - **Plans** (top): scheduled pending events ordered chronologically.
+  - **Ideas** (below): undated pending events ("Someday" ideas) ordered newest first.
+- Giving an idea a date promotes it into **Plans**. Marking either a plan or an idea done moves the same card to the Timeline (undated ideas default to today) and offers a toast action to add reviews.
+- Canceling a plan or idea means deleting that event.
 - Dates and times are displayed in the viewing device's local timezone. All-day events retain their calendar date without timezone conversion.
 
-### Reviews and subjects
+### Reviews, subjects, and duplicate prevention
 
 - A review belongs to one author and must name what it reviews. The subject can be any named thing and can be reused.
-- A review may link to an event. Each person can write their own review of the same subject or event.
-- When writing a new review for a subject the **same author** has already reviewed, the form shows a non-blocking warning and offers to edit the existing review instead, while still allowing saving anyway (e.g. for a rewatch or revisit). No warning is shown when only the other person has reviewed that subject.
+- Writing a review supports optional **inline partner rating** (*Add [partner]'s rating*) and an optional **Also save as a Memory** toggle (with optional title and photos), so logging a movie or meal review does not require opening a separate memory flow.
+- **Catalog linking & duplicate prevention:**
+  - Typing a subject name in the review form that matches an existing catalog item displays a 1-click **Link to...** banner (showing parent place context when multiple menu items share a name).
+  - Creating a new catalog item whose name matches an existing item of the same kind displays a non-blocking duplicate warning (and prompts setting a parent place for menu items at different venues).
+  - Side-by-side review cards automatically merge legacy unlinked reviews with a catalog subject when there is a single unambiguous exact-name match, while keeping distinct venues separate.
+- When writing a new review for a subject the **same author** has already reviewed, the form shows a non-blocking warning and offers to edit the existing review instead, while still allowing saving anyway (e.g. for a rewatch or revisit).
 - Picking a saved subject or linked event in the review form automatically fills the review date from that subject or event unless the user has already edited the date manually.
-- Review text and rating are optional fields. Ratings use a 1-to-5-star scale in half-star increments.
+- Review text and rating are optional fields. Ratings use a 1-to-5-star scale in half-star increments. Reviews do not produce a combined couple rating.
 - A review's subject name remains visible if its reusable subject record is deleted; only the reusable link is removed.
-- A review does not produce a combined couple rating.
 
-### Preferences, wishlist, and profiles
+### Member identity, preferences, wishlist, and profiles
 
+- Each member's custom accent color, banner color, and avatar (photo or monogram) propagate globally across the header, Home greeting, Timeline, Reviews, Places, Movies, Profiles, Admin, and form member pickers (`MemberSegmentedPicker`).
+- All forms that choose Kari or Emi (Review, Quick Review, Preference, Wishlist) use the same 1-tap segmented picker with member avatars and colors.
 - A preference identifies whose preference it is; its author and the person it describes are distinct.
-- A wishlist item identifies its recipient and who added it. Both members can see and edit every item; there are no private surprise items.
-- Wishlist items can be marked acquired and remain visible in the recipient's profile/history.
-- Profiles are views of shared records. They show a person's preferences, reviews they authored, wishlist items for them, and shared events.
+- A wishlist item identifies its recipient and who added it. Wishlist items can be marked reserved or acquired and remain visible in the recipient's profile/history.
+- Profiles are views of shared records showing preferences, reviews, wishlist items, couple highlights, and a discrete link to **Manage** (tags, types, and data).
+
+### Navigation, detail pages, and search
+
+- Primary navigation has 5 content tabs (`Home`, `Timeline`, `Places`, `Movies`, `Reviews`), a 4-action `+ Add` menu (`Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), theme toggle, and the `Kari & Emi` profile pill. Tab switches are instant (no artificial transition skeleton delay).
+- Reviews filters sit in a single compact row: category chips on the left, plus a 1-tap `Missing mine` pill and compact comparison `<select>` on the right.
+- Places cards include a 1-click **Maps** button (opening the primary saved location directly in Google Maps) and an automatic area/zone filter chip row whenever two or more distinct branch labels exist.
+- Profiles include 1-line inline quick-add bars at the top of both **Likes & Cheat Sheet** and **Wishlist** so notes and gift ideas can be added with Enter without opening the full modal.
+- Manage (`AdminDashboard`) includes a **Data Tools** (`maintenance`) section to detect and merge duplicate subjects (respecting distinct parent places for menu items) and download a portable JSON backup of all shared data.
+- Each entity type has its own dedicated detail route and view (`#/places/:id`, `#/movies/:id`, `#/menu-items/:id`, `#/items/:id`), showing only sections relevant to that entity. Empty optional sections (preferences, memories, or menu items with 0 entries) are hidden in favor of a subtle inline action bar at the bottom.
+- Global search (`Cmd/Ctrl + K`) navigates directly to `Timeline` for dated memories and to the entity detail page for linked reviews, opening the editor only for unlinked reviews or pending plans.
 
 ### Places, menu items, and tags
 
@@ -131,7 +146,7 @@ The MVP includes:
 
 ## Implementation decisions
 
-The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). See the architecture for the current implementation and launch checks.
+The approved stack and proposed technical defaults are described in the [Technical Architecture](technical-architecture.md). See the architecture for current implementation and operational checks.
 
 ## Acceptance criteria
 
@@ -147,10 +162,11 @@ The approved stack and proposed technical defaults are described in the [Technic
 10. Events, reviews, preferences, wishlist items, places, menu items, and reusable subjects have editable dates defaulting to the current local date; editing a date does not alter the creation timestamp.
 11. Anonymous sessions and third accounts cannot read or change shared data. Password recovery is sent by email.
 12. Timeline, Plans, Reviews, Profiles, and subject details are usable on phone and desktop without horizontal overflow hiding actions.
+13. Profile avatars and event/catalog photos are private, retain their data when duplicate subjects are merged, and appear in portable JSON backups. Subject merges preserve the three-photo limit and reject incompatible types or menu items from different places.
 
 ## Verification
 
-After implementation, verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify the complete hosted journeys before launch.
+Verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; photo upload, access, deletion, backup, and merge behavior; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify complete hosted journeys in the deployed environment.
 
 ## Open decisions
 
@@ -158,4 +174,4 @@ After implementation, verify each content type's CRUD; event state transitions; 
 
 ## Review status
 
-The preceding Spanish design underwent independent product, security/architecture, specification, and implementation-readiness reviews. Their findings were reconciled in this English version. The English consolidation itself has not received a new independent review. P-12 and the exclusions/defaults labeled **Proposed** remain subject to final spec approval.
+The product and architecture have been reviewed against the deployed behavior. P-12 and other items labeled **Proposed** remain open until explicitly approved.

@@ -9,6 +9,6 @@ Use the `/project-knowledge` skill to retrieve, record, or reconcile decisions.
 ## Approved decisions
 
 - [Supabase Free and two-account access](decisions/supabase-free-two-account-access.md)
-- [MVP product decisions](decisions/mvp-product-decisions.md)
+- [Product decisions](decisions/product-decisions.md)
 - [UI architecture and Tailwind CSS v4 design system](decisions/ui-architecture-and-tailwind.md)
 - [Local mock database, testing, and CI/CD pipeline](decisions/local-db-and-cicd.md)

@@ -1,25 +1,19 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
-  CalendarPlus,
   CalendarRange,
-  ChevronDown,
   Film,
   Home,
-  LayoutDashboard,
-  LogOut,
   MapPin,
-  Moon,
   Plus,
   Search,
   SlidersHorizontal,
   Star,
-  Sun,
   Tag,
-  Users,
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
+import { useTheme } from './hooks/useTheme';
+import { useToast } from './hooks/useToast';
 import type { EventRecord, MemberId, SubjectRecord } from './types/domain';
 import {
   computeReviewCompareCounts,
@@ -29,11 +23,19 @@ import {
   type PlaceSortMode,
 } from './utils/catalogSort';
 import { getEventCalendarDate, getTodayLocalDate } from './utils/dates';
-import { buildHashRoute, parseHashRoute, type CozyTab } from './utils/hashRoute';
+import {
+  buildHashRoute,
+  buildSubjectHashRoute,
+  getSubjectTab,
+  parseHashRoute,
+  type CozyTab,
+} from './utils/hashRoute';
+import { getGlobalMemberVars } from './utils/profileTheme';
 import { getTimelineReviewsForFilter } from './utils/outingFlow';
 import { matchesSubjectQuery, type DatePickerMode } from './utils/subjects';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
+import { AppHeader, type OpenHeaderMenu } from './components/AppHeader';
 import type { ReviewCompareFilter } from './components/SideBySideReviews';
 import type { TimelineItemFilter } from './components/VisualTimeline';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
@@ -78,14 +80,7 @@ interface DeletePrompt {
   onConfirm: () => Promise<boolean>;
 }
 
-interface ToastState {
-  id: number;
-  message: string;
-  action?: { label: string; onClick: () => void };
-  onUndo?: () => Promise<boolean>;
-}
-
-type OpenHeaderMenu = 'add' | 'account' | null;
+const subjectRecencyKey = (s: SubjectRecord) => s.date || s.updatedAt || '';
 
 export const App: React.FC = () => {
   const {
@@ -108,27 +103,8 @@ export const App: React.FC = () => {
     deleteSubject,
   } = useStore();
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      const saved = window.localStorage.getItem('kari-emi-theme');
-      if (saved === 'dark' || saved === 'light') return saved;
-      if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
-    } catch {
-      // ignore storage errors
-    }
-    return 'light';
-  });
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      window.localStorage.setItem('kari-emi-theme', theme);
-    } catch {
-      // ignore storage errors
-    }
-  }, [theme]);
-
-  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const { theme, toggleTheme } = useTheme();
+  const { toast, showToast, dismissToast } = useToast();
 
   const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
   const [tab, setTab] = useState<CozyTab>(initialRoute.tab);
@@ -145,115 +121,18 @@ export const App: React.FC = () => {
   const [tagFilterId, setSelectedTagId] = useState<string | null>(null);
   const [showTagDrawer, setShowTagDrawer] = useState(false);
   const [quickPlanTitle, setQuickPlanTitle] = useState('');
+  const [quickPlanDate, setQuickPlanDate] = useState('');
   const [addingPlan, setAddingPlan] = useState(false);
 
-  const [tabTransitioning, setTabTransitioning] = useState(false);
-  const tabTimerRef = useRef<number | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [pickerMode, setPickerMode] = useState<DatePickerMode | null>(null);
-
-  // Mutually exclusive header menus (+ Add & Account) with full keyboard navigation
   const [openHeaderMenu, setOpenHeaderMenu] = useState<OpenHeaderMenu>(null);
-  const quickAddWrapRef = useRef<HTMLDivElement | null>(null);
-  const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const quickAddMenuRef = useRef<HTMLDivElement | null>(null);
-  const accountWrapRef = useRef<HTMLDivElement | null>(null);
-  const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const accountMenuRef = useRef<HTMLDivElement | null>(null);
-
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+
+  const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  const quickAddOpen = openHeaderMenu === 'add';
-  const accountMenuOpen = openHeaderMenu === 'account';
-
-  const showToast = useCallback(
-    (
-      message: string,
-      onUndo?: () => Promise<boolean>,
-      action?: { label: string; onClick: () => void }
-    ) => {
-      if (toastTimerRef.current) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      setToast({ id: Date.now(), message, onUndo, action });
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null);
-        toastTimerRef.current = null;
-      }, 6500);
-    },
-    []
-  );
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      if (tabTimerRef.current) window.clearTimeout(tabTimerRef.current);
-    };
-  }, []);
-
-  // Focus first menuitem when a header menu opens, and close on outside pointerdown
-  useEffect(() => {
-    if (!openHeaderMenu) return;
-
-    const activeMenuRef = openHeaderMenu === 'add' ? quickAddMenuRef : accountMenuRef;
-    const activeWrapRef = openHeaderMenu === 'add' ? quickAddWrapRef : accountWrapRef;
-
-    const rafId = window.requestAnimationFrame(() => {
-      const firstItem = activeMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
-      firstItem?.focus();
-    });
-
-    const handlePointerDown = (e: PointerEvent) => {
-      if (activeWrapRef.current && !activeWrapRef.current.contains(e.target as Node)) {
-        setOpenHeaderMenu(null);
-      }
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [openHeaderMenu]);
-
-  const handleMenuKeyDown = (
-    e: React.KeyboardEvent<HTMLDivElement>,
-    menuRef: React.RefObject<HTMLDivElement | null>,
-    triggerRef: React.RefObject<HTMLButtonElement | null>
-  ) => {
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
-    );
-    if (items.length === 0) return;
-
-    const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      items[(currentIdx + 1) % items.length]?.focus();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      items[(currentIdx - 1 + items.length) % items.length]?.focus();
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      items[0]?.focus();
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      items[items.length - 1]?.focus();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      setOpenHeaderMenu(null);
-      triggerRef.current?.focus();
-    } else if (e.key === 'Tab') {
-      triggerRef.current?.focus();
-      setOpenHeaderMenu(null);
-    }
-  };
 
   // Browser Back/Forward sync via URL hash
   useEffect(() => {
@@ -345,21 +224,312 @@ export const App: React.FC = () => {
     return grouped;
   }, [data.reviews]);
 
-  // Reconcile deep-linked movie URLs if opened via legacy #/places/<movieId>
+  // Reconcile deep-linked entity URLs (e.g. legacy #/places/<menuItemId> -> #/menu-items/<id>)
   useEffect(() => {
     if (!selectedSubjectId) return;
     const target = subjectMap.get(selectedSubjectId);
     if (!target) return;
-    const expectedTab: CozyTab =
-      getSubjectReviewBucket(target.kind) === 'movies' ? 'movies' : 'places';
+    const isMovie = getSubjectReviewBucket(target.kind) === 'movies';
+    const expectedTab = getSubjectTab(target.kind, isMovie);
+    const expectedHash = buildSubjectHashRoute(target.id, target.kind, isMovie);
     if (tab !== expectedTab) {
       setTab(expectedTab);
-      const nextHash = buildHashRoute(expectedTab, selectedSubjectId);
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
-      }
+    }
+    if (window.location.hash !== expectedHash) {
+      window.history.replaceState(null, '', expectedHash);
     }
   }, [selectedSubjectId, subjectMap, tab, getSubjectReviewBucket]);
+
+  const matchesTagAndSearch = useCallback(
+    (tagIds: string[], searchableParts: Array<string | undefined>) => {
+      if (selectedTagId && !tagIds.includes(selectedTagId)) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return searchableParts.some((p) => p?.toLowerCase().includes(q));
+    },
+    [selectedTagId, searchQuery]
+  );
+
+  // --- Memoized filtered datasets ---
+  const pendingEvents = useMemo(
+    () =>
+      data.events
+        .filter(
+          (e) =>
+            e.status === 'pending' &&
+            matchesTagAndSearch(e.tagIds, [
+              e.title,
+              e.notes,
+              e.placeId ? subjectMap.get(e.placeId)?.name : undefined,
+            ])
+        )
+        .sort((a, b) => {
+          const da = getEventCalendarDate(a);
+          const db = getEventCalendarDate(b);
+          if (da && db) return da.localeCompare(db);
+          if (da) return -1;
+          if (db) return 1;
+          return b.createdAt.localeCompare(a.createdAt);
+        }),
+    [data.events, matchesTagAndSearch, subjectMap]
+  );
+
+  const { doneEventIds, doneEvents } = useMemo(() => {
+    const datedMemories = data.events.filter((e) => e.status === 'done' && getEventCalendarDate(e));
+    const ids = new Set(datedMemories.map((e) => e.id));
+    const filtered = datedMemories.filter((event) => {
+      const linkedReviews = reviewsByEvent.get(event.id) ?? [];
+      return matchesTagAndSearch(
+        [...event.tagIds, ...linkedReviews.flatMap((review) => review.tagIds)],
+        [
+          event.title,
+          event.notes,
+          event.subjectId ? subjectMap.get(event.subjectId)?.name : undefined,
+          event.placeId ? subjectMap.get(event.placeId)?.name : undefined,
+          ...linkedReviews.flatMap((review) => [
+            review.subjectName,
+            review.text,
+            profiles[review.authorId].name,
+          ]),
+        ]
+      );
+    });
+    return { doneEventIds: ids, doneEvents: filtered };
+  }, [data.events, reviewsByEvent, matchesTagAndSearch, subjectMap, profiles]);
+
+  const { filteredDatedSubjects, datedSubjectIds } = useMemo(() => {
+    const ids = new Set(data.subjects.filter((s) => Boolean(s.date)).map((s) => s.id));
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = data.subjects
+      .filter((s) => {
+        if (!s.date) return false;
+        if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+        if (!q) return true;
+        return (
+          matchesSubjectQuery(s, q, tagNameMap) ||
+          getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
+          Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+    return { filteredDatedSubjects: filtered, datedSubjectIds: ids };
+  }, [data.subjects, searchQuery, selectedTagId, tagNameMap, getSubjectTypeLabel, subjectMap]);
+
+  const filteredAllDatedReviews = useMemo(
+    () =>
+      data.reviews
+        .filter(
+          (r) =>
+            Boolean(r.date) &&
+            matchesTagAndSearch(r.tagIds, [
+              r.subjectName,
+              r.text,
+              profiles[r.authorId].name,
+              r.eventId ? eventMap.get(r.eventId)?.title : undefined,
+            ])
+        )
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [data.reviews, matchesTagAndSearch, profiles, eventMap]
+  );
+
+  const { timelineEvents, timelineSubjects, timelineReviews, timelineTotalCount } = useMemo(() => {
+    const standalone = filteredAllDatedReviews.filter(
+      (r) =>
+        !(r.eventId && doneEventIds.has(r.eventId)) &&
+        !(r.subjectId && datedSubjectIds.has(r.subjectId))
+    );
+    const events = doneEvents.filter((event) => {
+      if (timelineFilter === 'all' || timelineFilter === 'events') return true;
+      const linkedSubject = event.subjectId ? subjectMap.get(event.subjectId) : undefined;
+      if (timelineFilter === 'places') {
+        return Boolean(event.placeId || linkedSubject?.kind === 'place');
+      }
+      if (timelineFilter !== 'movies') return false;
+
+      return (
+        getSubjectReviewBucket(linkedSubject?.kind) === 'movies' ||
+        event.tagIds.some((id) => MOVIE_TAG_NAMES.has(tagMap.get(id)?.name.toLowerCase() ?? '')) ||
+        Boolean(
+          reviewsByEvent.get(event.id)?.some(
+            (review) =>
+              review.subjectId &&
+              getSubjectReviewBucket(subjectMap.get(review.subjectId)?.kind) === 'movies'
+          )
+        )
+      );
+    });
+    const subjects =
+      timelineFilter === 'all'
+        ? filteredDatedSubjects
+        : timelineFilter === 'movies'
+          ? filteredDatedSubjects.filter((s) => getSubjectReviewBucket(s.kind) === 'movies')
+          : timelineFilter === 'places'
+            ? filteredDatedSubjects.filter((s) => s.kind === 'place')
+            : [];
+    const reviews = getTimelineReviewsForFilter(
+      filteredAllDatedReviews,
+      standalone,
+      timelineFilter
+    );
+    return {
+      timelineEvents: events,
+      timelineSubjects: subjects,
+      timelineReviews: reviews,
+      timelineTotalCount: events.length + subjects.length + reviews.length,
+    };
+  }, [
+    filteredAllDatedReviews,
+    doneEventIds,
+    datedSubjectIds,
+    doneEvents,
+    timelineFilter,
+    subjectMap,
+    getSubjectReviewBucket,
+    tagMap,
+    reviewsByEvent,
+    filteredDatedSubjects,
+  ]);
+
+  const { reviewCategoryCounts, filteredReviews } = useMemo(() => {
+    const base = data.reviews.filter((r) =>
+      matchesTagAndSearch(r.tagIds, [
+        r.subjectName,
+        r.text,
+        profiles[r.authorId].name,
+        r.eventId ? eventMap.get(r.eventId)?.title : undefined,
+      ])
+    );
+    const counts: Record<ReviewCategoryFilter, number> = {
+      all: base.length,
+      food: 0,
+      movies: 0,
+      places: 0,
+      other: 0,
+    };
+    for (const r of base) {
+      const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
+      counts[getSubjectReviewBucket(linkedSub?.kind)] += 1;
+    }
+    const filtered = base
+      .filter((r) => {
+        if (tab === 'reviews' && reviewCategoryFilter !== 'all') {
+          const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
+          if (getSubjectReviewBucket(linkedSub?.kind) !== reviewCategoryFilter) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+    return { reviewCategoryCounts: counts, filteredReviews: filtered };
+  }, [
+    data.reviews,
+    matchesTagAndSearch,
+    profiles,
+    eventMap,
+    subjectMap,
+    getSubjectReviewBucket,
+    tab,
+    reviewCategoryFilter,
+  ]);
+
+  const missingMyReviewCount = useMemo(
+    () => (currentUserId ? computeReviewCompareCounts(data.reviews, currentUserId).missing_mine : 0),
+    [data.reviews, currentUserId]
+  );
+
+  // Physical places ONLY in the dedicated Places tab
+  const { searchAndTagFilteredPlaces, wantToTryPlacesCount, triedPlacesCount, filteredPlaces } =
+    useMemo(() => {
+      const base = data.subjects.filter((s) => {
+        if (s.kind !== 'place') return false;
+        if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+        return matchesSubjectQuery(s, searchQuery, tagNameMap);
+      });
+      const wantCount = base.filter((p) => p.tryStatus === 'want_to_try').length;
+      const sorted = sortPlaces(
+        base.filter((s) => {
+          if (placeTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
+          if (placeTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
+          return true;
+        }),
+        placeSortMode,
+        data.reviews,
+        data.events
+      );
+      return {
+        searchAndTagFilteredPlaces: base,
+        wantToTryPlacesCount: wantCount,
+        triedPlacesCount: base.length - wantCount,
+        filteredPlaces: sorted,
+      };
+    }, [data.subjects, data.reviews, data.events, selectedTagId, searchQuery, tagNameMap, placeTryFilter, placeSortMode]);
+
+  // Movies & Shows in the dedicated Movies tab
+  const { searchAndTagFilteredMovies, watchlistMoviesCount, watchedMoviesCount, filteredMovies } =
+    useMemo(() => {
+      const base = data.subjects.filter((s) => {
+        if (getSubjectReviewBucket(s.kind) !== 'movies') return false;
+        if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+        return matchesSubjectQuery(s, searchQuery, tagNameMap);
+      });
+      const wantCount = base.filter((m) => m.tryStatus === 'want_to_try').length;
+      const sorted = sortMovies(
+        base.filter((s) => {
+          if (movieTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
+          if (movieTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
+          return true;
+        }),
+        movieSortMode,
+        data.reviews
+      );
+      return {
+        searchAndTagFilteredMovies: base,
+        watchlistMoviesCount: wantCount,
+        watchedMoviesCount: base.length - wantCount,
+        filteredMovies: sorted,
+      };
+    }, [
+      data.subjects,
+      data.reviews,
+      getSubjectReviewBucket,
+      selectedTagId,
+      searchQuery,
+      tagNameMap,
+      movieTryFilter,
+      movieSortMode,
+    ]);
+
+  // Non-place, non-movie catalog items (e.g. dishes/other) waiting for a review
+  const unreviewedCatalogItems = useMemo(() => {
+    const reviewedIds = new Set(
+      data.reviews.map((r) => r.subjectId).filter((id): id is string => Boolean(id))
+    );
+    const q = searchQuery.trim().toLowerCase();
+    return data.subjects
+      .filter((s) => {
+        const bucket = getSubjectReviewBucket(s.kind);
+        if (s.kind === 'place' || bucket === 'places' || bucket === 'movies') return false;
+        if (reviewedIds.has(s.id)) return false;
+        if (reviewCategoryFilter !== 'all' && bucket !== reviewCategoryFilter) return false;
+        if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
+        if (!q) return true;
+        return (
+          matchesSubjectQuery(s, q, tagNameMap) ||
+          getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
+          Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => subjectRecencyKey(b).localeCompare(subjectRecencyKey(a)));
+  }, [
+    data.reviews,
+    data.subjects,
+    getSubjectReviewBucket,
+    reviewCategoryFilter,
+    selectedTagId,
+    searchQuery,
+    tagNameMap,
+    getSubjectTypeLabel,
+    subjectMap,
+  ]);
 
   if (authLoading) {
     return <AppShellSkeleton tab={tab} />;
@@ -396,29 +566,13 @@ export const App: React.FC = () => {
   const resolveTags = (ids: string[]) =>
     ids.map((id) => tagMap.get(id)).filter((t): t is NonNullable<typeof t> => Boolean(t));
 
-  const matchesTagAndSearch = (tagIds: string[], searchableParts: Array<string | undefined>) => {
-    if (selectedTagId && !tagIds.includes(selectedTagId)) return false;
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return searchableParts.some((p) => p?.toLowerCase().includes(q));
-  };
-
   const navigateTo = (next: CozyTab, compareFilter: ReviewCompareFilter = 'all') => {
-    const isChangingTab = next !== tab || Boolean(selectedSubjectId);
     setSelectedSubjectId(null);
     setTab(next);
     setReviewCompareFilter(compareFilter);
     setFocusedTimelineEventId(null);
     setOpenHeaderMenu(null);
     clearFilters();
-    if (isChangingTab) {
-      if (tabTimerRef.current) window.clearTimeout(tabTimerRef.current);
-      setTabTransitioning(true);
-      tabTimerRef.current = window.setTimeout(() => {
-        setTabTransitioning(false);
-        tabTimerRef.current = null;
-      }, 150);
-    }
     const nextHash = buildHashRoute(next, null);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -429,12 +583,12 @@ export const App: React.FC = () => {
   const openSubjectDetail = (subjectId: string) => {
     const target = subjectMap.get(subjectId);
     if (!target) return;
-    const destTab: CozyTab =
-      getSubjectReviewBucket(target.kind) === 'movies' ? 'movies' : 'places';
+    const isMovie = getSubjectReviewBucket(target.kind) === 'movies';
+    const destTab = getSubjectTab(target.kind, isMovie);
     setSelectedSubjectId(subjectId);
     setTab(destTab);
     setOpenHeaderMenu(null);
-    const nextHash = buildHashRoute(destTab, subjectId);
+    const nextHash = buildSubjectHashRoute(subjectId, target.kind, isMovie);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -446,12 +600,6 @@ export const App: React.FC = () => {
     setFocusedTimelineEventId(eventId);
   };
 
-  const openQuickEditor = (nextEditor: EditorState) => {
-    quickAddTriggerRef.current?.focus();
-    setOpenHeaderMenu(null);
-    setEditor(nextEditor);
-  };
-
   const handleTagClick = (tagId: string) => {
     setSelectedTagId((prev) => (prev === tagId ? null : tagId));
   };
@@ -460,24 +608,31 @@ export const App: React.FC = () => {
     e.preventDefault();
     const title = quickPlanTitle.trim();
     if (!title || addingPlan) return;
+    const chosenDate = quickPlanDate.trim() || undefined;
     setAddingPlan(true);
     try {
       const created = await createEvent({
         title,
         status: 'pending',
-        date: undefined,
+        date: chosenDate,
         tagIds: selectedTagId ? [selectedTagId] : [],
       });
       if (!created) return;
       setQuickPlanTitle('');
-      showToast(`Added “${created.title}” to Ideas`, async () => {
-        setDeletePrompt({
-          title: created.title,
-          typeLabel: 'Idea',
-          onConfirm: () => deleteEvent(created.id),
-        });
-        return true;
-      });
+      setQuickPlanDate('');
+      showToast(
+        chosenDate
+          ? `Scheduled “${created.title}” for ${chosenDate}`
+          : `Added “${created.title}” to Ideas`,
+        async () => {
+          setDeletePrompt({
+            title: created.title,
+            typeLabel: chosenDate ? 'Scheduled plan' : 'Idea',
+            onConfirm: () => deleteEvent(created.id),
+          });
+          return true;
+        }
+      );
     } finally {
       setAddingPlan(false);
     }
@@ -521,216 +676,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // --- Filtered datasets ---
-  const pendingEvents = data.events
-    .filter(
-      (e) =>
-        e.status === 'pending' &&
-        matchesTagAndSearch(e.tagIds, [
-          e.title,
-          e.notes,
-          e.placeId ? subjectMap.get(e.placeId)?.name : undefined,
-        ])
-    )
-    .sort((a, b) => {
-      const da = getEventCalendarDate(a);
-      const db = getEventCalendarDate(b);
-      if (da && db) return da.localeCompare(db);
-      if (da) return -1;
-      if (db) return 1;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
-
-  const datedMemories = data.events.filter((e) => e.status === 'done' && getEventCalendarDate(e));
-  const doneEventIds = new Set(datedMemories.map((e) => e.id));
-  const doneEvents = datedMemories.filter((event) => {
-    const linkedReviews = reviewsByEvent.get(event.id) ?? [];
-    return matchesTagAndSearch(
-      [...event.tagIds, ...linkedReviews.flatMap((review) => review.tagIds)],
-      [
-        event.title,
-        event.notes,
-        event.subjectId ? subjectMap.get(event.subjectId)?.name : undefined,
-        event.placeId ? subjectMap.get(event.placeId)?.name : undefined,
-        ...linkedReviews.flatMap((review) => [
-          review.subjectName,
-          review.text,
-          profiles[review.authorId].name,
-        ]),
-      ]
-    );
-  });
-
-  const filteredDatedSubjects = data.subjects
-    .filter((s) => {
-      if (!s.date) return false;
-      if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        matchesSubjectQuery(s, q, tagNameMap) ||
-        getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
-        Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
-      );
-    })
-    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-
-  const datedSubjectIds = new Set(data.subjects.filter((s) => Boolean(s.date)).map((s) => s.id));
-
-  const filteredAllDatedReviews = data.reviews
-    .filter(
-      (r) =>
-        Boolean(r.date) &&
-        matchesTagAndSearch(r.tagIds, [
-          r.subjectName,
-          r.text,
-          profiles[r.authorId].name,
-          r.eventId ? eventMap.get(r.eventId)?.title : undefined,
-        ])
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
-
-  const filteredStandaloneReviews = filteredAllDatedReviews.filter(
-    (r) =>
-      !(r.eventId && doneEventIds.has(r.eventId)) &&
-      !(r.subjectId && datedSubjectIds.has(r.subjectId))
-  );
-
-  const timelineEvents = doneEvents.filter((event) => {
-    if (timelineFilter === 'all' || timelineFilter === 'events') return true;
-    const linkedSubject = event.subjectId ? subjectMap.get(event.subjectId) : undefined;
-    if (timelineFilter === 'places') return Boolean(event.placeId || linkedSubject?.kind === 'place');
-    if (timelineFilter !== 'movies') return false;
-
-    return (
-      getSubjectReviewBucket(linkedSubject?.kind) === 'movies' ||
-      event.tagIds.some((id) => MOVIE_TAG_NAMES.has(tagMap.get(id)?.name.toLowerCase() ?? '')) ||
-      Boolean(reviewsByEvent.get(event.id)?.some(
-        (review) =>
-          review.subjectId &&
-          getSubjectReviewBucket(subjectMap.get(review.subjectId)?.kind) === 'movies'
-      ))
-    );
-  });
-  const timelineSubjects =
-    timelineFilter === 'all'
-      ? filteredDatedSubjects
-      : timelineFilter === 'movies'
-        ? filteredDatedSubjects.filter((s) => getSubjectReviewBucket(s.kind) === 'movies')
-        : timelineFilter === 'places'
-          ? filteredDatedSubjects.filter((s) => s.kind === 'place')
-          : [];
-  const timelineReviews = getTimelineReviewsForFilter(
-    filteredAllDatedReviews,
-    filteredStandaloneReviews,
-    timelineFilter
-  );
-  const timelineTotalCount = timelineEvents.length + timelineSubjects.length + timelineReviews.length;
-
-  const baseFilteredReviews = data.reviews.filter((r) =>
-    matchesTagAndSearch(r.tagIds, [
-      r.subjectName,
-      r.text,
-      profiles[r.authorId].name,
-      r.eventId ? eventMap.get(r.eventId)?.title : undefined,
-    ])
-  );
-
-  const reviewCategoryCounts: Record<ReviewCategoryFilter, number> = {
-    all: baseFilteredReviews.length,
-    food: 0,
-    movies: 0,
-    places: 0,
-    other: 0,
-  };
-  for (const r of baseFilteredReviews) {
-    const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
-    const bucket = getSubjectReviewBucket(linkedSub?.kind);
-    reviewCategoryCounts[bucket] += 1;
-  }
-
-  const filteredReviews = baseFilteredReviews
-    .filter((r) => {
-      if (tab === 'reviews' && reviewCategoryFilter !== 'all') {
-        const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
-        if (getSubjectReviewBucket(linkedSub?.kind) !== reviewCategoryFilter) return false;
-      }
-      return true;
-    })
-    .sort((a, b) => b.date.localeCompare(a.date));
-
-  const missingMyReviewCount = computeReviewCompareCounts(data.reviews, currentUserId).missing_mine;
-
-  // Physical places ONLY in the dedicated Places tab
-  const searchAndTagFilteredPlaces = data.subjects.filter((s) => {
-    if (s.kind !== 'place') return false;
-    if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
-    return matchesSubjectQuery(s, searchQuery, tagNameMap);
-  });
-  const wantToTryPlacesCount = searchAndTagFilteredPlaces.filter(
-    (p) => p.tryStatus === 'want_to_try'
-  ).length;
-  const triedPlacesCount = searchAndTagFilteredPlaces.length - wantToTryPlacesCount;
-
-  const filteredPlaces = sortPlaces(
-    searchAndTagFilteredPlaces.filter((s) => {
-      if (placeTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
-      if (placeTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
-      return true;
-    }),
-    placeSortMode,
-    data.reviews,
-    data.events
-  );
-
-  // Movies & Shows in the dedicated Movies tab
-  const searchAndTagFilteredMovies = data.subjects.filter((s) => {
-    if (getSubjectReviewBucket(s.kind) !== 'movies') return false;
-    if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
-    return matchesSubjectQuery(s, searchQuery, tagNameMap);
-  });
-  const watchlistMoviesCount = searchAndTagFilteredMovies.filter(
-    (m) => m.tryStatus === 'want_to_try'
-  ).length;
-  const watchedMoviesCount = searchAndTagFilteredMovies.length - watchlistMoviesCount;
-
-  const subjectRecencyKey = (s: SubjectRecord) => s.date || s.updatedAt || '';
-
-  const filteredMovies = sortMovies(
-    searchAndTagFilteredMovies.filter((s) => {
-      if (movieTryFilter === 'want_to_try' && s.tryStatus !== 'want_to_try') return false;
-      if (movieTryFilter === 'tried' && s.tryStatus === 'want_to_try') return false;
-      return true;
-    }),
-    movieSortMode,
-    data.reviews
-  );
-
-  const reviewedSubjectIds = new Set(
-    data.reviews.map((r) => r.subjectId).filter((id): id is string => Boolean(id))
-  );
-  // Non-place, non-movie catalog items (e.g. dishes/other) waiting for a review
-  const unreviewedCatalogItems = data.subjects
-    .filter((s) => {
-      const bucket = getSubjectReviewBucket(s.kind);
-      if (s.kind === 'place' || bucket === 'places' || bucket === 'movies') return false;
-      if (reviewedSubjectIds.has(s.id)) return false;
-      if (reviewCategoryFilter !== 'all' && bucket !== reviewCategoryFilter) {
-        return false;
-      }
-      if (selectedTagId && !s.tagIds.includes(selectedTagId)) return false;
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        matchesSubjectQuery(s, q, tagNameMap) ||
-        getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
-        Boolean(s.parentPlaceId && subjectMap.get(s.parentPlaceId)?.name.toLowerCase().includes(q))
-      );
-    })
-    .sort((a, b) => subjectRecencyKey(b).localeCompare(subjectRecencyKey(a)));
-
   const activeSubject = selectedSubjectId ? subjectMap.get(selectedSubjectId) : undefined;
-  const coupleLabel = `${profiles.kari.name} & ${profiles.emi.name}`;
 
   const renderCompactToolbar = (placeholder: string, extraControl?: React.ReactNode) => (
     <div className="compact-toolbar-wrap">
@@ -814,315 +760,24 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="app-shell">
-      <header className="cozy-header">
-        <div className="cozy-header-inner">
-          <button
-            type="button"
-            className="brand-mark border-0 bg-transparent p-0 cursor-pointer min-w-0"
-            onClick={() => navigateTo('home')}
-            aria-label="Go to Home"
-          >
-            <img
-              src="/logo-192.png"
-              alt=""
-              className="brand-logo"
-              width={30}
-              height={30}
-            />
-            <span>{profiles.kari.name}</span>
-            <span className="brand-separator">+</span>
-            <span>{profiles.emi.name}</span>
-          </button>
-
-          {/* Option A: 5 clean content tabs */}
-          <nav className="cozy-nav" aria-label="Primary navigation">
-            <button
-              type="button"
-              className={`cozy-nav-btn ${tab === 'home' ? 'active' : ''}`}
-              aria-current={tab === 'home' ? 'page' : undefined}
-              onClick={() => navigateTo('home')}
-            >
-              <Home size={14} aria-hidden="true" />
-              Home
-            </button>
-            <button
-              type="button"
-              className={`cozy-nav-btn ${tab === 'timeline' ? 'active' : ''}`}
-              aria-current={tab === 'timeline' ? 'page' : undefined}
-              onClick={() => navigateTo('timeline')}
-            >
-              <CalendarRange size={14} aria-hidden="true" />
-              Timeline
-            </button>
-            <button
-              type="button"
-              className={`cozy-nav-btn ${tab === 'places' ? 'active' : ''}`}
-              aria-current={tab === 'places' ? 'page' : undefined}
-              onClick={() => navigateTo('places')}
-            >
-              <MapPin size={14} aria-hidden="true" />
-              Places
-            </button>
-            <button
-              type="button"
-              className={`cozy-nav-btn ${tab === 'movies' ? 'active' : ''}`}
-              aria-current={tab === 'movies' ? 'page' : undefined}
-              onClick={() => navigateTo('movies')}
-            >
-              <Film size={14} aria-hidden="true" />
-              Movies
-            </button>
-            <button
-              type="button"
-              className={`cozy-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
-              aria-current={tab === 'reviews' ? 'page' : undefined}
-              onClick={() => navigateTo('reviews')}
-            >
-              <Star size={14} aria-hidden="true" />
-              Reviews
-            </button>
-          </nav>
-
-          <div className="header-right">
-            {/* Global + Add button (always accessible on desktop & mobile) */}
-            <div className="quick-add-menu-wrap" ref={quickAddWrapRef}>
-              <button
-                ref={quickAddTriggerRef}
-                type="button"
-                className="header-add-btn"
-                aria-expanded={quickAddOpen}
-                aria-haspopup="menu"
-                aria-controls={quickAddOpen ? 'quick-add-menu' : undefined}
-                aria-keyshortcuts="n"
-                aria-label="Quick add"
-                title="Add anything (N)"
-                onClick={() => setOpenHeaderMenu((prev) => (prev === 'add' ? null : 'add'))}
-              >
-                <Plus size={14} aria-hidden="true" focusable="false" />
-                <span>Add</span>
-              </button>
-
-              {quickAddOpen && (
-                <div
-                  id="quick-add-menu"
-                  ref={quickAddMenuRef}
-                  className="account-menu-dropdown"
-                  role="menu"
-                  aria-label="Create new"
-                  onKeyDown={(e) => handleMenuKeyDown(e, quickAddMenuRef, quickAddTriggerRef)}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item"
-                    onClick={() => openQuickEditor({ kind: 'outing' })}
-                  >
-                    <CalendarRange size={14} aria-hidden="true" />
-                    Log memory
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item"
-                    onClick={() => openQuickEditor({ kind: 'event', defaultStatus: 'pending' })}
-                  >
-                    <CalendarPlus size={14} aria-hidden="true" />
-                    Plan / Idea
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item"
-                    onClick={() => openQuickEditor({ kind: 'review' })}
-                  >
-                    <Star size={14} aria-hidden="true" />
-                    Review
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item"
-                    onClick={() =>
-                      openQuickEditor({ kind: 'subject', defaultKind: 'movie', lockKind: true })
-                    }
-                  >
-                    <Film size={14} aria-hidden="true" />
-                    Movie / Show
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item"
-                    onClick={() =>
-                      openQuickEditor({ kind: 'subject', defaultKind: 'place', lockKind: true })
-                    }
-                  >
-                    <MapPin size={14} aria-hidden="true" />
-                    Place
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className="icon-btn shrink-0"
-              title="Search everything (⌘/Ctrl + K)"
-              aria-label="Search everything"
-              onClick={() => {
-                setOpenHeaderMenu(null);
-                setShowGlobalSearch(true);
-              }}
-            >
-              <Search size={15} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn shrink-0"
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              onClick={toggleTheme}
-            >
-              {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-            </button>
-
-            {/* Desktop controls (>= 960px): Kari & Emi profile pill + Manage + Sign out */}
-            <div className="header-desktop-controls">
-              <button
-                type="button"
-                className={`member-switch-pill ${tab === 'profiles' ? 'active' : ''}`}
-                aria-current={tab === 'profiles' ? 'page' : undefined}
-                title={`${coupleLabel} — profiles, preferences, wishlist & recap`}
-                aria-label={coupleLabel}
-                onClick={() => navigateTo('profiles')}
-              >
-                <Users size={13} aria-hidden="true" />
-                {coupleLabel}
-              </button>
-              <button
-                type="button"
-                className={`header-manage-btn ${tab === 'manage' ? 'active' : ''}`}
-                aria-current={tab === 'manage' ? 'page' : undefined}
-                title="Manage (tags, types & admin dashboard)"
-                aria-label="Manage"
-                onClick={() => navigateTo('manage')}
-              >
-                <LayoutDashboard size={14} aria-hidden="true" />
-                <span>Manage</span>
-              </button>
-              {isLocalDemo && (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title={`Switch to ${profiles[otherMemberId].name} (local demo)`}
-                  aria-label={`Switch to ${profiles[otherMemberId].name}`}
-                  onClick={() => switchMember(otherMemberId)}
-                >
-                  <ArrowLeftRight size={14} aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                className="icon-btn"
-                title="Sign out"
-                aria-label="Sign out"
-                onClick={() => void logout()}
-              >
-                <LogOut size={15} aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Compact mobile/tablet account dropdown (< 960px) */}
-            <div className="account-menu-wrap" ref={accountWrapRef}>
-              <button
-                ref={accountTriggerRef}
-                type="button"
-                className={`account-menu-trigger ${tab === 'profiles' || tab === 'manage' ? 'active' : ''}`}
-                aria-expanded={accountMenuOpen}
-                aria-haspopup="menu"
-                aria-controls={accountMenuOpen ? 'account-menu' : undefined}
-                aria-label="Profiles and space options"
-                onClick={() => setOpenHeaderMenu((prev) => (prev === 'account' ? null : 'account'))}
-              >
-                <span className={`sbs-avatar-dot ${currentUserId}`}>
-                  {currentMember.name.charAt(0).toUpperCase()}
-                </span>
-                <span>{currentMember.name}</span>
-                <ChevronDown size={13} aria-hidden="true" />
-              </button>
-
-              {accountMenuOpen && (
-                <div
-                  id="account-menu"
-                  ref={accountMenuRef}
-                  className="account-menu-dropdown"
-                  role="menu"
-                  aria-label="Profiles and space options"
-                  onKeyDown={(e) => handleMenuKeyDown(e, accountMenuRef, accountTriggerRef)}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    aria-current={tab === 'profiles' ? 'page' : undefined}
-                    className={`account-menu-item ${tab === 'profiles' ? 'active' : ''}`}
-                    onClick={() => navigateTo('profiles')}
-                  >
-                    <Users size={14} aria-hidden="true" />
-                    {coupleLabel}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    aria-current={tab === 'manage' ? 'page' : undefined}
-                    className={`account-menu-item ${tab === 'manage' ? 'active' : ''}`}
-                    onClick={() => navigateTo('manage')}
-                  >
-                    <LayoutDashboard size={14} aria-hidden="true" />
-                    Manage
-                  </button>
-                  {isLocalDemo && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      tabIndex={-1}
-                      className="account-menu-item"
-                      onClick={() => {
-                        switchMember(otherMemberId);
-                        setOpenHeaderMenu(null);
-                      }}
-                    >
-                      <ArrowLeftRight size={14} aria-hidden="true" />
-                      Switch to {profiles[otherMemberId].name}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="account-menu-item danger"
-                    onClick={() => {
-                      setOpenHeaderMenu(null);
-                      void logout();
-                    }}
-                  >
-                    <LogOut size={14} aria-hidden="true" />
-                    Sign out
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
+    <div className="app-shell" style={getGlobalMemberVars(profiles)}>
+      <AppHeader
+        tab={tab}
+        profiles={profiles}
+        currentMember={currentMember}
+        otherMemberId={otherMemberId}
+        theme={theme}
+        isLocalDemo={isLocalDemo}
+        openHeaderMenu={openHeaderMenu}
+        onOpenHeaderMenuChange={setOpenHeaderMenu}
+        quickAddTriggerRef={quickAddTriggerRef}
+        onNavigate={(next) => navigateTo(next)}
+        onOpenEditor={setEditor}
+        onOpenGlobalSearch={() => setShowGlobalSearch(true)}
+        onToggleTheme={toggleTheme}
+        onSwitchMember={switchMember}
+        onLogout={logout}
+      />
 
       <main className="cozy-main">
         {syncError && (
@@ -1130,7 +785,7 @@ export const App: React.FC = () => {
             {syncError}
           </div>
         )}
-        {dataLoading || tabTransitioning ? (
+        {dataLoading ? (
           <TabSkeleton tab={tab} />
         ) : (
           <Suspense fallback={<TabSkeleton tab={tab} />}>
@@ -1153,6 +808,7 @@ export const App: React.FC = () => {
               />
             ) : tab === 'home' ? (
               <HomeView
+                currentMember={currentMember}
                 currentMemberName={currentMember.name}
                 pendingEvents={pendingEvents}
                 filteredReviews={filteredReviews}
@@ -1165,8 +821,10 @@ export const App: React.FC = () => {
                 searchQuery={searchQuery}
                 hasActiveFilters={hasActiveFilters}
                 quickPlanTitle={quickPlanTitle}
+                quickPlanDate={quickPlanDate}
                 addingPlan={addingPlan}
                 onQuickPlanTitleChange={setQuickPlanTitle}
+                onQuickPlanDateChange={setQuickPlanDate}
                 onQuickAddPlan={handleQuickAddPlan}
                 onScheduleIdea={handleScheduleIdea}
                 onCompletePlan={handleCompletePlan}
@@ -1356,6 +1014,7 @@ export const App: React.FC = () => {
                   onOpenSubject={openSubjectDetail}
                   onOpenTimeline={() => navigateTo('timeline')}
                   onOpenReviews={() => navigateTo('reviews')}
+                  onOpenManage={() => navigateTo('manage')}
                   onOpenEditor={setEditor}
                   onRequestDelete={setDeletePrompt}
                   onToast={showToast}
@@ -1386,7 +1045,7 @@ export const App: React.FC = () => {
                 className="cozy-toast-undo"
                 onClick={() => {
                   toast.action?.onClick();
-                  setToast(null);
+                  dismissToast();
                 }}
               >
                 {toast.action.label}
@@ -1398,7 +1057,7 @@ export const App: React.FC = () => {
                 className="cozy-toast-undo"
                 onClick={async () => {
                   if (await toast.onUndo?.()) {
-                    setToast((current) => (current?.id === toast.id ? null : current));
+                    dismissToast(toast.id);
                   }
                 }}
               >
@@ -1409,7 +1068,7 @@ export const App: React.FC = () => {
               type="button"
               className="cozy-toast-close"
               aria-label="Dismiss notification"
-              onClick={() => setToast(null)}
+              onClick={() => dismissToast()}
             >
               <X size={14} />
             </button>
@@ -1417,7 +1076,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation (5 clean content tabs — Option A) */}
+      {/* Mobile Bottom Navigation (5 clean content tabs) */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
@@ -1472,6 +1131,7 @@ export const App: React.FC = () => {
           <EntityFormModal
             editor={editor}
             onSwitchEditor={setEditor}
+            onToast={showToast}
             onClose={() => setEditor(null)}
           />
         )}
@@ -1480,6 +1140,7 @@ export const App: React.FC = () => {
           <GlobalSearchModal
             onClose={() => setShowGlobalSearch(false)}
             onOpenSubject={openSubjectDetail}
+            onOpenEvent={openTimelineEvent}
             onOpenEditor={setEditor}
           />
         )}

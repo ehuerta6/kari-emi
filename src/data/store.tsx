@@ -32,6 +32,7 @@ import {
   validatePhotoFile,
 } from '../lib/storage';
 import { getTodayLocalDate } from '../utils/dates';
+import { applyLocalSubjectMerge, canMergeSubjects } from '../utils/duplicateMerge';
 import type { OutingSaveInput } from '../utils/outingFlow';
 import { INITIAL_MOCK_DATA } from './mockData';
 import { createSessionLoadScope } from './sessionLoadScope';
@@ -173,6 +174,7 @@ export interface StoreContextValue {
     patch: Partial<Omit<SubjectRecord, 'id' | 'createdBy' | 'createdAt'>>
   ) => Promise<boolean>;
   deleteSubject: (id: string) => Promise<boolean>;
+  mergeSubjects: (keepId: string, dropId: string) => Promise<boolean>;
 
   // Photos (Events & Subjects, max 3 per entity)
   addEntityPhoto: (
@@ -257,6 +259,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [placeLocationsLoaded, setPlaceLocationsLoaded] = useState(isLocalDemoMode);
   const authUserIdRef = useRef<string | null>(null);
   const lastRemoteLoadAtRef = useRef<number>(0);
+  const signedUrlCacheRef = useRef<Map<string, { url: string; expiresAt: number }>>(new Map());
 
   const loadRemoteData = useCallback(async (authUserId: string, isSessionCurrent: () => boolean) => {
     if (!supabase || !isSessionCurrent()) return false;
@@ -368,10 +371,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const avatarPaths = memberRows
       .map((m) => m.avatar_url)
       .filter((p): p is string => Boolean(p && p.startsWith('avatar/')));
-    const { urls: signedUrlMap, hadError: signedUrlFailed } = await createSignedPhotoUrlMap([
-      ...photoRows.map((p) => p.storage_path),
-      ...avatarPaths,
-    ]);
+    const allStoragePaths = [...photoRows.map((p) => p.storage_path), ...avatarPaths];
+    const nowMs = Date.now();
+    const signedUrlMap = new Map<string, string>();
+    const missingPaths: string[] = [];
+    for (const path of allStoragePaths) {
+      const cached = signedUrlCacheRef.current.get(path);
+      if (cached && cached.expiresAt > nowMs) {
+        signedUrlMap.set(path, cached.url);
+      } else {
+        missingPaths.push(path);
+      }
+    }
+    let signedUrlFailed = false;
+    if (missingPaths.length > 0) {
+      const fresh = await createSignedPhotoUrlMap(missingPaths);
+      signedUrlFailed = fresh.hadError;
+      const expiresAt = Date.now() + 40 * 60 * 1000;
+      for (const [path, url] of fresh.urls.entries()) {
+        signedUrlCacheRef.current.set(path, { url, expiresAt });
+        signedUrlMap.set(path, url);
+      }
+    }
     if (!isCurrent()) return false;
     if (photoQueryFailed || signedUrlFailed) {
       setSyncError('Could not load photos. Some images may be temporarily unavailable.');
@@ -434,6 +455,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       authUserIdRef.current = userId ?? null;
       if (!userId) {
         sessionLoads.invalidate();
+        signedUrlCacheRef.current.clear();
         window.clearTimeout(pending);
         loadingOrLoadedId = undefined;
         setCurrentUserId(null);
@@ -1092,6 +1114,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
+  const mergeSubjects: StoreContextValue['mergeSubjects'] = async (keepId, dropId) => {
+    if (!keepId || !dropId || keepId === dropId) return false;
+    const keep = data.subjects.find((subject) => subject.id === keepId);
+    const drop = data.subjects.find((subject) => subject.id === dropId);
+    if (!keep || !drop || !canMergeSubjects(keep, drop)) return false;
+    if (supabase) {
+      const ok = await writeRemote(
+        supabase.rpc('merge_duplicate_subjects', {
+          p_keep_id: keepId,
+          p_drop_id: dropId,
+        })
+      );
+      if (!ok) return false;
+    } else if (!isLocalDemoMode) {
+      return false;
+    }
+    const now = new Date().toISOString();
+    const who = actor();
+    setData((prev) => applyLocalSubjectMerge(prev, keepId, dropId, who, now));
+    return true;
+  };
+
   // --- Photos (Events & Subjects, max 3 per entity) ---
   const addEntityPhoto: StoreContextValue['addEntityPhoto'] = async (
     entityType,
@@ -1255,7 +1299,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ) {
       return null;
     }
-    setData((prev) => ({ ...prev, reviews: [next, ...prev.reviews] }));
+    const shouldPromoteSubject = Boolean(
+      next.subjectId &&
+        data.subjects.some((s) => s.id === next.subjectId && s.tryStatus === 'want_to_try')
+    );
+    if (shouldPromoteSubject && next.subjectId) {
+      await saveRemoteSubject(next.subjectId, { try_status: 'tried' }, undefined, undefined);
+    }
+    setData((prev) => ({
+      ...prev,
+      reviews: [next, ...prev.reviews],
+      subjects: shouldPromoteSubject
+        ? prev.subjects.map((s) =>
+            s.id === next.subjectId && s.tryStatus === 'want_to_try'
+              ? { ...s, tryStatus: 'tried', updatedBy: who, updatedAt: now }
+              : s
+          )
+        : prev.subjects,
+    }));
     return next;
   };
 
@@ -1663,64 +1724,81 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
-  return (
-    <StoreContext.Provider
-      value={{
-        data,
-        profiles,
-        currentUserId,
-        authLoading,
-        dataLoading,
-        recoveringPassword,
-        changeRecoveredPassword,
-        isLocalDemo: isLocalDemoMode,
-        isBackendConfigured: Boolean(supabase),
-        syncError,
-        placeLocationsLoaded,
-        refreshData,
-        login,
-        quickLogin,
-        logout,
-        switchMember,
-        updateProfile,
-        requestPasswordReset,
-        resetDemoData,
-        createEvent,
-        saveOuting,
-        updateEvent,
-        toggleEventStatus,
-        deleteEvent,
-        createSubject,
-        updateSubject,
-        deleteSubject,
-        addEntityPhoto,
-        deleteEntityPhoto,
-        createReview,
-        updateReview,
-        deleteReview,
-        createPreference,
-        updatePreference,
-        deletePreference,
-        createWishlist,
-        updateWishlist,
-        deleteWishlist,
-        createTag,
-        renameTag,
-        deleteTag,
-        taxonomies,
-        subjectTypes,
-        preferenceCategories,
-        getSubjectTypeLabel,
-        getPreferenceCategoryLabel,
-        getSubjectReviewBucket,
-        createTaxonomy,
-        updateTaxonomy,
-        deleteTaxonomy,
-      }}
-    >
-      {children}
-    </StoreContext.Provider>
+  const contextValue = useMemo<StoreContextValue>(
+    () => ({
+      data,
+      profiles,
+      currentUserId,
+      authLoading,
+      dataLoading,
+      recoveringPassword,
+      changeRecoveredPassword,
+      isLocalDemo: isLocalDemoMode,
+      isBackendConfigured: Boolean(supabase),
+      syncError,
+      placeLocationsLoaded,
+      refreshData,
+      login,
+      quickLogin,
+      logout,
+      switchMember,
+      updateProfile,
+      requestPasswordReset,
+      resetDemoData,
+      createEvent,
+      saveOuting,
+      updateEvent,
+      toggleEventStatus,
+      deleteEvent,
+      createSubject,
+      updateSubject,
+      deleteSubject,
+      mergeSubjects,
+      addEntityPhoto,
+      deleteEntityPhoto,
+      createReview,
+      updateReview,
+      deleteReview,
+      createPreference,
+      updatePreference,
+      deletePreference,
+      createWishlist,
+      updateWishlist,
+      deleteWishlist,
+      createTag,
+      renameTag,
+      deleteTag,
+      taxonomies,
+      subjectTypes,
+      preferenceCategories,
+      getSubjectTypeLabel,
+      getPreferenceCategoryLabel,
+      getSubjectReviewBucket,
+      createTaxonomy,
+      updateTaxonomy,
+      deleteTaxonomy,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      data,
+      profiles,
+      currentUserId,
+      authLoading,
+      dataLoading,
+      recoveringPassword,
+      syncError,
+      placeLocationsLoaded,
+      refreshData,
+      taxonomies,
+      subjectTypes,
+      preferenceCategories,
+      getSubjectTypeLabel,
+      getPreferenceCategoryLabel,
+      getSubjectReviewBucket,
+    ]
   );
+
+  return <StoreContext.Provider value={contextValue}>{children}</StoreContext.Provider>;
 };
 
 export function useStore(): StoreContextValue {

@@ -23,6 +23,7 @@ import type { EditorState } from './EntityFormModal';
 interface GlobalSearchModalProps {
   onClose: () => void;
   onOpenSubject: (subjectId: string) => void;
+  onOpenEvent: (eventId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
 }
 
@@ -35,6 +36,7 @@ interface FlatSearchItem {
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onClose,
   onOpenSubject,
+  onOpenEvent,
   onOpenEditor,
 }) => {
   const { data, profiles, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
@@ -114,7 +116,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         key: `evt:${ev.id}`,
         section: 'events',
         onSelect: () => {
-          onOpenEditor({ kind: 'event', existing: ev });
+          if (ev.status === 'done' && ev.date) {
+            onOpenEvent(ev.id);
+          } else {
+            onOpenEditor({ kind: 'event', existing: ev });
+          }
           onClose();
         },
       });
@@ -124,7 +130,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         key: `rev:${rev.id}`,
         section: 'reviews',
         onSelect: () => {
-          onOpenEditor({ kind: 'review', existing: rev });
+          if (rev.subjectId) {
+            onOpenSubject(rev.subjectId);
+          } else {
+            onOpenEditor({ kind: 'review', existing: rev });
+          }
           onClose();
         },
       });
@@ -150,7 +160,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       });
     }
     return list;
-  }, [results, onOpenSubject, onOpenEditor, onClose]);
+  }, [results, onOpenSubject, onOpenEvent, onOpenEditor, onClose]);
 
   const clampedActiveIndex =
     flatItems.length > 0 ? Math.min(activeIndex, flatItems.length - 1) : -1;
@@ -312,7 +322,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
                       onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
-                        onOpenEditor({ kind: 'event', existing: ev });
+                        if (ev.status === 'done' && ev.date) {
+                          onOpenEvent(ev.id);
+                        } else {
+                          onOpenEditor({ kind: 'event', existing: ev });
+                        }
                         onClose();
                       }}
                     >
@@ -321,7 +335,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                           <CalendarRange size={13} aria-hidden="true" />
                           <span className="compact-row-title">{ev.title}</span>
                           <span className={`status-badge ${ev.status === 'done' ? 'done' : ''}`}>
-                            {ev.status === 'done' ? 'Event' : 'Plan'}
+                            {ev.status === 'done' ? 'Memory' : 'Plan'}
                           </span>
                         </div>
                         <p className="compact-row-sub">
@@ -354,7 +368,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
                       onMouseEnter={() => handleMouseEnterItem(key)}
                       onClick={() => {
-                        onOpenEditor({ kind: 'review', existing: rev });
+                        if (rev.subjectId) {
+                          onOpenSubject(rev.subjectId);
+                        } else {
+                          onOpenEditor({ kind: 'review', existing: rev });
+                        }
                         onClose();
                       }}
                     >

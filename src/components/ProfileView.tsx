@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Gift,
   Heart,
+  LayoutDashboard,
   Palette,
   Pencil,
   Plus,
@@ -17,7 +18,6 @@ import {
 import { useStore } from '../data/store';
 import type {
   MemberId,
-  MemberProfile,
   PreferenceRecord,
   WishlistRecord,
   WishlistStatus,
@@ -31,6 +31,7 @@ import {
 } from '../utils/profileTheme';
 import { computeCoupleRecap, getVisibleWishlistStatus } from '../utils/subjects';
 import { HalfStarDisplay } from './HalfStarRating';
+import { MemberAvatar } from './MemberAvatar';
 import { MoviePoster } from './MoviePoster';
 import { EditProfileModal } from './EditProfileModal';
 import type { EditorState } from './EntityFormModal';
@@ -39,6 +40,7 @@ interface ProfileViewProps {
   onOpenSubject: (subjectId: string) => void;
   onOpenTimeline: () => void;
   onOpenReviews?: () => void;
+  onOpenManage?: () => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (payload: {
     title: string;
@@ -55,34 +57,11 @@ type PersonFocus = 'both' | MemberId;
 const SECTION_TABS: readonly ProfileSectionTab[] = ['likes', 'wishlist', 'reviews'];
 const MAX_RECENT_REVIEWS_PER_PERSON = 6;
 
-const ProfileAvatar: React.FC<{
-  profile: MemberProfile;
-  size?: 'sm' | 'md' | 'lg';
-}> = ({ profile, size = 'lg' }) => {
-  const accentHex = resolveProfileAccentHex(profile);
-  const initial = profile.name[0]?.toUpperCase() ?? '?';
-  const sizeClass =
-    size === 'sm'
-      ? 'profile-avatar-sm'
-      : size === 'md'
-        ? 'profile-avatar-md'
-        : 'profile-card-avatar';
-
-  return (
-    <div
-      className={sizeClass}
-      style={getProfileStyleVars(accentHex)}
-      aria-hidden="true"
-    >
-      {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" /> : <span>{initial}</span>}
-    </div>
-  );
-};
-
 export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenSubject,
   onOpenTimeline,
   onOpenReviews,
+  onOpenManage,
   onOpenEditor,
   onRequestDelete,
   onToast,
@@ -94,6 +73,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     preferenceCategories,
     getPreferenceCategoryLabel,
     getSubjectReviewBucket,
+    createPreference,
+    createWishlist,
     deletePreference,
     deleteReview,
     deleteWishlist,
@@ -103,6 +84,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editingProfileId, setEditingProfileId] = useState<MemberId | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileSectionTab>('likes');
   const [personFocus, setPersonFocus] = useState<PersonFocus>('both');
+  const [quickPrefDrafts, setQuickPrefDrafts] = useState<Record<MemberId, string>>({
+    kari: '',
+    emi: '',
+  });
+  const [quickWishDrafts, setQuickWishDrafts] = useState<Record<MemberId, string>>({
+    kari: '',
+    emi: '',
+  });
+  const [savingQuickKey, setSavingQuickKey] = useState<string | null>(null);
 
   const subjectMap = useMemo(
     () => new Map(data.subjects.map((s) => [s.id, s])),
@@ -167,6 +157,57 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const handleQuickAddPreference = async (
+    e: React.FormEvent,
+    personId: MemberId
+  ) => {
+    e.preventDefault();
+    const title = quickPrefDrafts[personId].trim();
+    const key = `pref:${personId}`;
+    if (!title || savingQuickKey === key) return;
+    setSavingQuickKey(key);
+    try {
+      const created = await createPreference({
+        personId,
+        title,
+        category: 'other',
+        note: '',
+        tagIds: [],
+      });
+      if (created) {
+        setQuickPrefDrafts((prev) => ({ ...prev, [personId]: '' }));
+        onToast?.(`Added “${created.title}” to ${profiles[personId].name}'s cheat sheet`);
+      }
+    } finally {
+      setSavingQuickKey(null);
+    }
+  };
+
+  const handleQuickAddWishlist = async (
+    e: React.FormEvent,
+    personId: MemberId
+  ) => {
+    e.preventDefault();
+    const title = quickWishDrafts[personId].trim();
+    const key = `wish:${personId}`;
+    if (!title || savingQuickKey === key) return;
+    setSavingQuickKey(key);
+    try {
+      const created = await createWishlist({
+        recipientId: personId,
+        title,
+        status: 'pending',
+        tagIds: [],
+      });
+      if (created) {
+        setQuickWishDrafts((prev) => ({ ...prev, [personId]: '' }));
+        onToast?.(`Added “${created.title}” to ${profiles[personId].name}'s wishlist`);
+      }
+    } finally {
+      setSavingQuickKey(null);
+    }
+  };
+
   const renderProfileCard = (personId: MemberId) => {
     const member = profiles[personId];
     const isMe = currentUserId === personId;
@@ -195,7 +236,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         <div className="profile-card-body">
           <div className="profile-card-avatar-slot">
-            <ProfileAvatar profile={member} size="lg" />
+            <MemberAvatar profile={member} size="xl" />
           </div>
 
           <div className="profile-name-row mt-2">
@@ -249,7 +290,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       >
         <div className="profile-pane-header">
           <div className="flex items-center gap-2 min-w-0">
-            <ProfileAvatar profile={member} size="sm" />
+            <MemberAvatar profile={member} size="sm" />
             <h3 className="profile-pane-title">{member.name}&apos;s cheat sheet</h3>
           </div>
           {personFocus === 'both' && (
@@ -259,10 +300,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: personId })}
             >
               <Plus size={13} aria-hidden="true" />
-              Add
+              Details
             </button>
           )}
         </div>
+
+        <form
+          className="quick-add-form mb-3"
+          onSubmit={(e) => void handleQuickAddPreference(e, personId)}
+        >
+          <input
+            type="text"
+            className="quick-add-input"
+            value={quickPrefDrafts[personId]}
+            onChange={(e) =>
+              setQuickPrefDrafts((prev) => ({ ...prev, [personId]: e.target.value }))
+            }
+            placeholder={`Quick note for ${member.name} (order, size, favorite)...`}
+            aria-label={`Quick add preference for ${member.name}`}
+          />
+          <button
+            type="submit"
+            className="btn btn-secondary btn-sm shrink-0"
+            disabled={!quickPrefDrafts[personId].trim() || savingQuickKey === `pref:${personId}`}
+          >
+            <Plus size={13} aria-hidden="true" />
+            Add
+          </button>
+        </form>
 
         {personPrefs.length === 0 ? (
           <div className="empty-state" aria-live="polite">
@@ -381,7 +446,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       >
         <div className="profile-pane-header">
           <div className="flex items-center gap-2 min-w-0">
-            <ProfileAvatar profile={member} size="sm" />
+            <MemberAvatar profile={member} size="sm" />
             <h3 className="profile-pane-title">Gifts for {member.name}</h3>
             {acquiredCount > 0 && (
               <span className="text-[0.74rem] text-ink-muted font-medium">
@@ -396,10 +461,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: personId })}
             >
               <Plus size={13} aria-hidden="true" />
-              Add gift
+              Details
             </button>
           )}
         </div>
+
+        <form
+          className="quick-add-form mb-3"
+          onSubmit={(e) => void handleQuickAddWishlist(e, personId)}
+        >
+          <input
+            type="text"
+            className="quick-add-input"
+            value={quickWishDrafts[personId]}
+            onChange={(e) =>
+              setQuickWishDrafts((prev) => ({ ...prev, [personId]: e.target.value }))
+            }
+            placeholder={`Quick gift idea for ${member.name}...`}
+            aria-label={`Quick add gift idea for ${member.name}`}
+          />
+          <button
+            type="submit"
+            className="btn btn-secondary btn-sm shrink-0"
+            disabled={!quickWishDrafts[personId].trim() || savingQuickKey === `wish:${personId}`}
+          >
+            <Plus size={13} aria-hidden="true" />
+            Add
+          </button>
+        </form>
 
         {personWishlist.length === 0 ? (
           <div className="empty-state" aria-live="polite">
@@ -569,7 +658,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       >
         <div className="profile-pane-header">
           <div className="flex items-center gap-2 min-w-0">
-            <ProfileAvatar profile={member} size="sm" />
+            <MemberAvatar profile={member} size="sm" />
             <h3 className="profile-pane-title">{member.name}&apos;s takes</h3>
           </div>
           {personFocus === 'both' && (
@@ -743,8 +832,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <section className="couple-hero" aria-label={`${recap.year} together`}>
         <div className="couple-hero-main">
           <div className="couple-hero-avatars" aria-hidden="true">
-            <ProfileAvatar profile={profiles.kari} size="md" />
-            <ProfileAvatar profile={profiles.emi} size="md" />
+            <MemberAvatar profile={profiles.kari} size="lg" ring />
+            <MemberAvatar profile={profiles.emi} size="lg" ring />
           </div>
           <div className="min-w-0">
             <h1 className="page-title">
@@ -825,6 +914,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Timeline
             <ArrowRight size={12} aria-hidden="true" />
           </button>
+          {onOpenManage && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="Manage tags, types & data"
+              onClick={onOpenManage}
+            >
+              <LayoutDashboard size={13} aria-hidden="true" />
+              Manage
+            </button>
+          )}
         </div>
       </section>
 

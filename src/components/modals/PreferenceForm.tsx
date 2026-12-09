@@ -6,6 +6,7 @@ import type {
   PreferenceCategory,
   PreferenceRecord,
 } from '../../types/domain';
+import { MemberSegmentedPicker } from './MemberSegmentedPicker';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
 
@@ -24,7 +25,6 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
 }) => {
   const {
     data,
-    profiles,
     currentUserId,
     preferenceCategories,
     createTaxonomy,
@@ -123,16 +123,12 @@ export const PreferenceForm: React.FC<PreferenceFormProps> = ({
     >
       <div className="form-row-2">
         <div className="field">
-          <label htmlFor="pref-person">For *</label>
-          <select
-            id="pref-person"
-            className="select"
+          <label>For *</label>
+          <MemberSegmentedPicker
             value={personId}
-            onChange={(e) => setPersonId(e.target.value as MemberId)}
-          >
-            <option value="kari">{profiles.kari.name}</option>
-            <option value="emi">{profiles.emi.name}</option>
-          </select>
+            onChange={setPersonId}
+            ariaLabel="Preference person"
+          />
         </div>
         <div className="field">
           <div className="flex items-center justify-between gap-2">

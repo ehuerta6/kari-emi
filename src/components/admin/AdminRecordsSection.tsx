@@ -25,6 +25,7 @@ import {
   matchesSubjectQuery,
 } from '../../utils/subjects';
 import { formatTitleWithYear } from '../../lib/tmdb';
+import { MemberAvatar } from '../MemberAvatar';
 import type { EditorState } from '../EntityFormModal';
 
 interface DeletePrompt {
@@ -412,12 +413,7 @@ export const AdminRecordsSection: React.FC<AdminRecordsSectionProps> = ({
             <div key={rev.id} className="compact-row">
               <div className="compact-row-main">
                 <div className="compact-row-headline">
-                  <span
-                    className={`sbs-avatar-dot ${rev.authorId}`}
-                    title={profiles[rev.authorId].name}
-                  >
-                    {profiles[rev.authorId].name.charAt(0)}
-                  </span>
+                  <MemberAvatar profile={profiles[rev.authorId]} size="sm" />
                   <h3 className="compact-row-title">{rev.subjectName}</h3>
                   {rev.rating !== undefined && (
                     <span className="status-badge done">{rev.rating.toFixed(1)} ★</span>
@@ -483,9 +479,7 @@ export const AdminRecordsSection: React.FC<AdminRecordsSectionProps> = ({
           <div key={pref.id} className="compact-row">
             <div className="compact-row-main">
               <div className="compact-row-headline">
-                <span className={`sbs-avatar-dot ${pref.personId}`}>
-                  {profiles[pref.personId].name.charAt(0)}
-                </span>
+                <MemberAvatar profile={profiles[pref.personId]} size="sm" />
                 <h3 className="compact-row-title">{pref.title}</h3>
                 <span className="type-pill">
                   {getPreferenceCategoryLabel(pref.category ?? 'other')}
@@ -544,9 +538,7 @@ export const AdminRecordsSection: React.FC<AdminRecordsSectionProps> = ({
           <div key={wish.id} className="compact-row">
             <div className="compact-row-main">
               <div className="compact-row-headline">
-                <span className={`sbs-avatar-dot ${wish.recipientId}`}>
-                  {profiles[wish.recipientId].name.charAt(0)}
-                </span>
+                <MemberAvatar profile={profiles[wish.recipientId]} size="sm" />
                 <h3 className="compact-row-title">{wish.title}</h3>
                 <span className={`status-badge ${visibleStatus === 'acquired' ? 'done' : ''}`}>
                   {visibleStatus === 'acquired'

@@ -1,13 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Loader2,
-  MapPin,
   Plus,
   Search,
-  Trash2,
-  Unlink,
   X,
 } from 'lucide-react';
 import { useStore } from '../../data/store';
@@ -21,11 +18,14 @@ import type {
   TryStatus,
 } from '../../types/domain';
 import { getTodayLocalDate } from '../../utils/dates';
+import { findExactSubjectMatches, getSubjectPlaceContext } from '../../utils/reviewLinking';
 import { HalfStarPicker } from '../HalfStarRating';
-import { MoviePoster } from '../MoviePoster';
 import { PendingPhotoPicker, PhotoStrip } from '../PhotoStrip';
+import { MemberSegmentedPicker } from './MemberSegmentedPicker';
+import { PlaceLocationsEditor, type LocationDraft } from './PlaceLocationsEditor';
 import { SubjectCombobox } from './SubjectCombobox';
 import { TagsPickerField } from './TagsPickerField';
+import { TmdbResultsPanel, TmdbTitleSearchInput } from './TmdbTitleSearchField';
 
 interface SubjectFormProps {
   existing?: SubjectRecord;
@@ -34,12 +34,6 @@ interface SubjectFormProps {
   defaultParentPlaceId?: string;
   defaultName?: string;
   onClose: () => void;
-}
-
-interface LocationDraft {
-  id: string;
-  label: string;
-  address: string;
 }
 
 interface TmdbSearchState {
@@ -76,7 +70,6 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
 }) => {
   const {
     data,
-    profiles,
     currentUserId,
     subjectTypes,
     getSubjectTypeLabel,
@@ -143,6 +136,18 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
   const [saving, setSaving] = useState(false);
 
   const isMovieKind = getSubjectReviewBucket(kind) === 'movies';
+  const subjectMap = useMemo(
+    () => new Map(data.subjects.map((s) => [s.id, s])),
+    [data.subjects]
+  );
+  const duplicateCatalogMatches = useMemo(() => {
+    if (existing) return [];
+    const matches = findExactSubjectMatches(data.subjects, name, kind);
+    if (kind === 'menu_item' && parentPlaceId) {
+      return matches.filter((m) => !m.parentPlaceId || m.parentPlaceId === parentPlaceId);
+    }
+    return matches;
+  }, [existing, data.subjects, name, kind, parentPlaceId]);
   const canEditLocations =
     !existing ||
     (placeLocationsLoaded &&
@@ -458,53 +463,27 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
             ? `${tmdbResults.length} TMDB results available.`
             : '';
 
-  const renderMovieTitleInput = () => (
-    <div className="relative">
-      <div className="search-input-wrap w-full max-w-none">
-        {tmdbLoading ? (
-          <Loader2 size={14} className="animate-spin text-ink-muted" aria-hidden="true" />
-        ) : (
-          <Search size={14} aria-hidden="true" />
-        )}
-        <input
-          id="sub-name"
-          ref={movieTitleRef}
-          className="input !pl-8 !pr-8"
-          value={name}
-          onChange={(e) => handleMovieTitleChange(e.target.value)}
-          onFocus={() => {
-            if (!existing && !tmdbId && name.trim().length >= 2) {
-              setTmdbDropdownOpen(true);
-            }
-          }}
-          onKeyDown={handleTmdbKeyDown}
-          role={isTmdbComboboxActive ? 'combobox' : undefined}
-          aria-expanded={isTmdbComboboxActive ? isListboxOpen : undefined}
-          aria-controls={isListboxOpen ? 'tmdb-results-listbox' : undefined}
-          aria-autocomplete={isTmdbComboboxActive ? 'list' : undefined}
-          aria-activedescendant={isTmdbComboboxActive ? activeOptionId : undefined}
-          placeholder="Type a title (e.g. Past Lives, Spirited Away)..."
-          required
-          autoComplete="off"
-          data-autofocus
-        />
-        {name && (
-          <button
-            type="button"
-            className="icon-btn !w-6 !h-6"
-            style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)' }}
-            aria-label="Clear title"
-            onClick={() => {
-              setName('');
-              handleUnlinkTmdb();
-              setTmdbDropdownOpen(false);
-            }}
-          >
-            <X size={12} />
-          </button>
-        )}
-      </div>
-    </div>
+  const movieTitleInput = (
+    <TmdbTitleSearchInput
+      inputRef={movieTitleRef}
+      name={name}
+      tmdbLoading={tmdbLoading}
+      isTmdbComboboxActive={isTmdbComboboxActive}
+      isListboxOpen={isListboxOpen}
+      activeOptionId={activeOptionId}
+      onNameChange={handleMovieTitleChange}
+      onFocus={() => {
+        if (!existing && !tmdbId && name.trim().length >= 2) {
+          setTmdbDropdownOpen(true);
+        }
+      }}
+      onKeyDown={handleTmdbKeyDown}
+      onClear={() => {
+        setName('');
+        handleUnlinkTmdb();
+        setTmdbDropdownOpen(false);
+      }}
+    />
   );
 
   const quickReviewFields = (
@@ -513,19 +492,12 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
         <span className="text-[0.8rem] font-semibold text-ink">
           Quick review (optional)
         </span>
-        <div className="segmented segmented-compact" role="group" aria-label="Quick review author">
-          {(['kari', 'emi'] as const).map((memberId) => (
-            <button
-              key={memberId}
-              type="button"
-              className={`segmented-btn ${quickAuthorId === memberId ? 'active' : ''}`}
-              aria-pressed={quickAuthorId === memberId}
-              onClick={() => setQuickAuthorId(memberId)}
-            >
-              {profiles[memberId].name}
-            </button>
-          ))}
-        </div>
+        <MemberSegmentedPicker
+          value={quickAuthorId}
+          onChange={setQuickAuthorId}
+          ariaLabel="Quick review author"
+          compact
+        />
       </div>
       <HalfStarPicker value={quickRating} onChange={setQuickRating} />
       <input
@@ -602,7 +574,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
               )}
             </div>
             {isMovieKind ? (
-              renderMovieTitleInput()
+              movieTitleInput
             ) : (
               <input
                 id="sub-name"
@@ -638,7 +610,7 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
                 )}
               </div>
               {isMovieKind ? (
-                renderMovieTitleInput()
+                movieTitleInput
               ) : (
                 <input
                   id="sub-name"
@@ -723,92 +695,55 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
           </div>
         )}
 
-        {/* Live TMDB match preview or dropdown results */}
         {isMovieKind && (
-          <div className="flex flex-col gap-2">
-            <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-              {tmdbLiveStatus}
-            </div>
-
-            {tmdbId && (
-              <div className="flex items-center gap-3 rounded-xl border border-blue-border/80 bg-surface-tint/50 p-2.5">
-                <MoviePoster posterPath={posterPath} title={name || 'Movie'} size="xs" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[0.88rem] font-semibold text-ink truncate">
-                    {name}
-                    {releaseYear ? ` (${releaseYear})` : ''}
-                  </div>
-                  <div className="text-[0.74rem] text-ink-muted">
-                    TMDB · {tmdbMediaType === 'tv' ? 'TV Show' : 'Movie'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={handleUnlinkTmdb}
-                  title="Change TMDB match"
-                >
-                  <Unlink size={12} />
-                  Change
-                </button>
-              </div>
-            )}
-
-            {isListboxOpen && (
-              <div
-                id="tmdb-results-listbox"
-                className="max-h-[230px] overflow-y-auto rounded-xl border border-border bg-surface divide-y divide-border/70 shadow-soft"
-                role="listbox"
-                aria-label="TMDB search results"
-              >
-                {tmdbResults.map((match, idx) => {
-                  const isActive = idx === activeTmdbIndex;
-                  return (
-                    <div
-                      key={`${match.mediaType}-${match.tmdbId}`}
-                      id={`tmdb-option-${match.mediaType}-${match.tmdbId}`}
-                      role="option"
-                      aria-selected={isActive}
-                      className={`w-full flex items-start gap-2.5 p-2 text-left transition-colors cursor-pointer ${
-                        isActive ? 'bg-blue-soft/60' : 'hover:bg-surface-tint'
-                      }`}
-                      onMouseEnter={() => setActiveTmdbIndex(idx)}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => handleSelectTmdbMatch(match)}
-                    >
-                      <MoviePoster posterPath={match.posterPath} title={match.title} size="xs" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[0.86rem] font-semibold text-ink leading-snug">
-                            {match.title}
-                          </span>
-                          {match.releaseYear && (
-                            <span className="text-[0.78rem] text-ink-muted">({match.releaseYear})</span>
-                          )}
-                          <span className="type-pill !text-[0.68rem] !py-0 !px-1.5">
-                            {match.mediaType === 'tv' ? 'TV' : 'Movie'}
-                          </span>
-                        </div>
-                        {match.overview && (
-                          <p className="text-[0.74rem] text-ink-muted line-clamp-2 mt-0.5 leading-snug m-0">
-                            {match.overview}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {!tmdbId && tmdbDropdownOpen && (tmdbFailed || tmdbResponse?.unavailable) && (
-              <p className="m-0 text-[0.76rem] text-ink-muted">
-                TMDB is offline right now — you can still save the title manually.
-              </p>
-            )}
-          </div>
+          <TmdbResultsPanel
+            name={name}
+            releaseYear={releaseYear}
+            posterPath={posterPath}
+            tmdbId={tmdbId}
+            tmdbMediaType={tmdbMediaType}
+            tmdbLiveStatus={tmdbLiveStatus}
+            isListboxOpen={isListboxOpen}
+            tmdbResults={tmdbResults}
+            activeTmdbIndex={activeTmdbIndex}
+            showOfflineNotice={!tmdbId && tmdbDropdownOpen && Boolean(tmdbFailed || tmdbResponse?.unavailable)}
+            onActiveIndexChange={setActiveTmdbIndex}
+            onSelectMatch={handleSelectTmdbMatch}
+            onUnlink={handleUnlinkTmdb}
+          />
         )}
       </div>
+
+      {duplicateCatalogMatches.length > 0 && (
+        <div
+          className="rounded-[12px] border border-amber-300 bg-amber-50/90 px-3 py-2 text-[0.82rem] text-amber-950 flex items-start gap-2"
+          role="status"
+          aria-live="polite"
+        >
+          <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="m-0 font-semibold">
+              “{duplicateCatalogMatches[0].name}” is already saved as a{' '}
+              {getSubjectTypeLabel(kind).toLowerCase()}
+              {duplicateCatalogMatches
+                .map((m) => getSubjectPlaceContext(m, subjectMap))
+                .filter(Boolean)
+                .join(', ')
+                ? ` (${duplicateCatalogMatches
+                    .map((m) => getSubjectPlaceContext(m, subjectMap))
+                    .filter(Boolean)
+                    .join(', ')})`
+                : ''}
+              .
+            </p>
+            <p className="m-0 mt-0.5 text-[0.76rem] text-amber-900/85">
+              {kind === 'menu_item' && !parentPlaceId
+                ? 'If this is at a different spot, set Parent place below so both stay distinct.'
+                : 'Make sure you actually want a second catalog entry instead of reusing the existing one.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {kind === 'menu_item' && (
         <SubjectCombobox
@@ -833,59 +768,12 @@ export const SubjectForm: React.FC<SubjectFormProps> = ({
       )}
 
       {kind === 'place' && canEditLocations && (
-        <div className="field">
-          <div className="flex items-center justify-between gap-2">
-            <label>Locations / branches (optional)</label>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm !min-h-0 !py-0.5 text-[0.76rem]"
-              onClick={addLocationDraft}
-            >
-              <Plus size={12} />
-              Add location
-            </button>
-          </div>
-          <div className="flex flex-col gap-2">
-            {locationDrafts.map((row, idx) => (
-              <div key={row.id} className="flex items-center gap-2 max-[520px]:flex-wrap">
-                <input
-                  type="text"
-                  className="input flex-[0.75] min-w-[115px]"
-                  value={row.label}
-                  onChange={(e) => updateLocationDraft(row.id, 'label', e.target.value)}
-                  placeholder={idx === 0 ? 'Label (e.g. Downtown)' : 'Branch label'}
-                  aria-label={`Location ${idx + 1} label`}
-                />
-                <div className="relative flex-[1.45] min-w-[180px] flex items-center">
-                  <MapPin
-                    size={13}
-                    className="pointer-events-none absolute left-2.5 text-ink-muted"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    className="input w-full !pl-7"
-                    value={row.address}
-                    onChange={(e) => updateLocationDraft(row.id, 'address', e.target.value)}
-                    placeholder="Street address or Google Maps link"
-                    aria-label={`Location ${idx + 1} address`}
-                  />
-                </div>
-                {(locationDrafts.length > 1 || row.label || row.address) && (
-                  <button
-                    type="button"
-                    className="icon-btn danger shrink-0"
-                    onClick={() => removeLocationDraft(row.id)}
-                    aria-label={`Remove location ${idx + 1}`}
-                    title="Remove location"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        <PlaceLocationsEditor
+          drafts={locationDrafts}
+          onAdd={addLocationDraft}
+          onUpdate={updateLocationDraft}
+          onRemove={removeLocationDraft}
+        />
       )}
 
       {/* Clean 2-pill segmented Status toggle instead of dropdown */}

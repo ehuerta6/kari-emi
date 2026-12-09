@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowUpRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowUpRight, Link2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useStore } from '../data/store';
 import type {
   EventRecord,
@@ -9,9 +9,15 @@ import type {
   TagRecord,
 } from '../types/domain';
 import { formatCalendarDate, getEventCalendarDate } from '../utils/dates';
+import {
+  getSubjectPlaceContext,
+  groupSideBySideReviews,
+  type SideBySideReviewGroup,
+} from '../utils/reviewLinking';
 import { isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { HalfStarDisplay } from './HalfStarRating';
+import { MemberAvatar } from './MemberAvatar';
 import { MoviePoster } from './MoviePoster';
 import type { EditorState } from './EntityFormModal';
 
@@ -33,17 +39,6 @@ interface SideBySideReviewsProps {
   onClearFilters?: () => void;
   hideDetailsLink?: boolean;
   maxGroups?: number;
-}
-
-interface ReviewGroup {
-  key: string;
-  subjectName: string;
-  subjectId?: string;
-  eventId?: string;
-  latestDate: string;
-  tagIds: string[];
-  kariReviews: ReviewRecord[];
-  emiReviews: ReviewRecord[];
 }
 
 function getComparisonSignal(
@@ -80,45 +75,17 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   hideDetailsLink = false,
   maxGroups,
 }) => {
-  const { profiles, currentUserId, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
-  const groupMap = new Map<string, ReviewGroup>();
+  const {
+    data,
+    profiles,
+    currentUserId,
+    getSubjectTypeLabel,
+    getSubjectReviewBucket,
+    updateReview,
+  } = useStore();
+  const [linkingKey, setLinkingKey] = useState<string | null>(null);
 
-  for (const rev of reviews) {
-    const key = rev.subjectId
-      ? `sub:${rev.subjectId}`
-      : `name:${rev.subjectName.trim().toLowerCase()}`;
-
-    let group = groupMap.get(key);
-    if (!group) {
-      group = {
-        key,
-        subjectName: rev.subjectName,
-        subjectId: rev.subjectId,
-        eventId: rev.eventId,
-        latestDate: rev.date,
-        tagIds: [...rev.tagIds],
-        kariReviews: [],
-        emiReviews: [],
-      };
-      groupMap.set(key, group);
-    } else {
-      if (rev.date > group.latestDate) group.latestDate = rev.date;
-      if (rev.eventId !== group.eventId) group.eventId = undefined;
-      for (const tid of rev.tagIds) {
-        if (!group.tagIds.includes(tid)) group.tagIds.push(tid);
-      }
-    }
-
-    if (rev.authorId === 'kari') {
-      group.kariReviews.push(rev);
-    } else {
-      group.emiReviews.push(rev);
-    }
-  }
-
-  const allGroups = Array.from(groupMap.values()).sort((a, b) =>
-    b.latestDate.localeCompare(a.latestDate)
-  );
+  const allGroups = groupSideBySideReviews(reviews, data.subjects, eventMap, subjectMap);
 
   const groups = allGroups.filter((g) => {
     const hasKari = g.kariReviews.length > 0;
@@ -134,6 +101,26 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   });
 
   const visibleGroups = maxGroups ? groups.slice(0, maxGroups) : groups;
+
+  const handleLinkGroupToSubject = async (
+    group: SideBySideReviewGroup,
+    targetSubject: SubjectRecord
+  ) => {
+    if (linkingKey || group.unlinkedReviews.length === 0) return;
+    setLinkingKey(group.key);
+    try {
+      await Promise.all(
+        group.unlinkedReviews.map((rev) =>
+          updateReview(rev.id, {
+            subjectId: targetSubject.id,
+            subjectName: targetSubject.name,
+          })
+        )
+      );
+    } finally {
+      setLinkingKey(null);
+    }
+  };
 
   if (visibleGroups.length === 0) {
     const isCelebratory =
@@ -178,21 +165,18 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
   }
 
   const renderMemberColumn = (
-    group: ReviewGroup,
+    group: SideBySideReviewGroup,
     memberId: MemberId,
     memberReviews: ReviewRecord[]
   ) => {
     const memberName = profiles[memberId].name;
-    const initial = memberName[0]?.toUpperCase() ?? '?';
 
     if (memberReviews.length === 0) {
       return (
         <div className={`sbs-col sbs-col-empty sbs-col-${memberId}`}>
           <div className="sbs-col-header">
             <div className="sbs-col-header-left">
-              <span className={`sbs-avatar-dot ${memberId}`} aria-hidden="true">
-                {initial}
-              </span>
+              <MemberAvatar profile={profiles[memberId]} size="sm" />
               <span className="sbs-member-name">{memberName}</span>
             </div>
           </div>
@@ -224,9 +208,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
           <div key={rev.id} className={idx > 0 ? 'sbs-multi-entry' : ''}>
             <div className="sbs-col-header">
               <div className="sbs-col-header-left">
-                <span className={`sbs-avatar-dot ${memberId}`} aria-hidden="true">
-                  {initial}
-                </span>
+                <MemberAvatar profile={profiles[memberId]} size="sm" />
                 <span className="sbs-member-name">{memberName}</span>
                 <span className="sbs-col-date">{formatCalendarDate(rev.date)}</span>
               </div>
@@ -282,12 +264,16 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
     <div className="card-stack">
       {visibleGroups.map((group) => {
         const linkedSub = group.subjectId ? subjectMap.get(group.subjectId) : undefined;
+        const parentPlace = linkedSub?.parentPlaceId
+          ? subjectMap.get(linkedSub.parentPlaceId)
+          : undefined;
         const groupTags = resolveTags(group.tagIds);
         const signal = getComparisonSignal(group.kariReviews, group.emiReviews);
         const isMovie = Boolean(
           linkedSub && isMovieSubject(linkedSub, getSubjectReviewBucket)
         );
         const displayTitle = formatTitleWithYear(group.subjectName, linkedSub?.releaseYear);
+        const canQuickLinkUnique = Boolean(linkedSub && group.unlinkedReviews.length > 0);
 
         return (
           <article key={group.key} className="content-card sbs-review-card">
@@ -320,7 +306,21 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                     )}
                   </div>
                   {linkedSub && (
-                    <div className="sbs-meta-line">{getSubjectTypeLabel(linkedSub.kind)}</div>
+                    <div className="sbs-meta-line">
+                      <span>{getSubjectTypeLabel(linkedSub.kind)}</span>
+                      {parentPlace && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            className="inline-place-link"
+                            onClick={() => onOpenSubject(parentPlace.id)}
+                          >
+                            {parentPlace.name}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -340,6 +340,18 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                     ))}
                   </div>
                 )}
+                {canQuickLinkUnique && linkedSub && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm text-blue"
+                    disabled={linkingKey === group.key}
+                    title={`Link ${group.unlinkedReviews.length === 1 ? 'review' : 'reviews'} to ${linkedSub.name} in catalog`}
+                    onClick={() => void handleLinkGroupToSubject(group, linkedSub)}
+                  >
+                    <Link2 size={12} />
+                    {linkingKey === group.key ? 'Linking…' : 'Link'}
+                  </button>
+                )}
                 {linkedSub && !hideDetailsLink && (
                   <button
                     type="button"
@@ -352,6 +364,28 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                 )}
               </div>
             </div>
+
+            {!linkedSub && group.ambiguousCandidates.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-border bg-surface-tint/60 px-2.5 py-1.5 text-[0.76rem] text-ink-secondary">
+                <span>Link to:</span>
+                {group.ambiguousCandidates.map((candidate) => {
+                  const placeContext = getSubjectPlaceContext(candidate, subjectMap);
+                  return (
+                    <button
+                      key={candidate.id}
+                      type="button"
+                      className="btn btn-secondary btn-sm !min-h-[24px] !py-0 !px-2 text-[0.74rem]"
+                      disabled={linkingKey === group.key}
+                      onClick={() => void handleLinkGroupToSubject(group, candidate)}
+                    >
+                      <Link2 size={11} />
+                      {getSubjectTypeLabel(candidate.kind)}
+                      {placeContext ? ` · ${placeContext}` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="sbs-columns">
               {renderMemberColumn(group, 'kari', group.kariReviews)}

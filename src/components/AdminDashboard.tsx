@@ -8,6 +8,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sliders,
   Star,
   Tag,
@@ -15,13 +16,28 @@ import {
 } from 'lucide-react';
 import { useStore } from '../data/store';
 import type { MemberId, PreferenceCategory, SubjectKind } from '../types/domain';
+import { findDuplicateSubjectGroups } from '../utils/duplicateMerge';
+import { downloadBackupJson } from '../utils/exportBackup';
+import { getSubjectPlaceContext } from '../utils/reviewLinking';
 import { EditProfileModal } from './EditProfileModal';
 import type { EditorState } from './EntityFormModal';
 import { AdminTaxonomySection } from './admin/AdminTaxonomySection';
 import { AdminTagsSection, type TagUsageStats } from './admin/AdminTagsSection';
 import { AdminRecordsSection } from './admin/AdminRecordsSection';
+import {
+  AdminMaintenanceSection,
+  type DuplicateGroupView,
+} from './admin/AdminMaintenanceSection';
 
-type ManageSection = 'tags' | 'types' | 'events' | 'subjects' | 'reviews' | 'preferences' | 'wishlist';
+type ManageSection =
+  | 'tags'
+  | 'types'
+  | 'maintenance'
+  | 'events'
+  | 'subjects'
+  | 'reviews'
+  | 'preferences'
+  | 'wishlist';
 
 interface DeletePrompt {
   title: string;
@@ -57,6 +73,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     resetDemoData,
     subjectTypes,
     preferenceCategories,
+    getSubjectTypeLabel,
+    mergeSubjects,
   } = useStore();
 
   const [section, setSection] = useState<ManageSection>('tags');
@@ -85,6 +103,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return map;
   }, [data]);
 
+  const duplicateGroupViews = useMemo<DuplicateGroupView[]>(() => {
+    const rawGroups = findDuplicateSubjectGroups(data.subjects, data.reviews, data.events);
+    const subjectMap = new Map(data.subjects.map((s) => [s.id, s]));
+    const reviewCounts = new Map<string, number>();
+    for (const r of data.reviews) {
+      if (r.subjectId) reviewCounts.set(r.subjectId, (reviewCounts.get(r.subjectId) ?? 0) + 1);
+    }
+    const eventCounts = new Map<string, number>();
+    for (const e of data.events) {
+      if (e.subjectId) eventCounts.set(e.subjectId, (eventCounts.get(e.subjectId) ?? 0) + 1);
+      if (e.placeId && e.placeId !== e.subjectId) {
+        eventCounts.set(e.placeId, (eventCounts.get(e.placeId) ?? 0) + 1);
+      }
+    }
+    return rawGroups.map((group) => ({
+      key: group.key,
+      kindLabel: getSubjectTypeLabel(group.kind),
+      recommendedKeepId: group.recommendedKeepId,
+      subjects: group.subjects.map((sub) => ({
+        id: sub.id,
+        name: sub.name,
+        reviewCount: reviewCounts.get(sub.id) ?? 0,
+        eventCount: eventCounts.get(sub.id) ?? 0,
+        photoCount: sub.photos?.length ?? 0,
+        locationSummary: getSubjectPlaceContext(sub, subjectMap),
+      })),
+    }));
+  }, [data.subjects, data.reviews, data.events, getSubjectTypeLabel]);
+
   const kpis = useMemo(() => {
     const unusedTags = data.tags.filter((t) => (tagUsage.get(t.id)?.total ?? 0) === 0).length;
     const pendingPlans = data.events.filter((e) => e.status === 'pending').length;
@@ -104,6 +151,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         count: subjectTypes.length + preferenceCategories.length,
         sub: `${subjectTypes.length} item · ${preferenceCategories.length} pref`,
         icon: Sliders,
+      },
+      {
+        id: 'maintenance' as const,
+        label: 'Data Tools',
+        count: duplicateGroupViews.length,
+        sub: duplicateGroupViews.length > 0 ? 'Duplicates · Backup' : 'Clean · Backup',
+        icon: ShieldCheck,
       },
       {
         id: 'events' as const,
@@ -141,11 +195,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         icon: Gift,
       },
     ];
-  }, [data, profiles, tagUsage, subjectTypes.length, preferenceCategories.length]);
+  }, [
+    data,
+    profiles,
+    tagUsage,
+    subjectTypes.length,
+    preferenceCategories.length,
+    duplicateGroupViews.length,
+  ]);
 
   const handleSwitchSection = (next: ManageSection) => {
     setSection(next);
     setQuery('');
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const filename = await downloadBackupJson(data, profiles);
+      onToast(`Downloaded backup (${filename})`);
+    } catch {
+      onToast('Could not export every photo or avatar. Refresh the page and try again.');
+    }
   };
 
   return (
@@ -156,7 +226,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <h1 className="page-title">Manage Space</h1>
           <p className="m-0 mt-0.5 text-[0.84rem] text-ink-secondary">
             Shared admin dashboard for {profiles.kari.name} &amp; {profiles.emi.name} — edit,
-            rename, organize, or delete anything in one place.
+            rename, merge duplicates, export backups, or organize anything in one place.
           </p>
         </div>
 
@@ -196,7 +266,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       {/* Overview KPI Bento */}
-      <section className="grid grid-cols-7 gap-2.5 max-[1080px]:grid-cols-4 max-[540px]:grid-cols-2" aria-label="Space overview">
+      <section className="grid grid-cols-4 gap-2.5 max-[760px]:grid-cols-2" aria-label="Space overview">
         {kpis.map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
@@ -225,169 +295,171 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </section>
 
       {/* Toolbar: Search + Filters + Quick Add */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-          <div className="search-input-wrap">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              className="search-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Filter ${kpis.find((k) => k.id === section)?.label.toLowerCase()}...`}
-              aria-label="Filter items in dashboard"
-            />
+      {section !== 'maintenance' && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <div className="search-input-wrap">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                className="search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Filter ${kpis.find((k) => k.id === section)?.label.toLowerCase()}...`}
+                aria-label="Filter items in dashboard"
+              />
+            </div>
+
+            {section === 'events' && (
+              <div className="segmented segmented-compact" role="group" aria-label="Filter events">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['pending', 'Pending'],
+                    ['someday', 'Someday'],
+                    ['done', 'Done'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`segmented-btn ${eventFilter === val ? 'active' : ''}`}
+                    onClick={() => setEventFilter(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {section === 'subjects' && (
+              <select
+                className="select compact-select"
+                value={subjectKindFilter}
+                onChange={(e) => setSubjectKindFilter(e.target.value as 'all' | SubjectKind)}
+                aria-label="Filter items by type"
+              >
+                <option value="all">All types</option>
+                {subjectTypes.map((t) => (
+                  <option key={t.slug} value={t.slug}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(section === 'reviews' || section === 'preferences' || section === 'wishlist') && (
+              <div className="segmented segmented-compact" role="group" aria-label="Filter by person">
+                {(
+                  [
+                    ['all', 'Both'],
+                    ['kari', profiles.kari.name],
+                    ['emi', profiles.emi.name],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`segmented-btn ${memberFilter === val ? 'active' : ''}`}
+                    onClick={() => setMemberFilter(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {section === 'preferences' && (
+              <select
+                className="select compact-select"
+                value={prefCategoryFilter}
+                onChange={(e) => setPrefCategoryFilter(e.target.value as 'all' | PreferenceCategory)}
+                aria-label="Filter preferences by category"
+              >
+                <option value="all">All categories</option>
+                {preferenceCategories.map((cat) => (
+                  <option key={cat.slug} value={cat.slug}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {section === 'wishlist' && (
+              <div className="segmented segmented-compact" role="group" aria-label="Filter wishlist status">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['pending', 'Open'],
+                    ['acquired', 'Acquired'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`segmented-btn ${wishStatusFilter === val ? 'active' : ''}`}
+                    onClick={() => setWishStatusFilter(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
+          {/* Section-matched primary create button */}
           {section === 'events' && (
-            <div className="segmented segmented-compact" role="group" aria-label="Filter events">
-              {(
-                [
-                  ['all', 'All'],
-                  ['pending', 'Pending'],
-                  ['someday', 'Someday'],
-                  ['done', 'Done'],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  className={`segmented-btn ${eventFilter === val ? 'active' : ''}`}
-                  onClick={() => setEventFilter(val)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
+            >
+              <Plus size={14} />
+              New plan
+            </button>
           )}
-
           {section === 'subjects' && (
-            <select
-              className="select compact-select"
-              value={subjectKindFilter}
-              onChange={(e) => setSubjectKindFilter(e.target.value as 'all' | SubjectKind)}
-              aria-label="Filter items by type"
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'subject' })}
             >
-              <option value="all">All types</option>
-              {subjectTypes.map((t) => (
-                <option key={t.slug} value={t.slug}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+              <Plus size={14} />
+              New item
+            </button>
           )}
-
-          {(section === 'reviews' || section === 'preferences' || section === 'wishlist') && (
-            <div className="segmented segmented-compact" role="group" aria-label="Filter by person">
-              {(
-                [
-                  ['all', 'Both'],
-                  ['kari', profiles.kari.name],
-                  ['emi', profiles.emi.name],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  className={`segmented-btn ${memberFilter === val ? 'active' : ''}`}
-                  onClick={() => setMemberFilter(val)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          {section === 'reviews' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'review' })}
+            >
+              <Plus size={14} />
+              New review
+            </button>
           )}
-
           {section === 'preferences' && (
-            <select
-              className="select compact-select"
-              value={prefCategoryFilter}
-              onChange={(e) => setPrefCategoryFilter(e.target.value as 'all' | PreferenceCategory)}
-              aria-label="Filter preferences by category"
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: currentUserId ?? 'kari' })}
             >
-              <option value="all">All categories</option>
-              {preferenceCategories.map((cat) => (
-                <option key={cat.slug} value={cat.slug}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
+              <Plus size={14} />
+              New preference
+            </button>
           )}
-
           {section === 'wishlist' && (
-            <div className="segmented segmented-compact" role="group" aria-label="Filter wishlist status">
-              {(
-                [
-                  ['all', 'All'],
-                  ['pending', 'Open'],
-                  ['acquired', 'Acquired'],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  className={`segmented-btn ${wishStatusFilter === val ? 'active' : ''}`}
-                  onClick={() => setWishStatusFilter(val)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: currentUserId ?? 'kari' })}
+            >
+              <Plus size={14} />
+              New wishlist item
+            </button>
           )}
         </div>
-
-        {/* Section-matched primary create button */}
-        {section === 'events' && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
-          >
-            <Plus size={14} />
-            New plan
-          </button>
-        )}
-        {section === 'subjects' && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'subject' })}
-          >
-            <Plus size={14} />
-            New item
-          </button>
-        )}
-        {section === 'reviews' && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'review' })}
-          >
-            <Plus size={14} />
-            New review
-          </button>
-        )}
-        {section === 'preferences' && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'preference', defaultPersonId: currentUserId ?? 'kari' })}
-          >
-            <Plus size={14} />
-            New preference
-          </button>
-        )}
-        {section === 'wishlist' && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'wishlist', defaultRecipientId: currentUserId ?? 'kari' })}
-          >
-            <Plus size={14} />
-            New wishlist item
-          </button>
-        )}
-      </div>
+      )}
 
       {section === 'types' ? (
         <AdminTaxonomySection
@@ -400,6 +472,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           query={query}
           tagUsage={tagUsage}
           onRequestDelete={onRequestDelete}
+          onToast={(msg) => onToast(msg)}
+        />
+      ) : section === 'maintenance' ? (
+        <AdminMaintenanceSection
+          duplicateGroups={duplicateGroupViews}
+          totalCounts={{
+            events: data.events.length,
+            subjects: data.subjects.length,
+            reviews: data.reviews.length,
+            preferences: data.preferences.length,
+            wishlist: data.wishlist.length,
+            tags: data.tags.length,
+          }}
+          onOpenSubject={onOpenSubject}
+          onMergeSubjects={mergeSubjects}
+          onExportBackup={handleExportBackup}
           onToast={(msg) => onToast(msg)}
         />
       ) : (
