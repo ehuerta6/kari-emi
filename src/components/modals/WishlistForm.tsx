@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { MemberId, WishlistRecord, WishlistStatus } from '../../types/domain';
+import { MemberSegmentedPicker } from './MemberSegmentedPicker';
 import { TagsPickerField } from './TagsPickerField';
 
 interface WishlistFormProps {
@@ -100,16 +101,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       <div className="form-row-2">
         <div className="field">
-          <label htmlFor="wish-recipient">For *</label>
-          <select
-            id="wish-recipient"
-            className="select"
+          <label>For *</label>
+          <MemberSegmentedPicker
             value={recipientId}
-            onChange={(e) => setRecipientId(e.target.value as MemberId)}
-          >
-            <option value="kari">{profiles.kari.name}</option>
-            <option value="emi">{profiles.emi.name}</option>
-          </select>
+            onChange={setRecipientId}
+            ariaLabel="Wishlist recipient"
+          />
         </div>
 
         <div className="field">

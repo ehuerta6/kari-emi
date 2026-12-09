@@ -16,6 +16,11 @@ export { TagsManagerModal } from './modals/TagsManagerModal';
 interface EntityFormModalProps {
   editor: EditorState;
   onSwitchEditor?: (next: EditorState) => void;
+  onToast?: (
+    message: string,
+    onUndo?: () => Promise<boolean>,
+    action?: { label: string; onClick: () => void }
+  ) => void;
   onClose: () => void;
 }
 
@@ -30,6 +35,7 @@ const MODAL_TITLES: Record<ContentType, { create: string; edit: string }> = {
 export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   editor,
   onSwitchEditor,
+  onToast,
   onClose,
 }) => {
   const { getSubjectTypeLabel } = useStore();
@@ -97,6 +103,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
               ? (existingReview) => onSwitchEditor({ kind: 'review', existing: existingReview })
               : undefined
           }
+          onToast={onToast}
           onClose={onClose}
         />
       )}

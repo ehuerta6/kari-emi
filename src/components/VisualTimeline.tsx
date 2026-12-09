@@ -30,6 +30,7 @@ import { getLocationHref } from '../utils/links';
 import { inferEventReviewContext } from '../utils/outingFlow';
 import { getPlaceLocations, isMovieSubject } from '../utils/subjects';
 import { formatTitleWithYear } from '../lib/tmdb';
+import { MemberAvatar } from './MemberAvatar';
 import { MoviePoster } from './MoviePoster';
 import { PhotoStrip } from './PhotoStrip';
 import type { EditorState } from './EntityFormModal';
@@ -269,7 +270,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                         {nodeDay}
                         {nodeTime ? ` · ${nodeTime}` : ''}
                       </span>
-                      <span className="status-badge done mr-auto max-[700px]:hidden">Memory</span>
+                      <span className="status-badge done mr-auto">Memory</span>
                       <div className="card-actions reveal-actions">
                         <button
                           type="button"
@@ -363,15 +364,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                           >
                             <div className="min-w-0 flex-1">
                               <span className="inline-flex items-center gap-1.5 align-middle">
-                                <span className={`sbs-avatar-dot ${rev.authorId}`} aria-hidden="true">
-                                  {profiles[rev.authorId].name.charAt(0).toUpperCase()}
-                                </span>
+                                <MemberAvatar profile={profiles[rev.authorId]} size="xs" />
                                 <span className="font-semibold text-ink">
                                   {profiles[rev.authorId].name}
                                 </span>
                               </span>
                               {rev.rating !== undefined && (
-                                <span className="ml-1.5 font-semibold text-brown">
+                                <span className={`ml-1.5 movie-rating-pill !py-0 !px-1.5 !text-[0.72rem] member-rating-pill-${rev.authorId}`}>
                                   {rev.rating}★
                                 </span>
                               )}
@@ -430,7 +429,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                   <article className={`content-card vtimeline-card vtimeline-card-subject vtimeline-card-${side}`}>
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">{nodeDay}</span>
-                      <span className="type-pill mr-auto max-[700px]:hidden">
+                      <span className="type-pill mr-auto">
                         {getSubjectTypeLabel(sub.kind)}
                       </span>
                       <div className="card-actions reveal-actions">
@@ -523,10 +522,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                           </button>
                         )}
                         {linkedReviews.map((rev) => (
-                          <span key={rev.id} className="entity-link-pill">
-                            <Star size={11} />
-                            {profiles[rev.authorId].name}
-                            {rev.rating ? ` (${rev.rating}★)` : ''}
+                          <span key={rev.id} className={`movie-rating-pill member-rating-pill-${rev.authorId}`}>
+                            <MemberAvatar profile={profiles[rev.authorId]} size="xs" />
+                            <span>{profiles[rev.authorId].name}</span>
+                            {rev.rating !== undefined ? <span>{rev.rating}★</span> : null}
                           </span>
                         ))}
                       </div>
@@ -559,11 +558,17 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 nodeDay = formatTimelineNodeDate(rev.date);
 
                 cardElement = (
-                  <article className={`content-card vtimeline-card vtimeline-card-review vtimeline-card-${side}`}>
+                  <article
+                    className={`content-card vtimeline-card vtimeline-card-review vtimeline-card-${side}`}
+                    style={{ borderLeftColor: `var(--member-${rev.authorId}-ink)` }}
+                  >
                     <div className="vtimeline-card-top">
                       <span className="vtimeline-mobile-date">{nodeDay}</span>
-                      <span className="status-badge mr-auto max-[700px]:hidden">
-                        {profiles[rev.authorId].name}&apos;s review
+                      <span className="inline-flex items-center gap-1.5 mr-auto">
+                        <MemberAvatar profile={profiles[rev.authorId]} size="xs" />
+                        <span className="status-badge">
+                          {profiles[rev.authorId].name}&apos;s review
+                        </span>
                       </span>
                       <div className="card-actions reveal-actions">
                         <button
@@ -611,7 +616,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                             )}
                           </h3>
                           {rev.rating !== undefined && (
-                            <span className="status-badge done">{rev.rating.toFixed(1)} ★</span>
+                            <span className={`movie-rating-pill member-rating-pill-${rev.authorId}`}>
+                              {rev.rating.toFixed(1)} ★
+                            </span>
                           )}
                         </div>
 

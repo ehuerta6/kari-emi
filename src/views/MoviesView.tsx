@@ -21,6 +21,7 @@ import { formatCalendarDate } from '../utils/dates';
 import { computeSubjectRatingSummary, type MovieSortMode } from '../utils/catalogSort';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { MoviePoster } from '../components/MoviePoster';
+import { MemberAvatar } from '../components/MemberAvatar';
 import type { EditorState } from '../components/EntityFormModal';
 
 export type MovieTryFilter = 'all' | 'want_to_try' | 'tried';
@@ -283,19 +284,15 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                     {(summary.kariRating !== undefined || summary.emiRating !== undefined) && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         {summary.kariRating !== undefined && (
-                          <span className="movie-rating-pill">
-                            <span className="sbs-avatar-dot kari !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
-                              {profiles.kari.name.charAt(0).toUpperCase()}
-                            </span>
+                          <span className="movie-rating-pill member-rating-pill-kari">
+                            <MemberAvatar profile={profiles.kari} size="xs" />
                             <span className="sr-only">{profiles.kari.name} rated </span>
                             {summary.kariRating}★
                           </span>
                         )}
                         {summary.emiRating !== undefined && (
-                          <span className="movie-rating-pill">
-                            <span className="sbs-avatar-dot emi !w-4 !h-4 !text-[0.6rem]" aria-hidden="true">
-                              {profiles.emi.name.charAt(0).toUpperCase()}
-                            </span>
+                          <span className="movie-rating-pill member-rating-pill-emi">
+                            <MemberAvatar profile={profiles.emi} size="xs" />
                             <span className="sr-only">{profiles.emi.name} rated </span>
                             {summary.emiRating}★
                           </span>
@@ -326,21 +323,12 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                           })
                         }
                       >
-                        <Star size={12} />
-                        {summary.reviewCount > 0 ? 'Add review' : 'Review'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() =>
-                          onOpenEditor({
-                            kind: 'outing',
-                            defaultSubjectId: movie.id,
-                          })
-                        }
-                      >
-                        <Check size={12} />
-                        {isWatchlist ? 'Log as watched' : 'Log rewatch'}
+                        {isWatchlist ? <Check size={12} /> : <Star size={12} />}
+                        {isWatchlist
+                          ? 'Mark watched'
+                          : summary.reviewCount > 0
+                            ? 'Add review'
+                            : 'Rate'}
                       </button>
                     </div>
                   </div>

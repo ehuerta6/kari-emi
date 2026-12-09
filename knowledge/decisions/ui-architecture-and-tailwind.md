@@ -1,8 +1,8 @@
 # Decision: UI architecture and Tailwind CSS v4 design system
 
 - **Status:** Approved and implemented.
-- **Date:** 2026-12-06
-- **Approval source:** User-requested UI/UX iterations, side-by-side review layout, dedicated visual timeline, Tailwind migration, and UX polish pass.
+- **Date:** 2026-12-09 (updated from 2026-12-06)
+- **Approval source:** User-requested UI/UX iterations, global member identity, review-linking & SOLID detail refactor, and user-flow simplification pass.
 
 ## Context
 
@@ -10,13 +10,14 @@ Early single-column card stacks created excessive vertical scrolling, hid wishli
 
 ## Decision
 
-- **Navigation & layout:** Four primary tabs (`Home`, `Timeline`, `Places & Things`, `Kari & Emi`) synced to URL hash routing (`window.location.hash`) for native browser Back/Forward support, plus a 4-tab mobile bottom bar. No footer.
-- **Home bento:** Two-column desktop layout pairing compact `Upcoming plans` (with inline quick-add) on the left and `Reviews · Side by side` on the right.
-- **Side-by-side reviews:** Individual takes for Kari and Emi appear side by side per subject with `All`, `Both`, `Missing mine`, and `Waiting` filters, plus non-numeric consensus cues (`Both loved it`, `Split take`) while strictly preserving no combined couple rating.
+- **Navigation & layout:** Five primary content tabs (`Home`, `Timeline`, `Places`, `Movies`, `Reviews`) synced to entity-scoped URL hash routing (`#/places/:id`, `#/movies/:id`, `#/menu-items/:id`, `#/items/:id`), a streamlined 4-item `+ Add` menu (`Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), and the `Kari & Emi` profile pill (`Manage` is tucked inside Profiles on desktop and the account menu on mobile). No footer.
+- **Home bento:** Two-column desktop layout with a top quick-capture bar (`Someday / Today / Tomorrow` + custom date) above `Plans` and `Ideas` on the left, and `Latest reviews` on the right.
+- **Side-by-side reviews & smart linking:** Individual takes appear side by side per subject with single-row category chips, a 1-tap `Missing mine` pill, and a compact comparison `<select>`. Non-numeric consensus cues (`Both loved it`, `Split take`) preserve no combined couple rating, while `reviewLinking.ts` reconciles legacy unlinked reviews with exact catalog matches.
+- **SOLID per-entity detail views:** `SubjectDetailView` dispatches to `PlaceDetailView`, `MovieDetailView`, `MenuItemDetailView`, and `GenericItemDetailView`, hiding empty optional sections in favor of compact inline footer actions.
+- **Global member identity:** `getGlobalMemberVars(profiles)` injects `--member-kari-*` and `--member-emi-*` CSS custom properties across `.app-shell`. `MemberAvatar` and `MemberSegmentedPicker` surface each member's custom color and avatar consistently across all views and forms.
 - **Dedicated visual timeline:** Centered spine with Month + Year flags, month jump bar, alternating left/right white pointer cards, opposite-side day/time labels, and a compact *"Memory throwback"* resurfacing strip.
-- **Profiles & live identity:** Side-by-side columns with both `Wishlist` (with clickable external links) and `Preferences` always visible, `You` badge, and `Edit profile` modal. All UI surfaces read live `profiles` state rather than static member constants.
-- **UX polish & accessibility:** Actionable/celebratory empty states with `aria-live="polite"`, per-tab filter reset on tab switch, `/` search shortcut, `Cmd/Ctrl + Enter` modal submit, `Esc` modal close, date quick-picks (`Today`, `Tomorrow`, `This weekend`), and `44×44 px` touch targets under `@media (pointer: coarse)`.
-- **Styling & modular modals:** All custom stylesheet rules were replaced with Tailwind CSS v4 (`@tailwindcss/vite` + `@theme` tokens in `src/styles/index.css`) preserving the cozy dusty-blue (`#46698a`), warm cocoa-brown (`#80614c`), mist-gray (`#ebedf0`), and fixed white (`#ffffff`) card palette. Forms were split into focused modules under `src/components/modals/` sharing a single `Modal` wrapper.
+- **UX polish & accessibility:** Actionable/celebratory empty states with `aria-live="polite"`, per-tab filter reset on tab switch, `/` search shortcut, `Cmd/Ctrl + K` global search (navigating memories to Timeline and linked reviews to detail pages), `Cmd/Ctrl + Enter` modal submit, `Esc` modal close, and `44×44 px` touch targets under `@media (pointer: coarse)`.
+- **Styling & modular modals:** Tailwind CSS v4 (`@tailwindcss/vite`) combined with semantic theme tokens (`src/styles/tokens.css`) and shared component styles (`src/styles/components.css`). Forms live under `src/components/modals/` sharing a single `Modal` wrapper and `MemberSegmentedPicker`.
 
 ## Consequences
 

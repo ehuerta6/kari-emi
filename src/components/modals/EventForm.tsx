@@ -91,7 +91,7 @@ export const EventForm: React.FC<EventFormProps> = ({
       return;
     }
     if (isDateRequired && !date) {
-      setError('Completed events need a date so they appear on the Timeline.');
+      setError('Memories need a date so they appear on the Timeline.');
       return;
     }
     const cleanTime = time.trim();
@@ -144,27 +144,29 @@ export const EventForm: React.FC<EventFormProps> = ({
         }
       }}
     >
-      <div className="field">
-        <label>Type</label>
-        <div className="segmented w-fit" role="group" aria-label="Event type">
-          <button
-            type="button"
-            className={`segmented-btn ${status === 'pending' ? 'active' : ''}`}
-            aria-pressed={status === 'pending'}
-            onClick={() => handleStatusChange('pending')}
-          >
-            Plan / Idea
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${status === 'done' ? 'active' : ''}`}
-            aria-pressed={status === 'done'}
-            onClick={() => handleStatusChange('done')}
-          >
-            Past event
-          </button>
+      {existing && (
+        <div className="field">
+          <label>Type</label>
+          <div className="segmented w-fit" role="group" aria-label="Event type">
+            <button
+              type="button"
+              className={`segmented-btn ${status === 'pending' ? 'active' : ''}`}
+              aria-pressed={status === 'pending'}
+              onClick={() => handleStatusChange('pending')}
+            >
+              Plan / Idea
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${status === 'done' ? 'active' : ''}`}
+              aria-pressed={status === 'done'}
+              onClick={() => handleStatusChange('done')}
+            >
+              Memory
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="field">
         <label htmlFor="evt-title">Title *</label>
@@ -303,7 +305,7 @@ export const EventForm: React.FC<EventFormProps> = ({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {existing ? 'Save changes' : status === 'done' ? 'Save event' : date ? 'Save plan' : 'Save idea'}
+            {existing ? 'Save changes' : status === 'done' ? 'Save memory' : date ? 'Save plan' : 'Save idea'}
           </button>
         </div>
       </div>

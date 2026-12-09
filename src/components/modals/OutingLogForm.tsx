@@ -16,6 +16,7 @@ import {
 } from '../../utils/outingFlow';
 import { isMovieSubject } from '../../utils/subjects';
 import { HalfStarPicker } from '../HalfStarRating';
+import { MemberAvatar } from '../MemberAvatar';
 import { MoviePoster } from '../MoviePoster';
 import { PendingPhotoPicker } from '../PhotoStrip';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
@@ -296,28 +297,27 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
                 aria-label={profiles[id].name + "'s review"}
                 className="min-w-0 rounded-xl border border-border bg-surface-tint/30 p-2.5 flex flex-col gap-2"
               >
-                <span className="text-[0.84rem] font-semibold text-ink">{profiles[id].name}</span>
+                <span className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold text-ink">
+                  <MemberAvatar profile={profiles[id]} size="xs" />
+                  <span>{profiles[id].name}</span>
+                </span>
                 <HalfStarPicker
                   value={reviews[id].rating}
                   onChange={(rating) => setReviews((previous) => ({
                     ...previous, [id]: { ...previous[id], rating },
                   }))}
                 />
-                <details>
-                  <summary className="cursor-pointer text-[0.8rem] text-ink-muted">
-                    {reviews[id].text.trim() ? 'Review note' : 'Add note'}
-                  </summary>
-                  <textarea
-                    rows={2}
-                    className="textarea mt-1 !min-h-[58px] text-[0.83rem]"
-                    value={reviews[id].text}
-                    onChange={(event) => {
-                      const text = event.target.value;
-                      setReviews((previous) => ({ ...previous, [id]: { ...previous[id], text } }));
-                    }}
-                    aria-label={profiles[id].name + "'s review note"}
-                  />
-                </details>
+                <textarea
+                  rows={2}
+                  className="textarea !min-h-[58px] text-[0.83rem]"
+                  value={reviews[id].text}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    setReviews((previous) => ({ ...previous, [id]: { ...previous[id], text } }));
+                  }}
+                  placeholder={`${profiles[id].name}'s thoughts (optional)...`}
+                  aria-label={profiles[id].name + "'s review note"}
+                />
               </div>
             ))}
           </div>

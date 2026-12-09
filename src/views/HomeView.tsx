@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
-  CalendarRange,
   Check,
   Dices,
   MapPin,
@@ -15,8 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import type { EventRecord, MemberId, MemberProfile, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
-import { formatEventDateTime, getTodayLocalDate } from '../utils/dates';
+import { formatEventDateTime, getOffsetLocalDate, getTodayLocalDate } from '../utils/dates';
 import { splitPendingEvents } from '../utils/subjects';
+import { MemberAvatar } from '../components/MemberAvatar';
 import { SideBySideReviews } from '../components/SideBySideReviews';
 import type { EditorState } from '../components/EntityFormModal';
 
@@ -28,6 +28,7 @@ interface DeletePrompt {
 }
 
 interface HomeViewProps {
+  currentMember: MemberProfile;
   currentMemberName: string;
   pendingEvents: EventRecord[];
   filteredReviews: ReviewRecord[];
@@ -40,8 +41,10 @@ interface HomeViewProps {
   searchQuery: string;
   hasActiveFilters: boolean;
   quickPlanTitle: string;
+  quickPlanDate: string;
   addingPlan: boolean;
   onQuickPlanTitleChange: (value: string) => void;
+  onQuickPlanDateChange: (value: string) => void;
   onQuickAddPlan: (e: React.FormEvent) => void;
   onScheduleIdea: (ev: EventRecord, date: string) => Promise<boolean>;
   onCompletePlan: (ev: EventRecord) => Promise<void>;
@@ -59,6 +62,7 @@ interface HomeViewProps {
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
+  currentMember,
   currentMemberName,
   pendingEvents,
   filteredReviews,
@@ -71,8 +75,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   searchQuery,
   hasActiveFilters,
   quickPlanTitle,
+  quickPlanDate,
   addingPlan,
   onQuickPlanTitleChange,
+  onQuickPlanDateChange,
   onQuickAddPlan,
   onScheduleIdea,
   onCompletePlan,
@@ -268,6 +274,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div key="home" className="tab-panel-enter">
       <div className="compact-page-bar">
         <div className="compact-page-title-wrap">
+          <MemberAvatar profile={currentMember} size="md" />
           <h1 className="page-title">Hey, {currentMemberName}</h1>
         </div>
 
@@ -279,14 +286,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           >
             <Dices size={13} />
             Pick an idea
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'outing' })}
-          >
-            <CalendarRange size={13} />
-            Log memory
           </button>
           <button
             type="button"
@@ -302,8 +301,70 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {toolbar}
 
       <div className="home-two-col">
-        {/* Left Column: Scheduled Plans first, then Ideas below */}
+        {/* Left Column: Quick capture + Scheduled Plans + Ideas */}
         <div className="home-col-plans">
+          <form className="flex flex-col gap-2 mb-5" onSubmit={onQuickAddPlan}>
+            <div className="quick-add-form !mb-0">
+              <input
+                type="text"
+                className="quick-add-input"
+                value={quickPlanTitle}
+                onChange={(e) => onQuickPlanTitleChange(e.target.value)}
+                placeholder="Add a plan or someday idea..."
+                aria-label="Quick add plan or idea"
+                disabled={addingPlan}
+              />
+              {quickPlanTitle.trim() && (
+                <button type="submit" className="btn btn-primary btn-sm" disabled={addingPlan}>
+                  {quickPlanDate ? 'Schedule' : 'Add'}
+                </button>
+              )}
+            </div>
+            {(quickPlanTitle.trim() || quickPlanDate) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Quick date">
+                {(() => {
+                  const today = getTodayLocalDate();
+                  const tomorrow = getOffsetLocalDate(1);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        className={`tag-chip ${!quickPlanDate ? 'active' : ''}`}
+                        aria-pressed={!quickPlanDate}
+                        onClick={() => onQuickPlanDateChange('')}
+                      >
+                        Someday
+                      </button>
+                      <button
+                        type="button"
+                        className={`tag-chip ${quickPlanDate === today ? 'active' : ''}`}
+                        aria-pressed={quickPlanDate === today}
+                        onClick={() => onQuickPlanDateChange(today)}
+                      >
+                        Today
+                      </button>
+                      <button
+                        type="button"
+                        className={`tag-chip ${quickPlanDate === tomorrow ? 'active' : ''}`}
+                        aria-pressed={quickPlanDate === tomorrow}
+                        onClick={() => onQuickPlanDateChange(tomorrow)}
+                      >
+                        Tomorrow
+                      </button>
+                      <input
+                        type="date"
+                        className="input !w-auto !py-0.5 !px-2 !min-h-[26px] text-[0.76rem]"
+                        value={quickPlanDate}
+                        onChange={(e) => onQuickPlanDateChange(e.target.value)}
+                        aria-label="Pick a custom date"
+                      />
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+          </form>
+
           <section aria-label="Scheduled plans">
             <div className="section-header">
               <h2 className="section-title">
@@ -326,7 +387,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     ? `Nothing matched “${searchQuery.trim()}”.`
                     : hasActiveFilters
                       ? 'No plans or ideas match this tag.'
-                      : 'Nothing on the calendar right now. Add a plan or log a memory.'}
+                      : 'Nothing on the calendar right now. Type above to add a plan or idea.'}
                 </p>
                 <div className="empty-state-actions">
                   {hasActiveFilters && (
@@ -359,7 +420,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             ) : scheduledPlans.length === 0 ? (
               <div className="empty-state" aria-live="polite">
-                <p>No scheduled dates yet. Pick a date on an idea below or add a new plan.</p>
+                <p>No scheduled dates yet. Type above with a date, or set a date on an idea below.</p>
               </div>
             ) : (
               <div className="compact-list">
@@ -375,23 +436,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <span className="section-count">{ideaEvents.length}</span>
               </h2>
             </div>
-
-            <form className="quick-add-form" onSubmit={onQuickAddPlan}>
-              <input
-                type="text"
-                className="quick-add-input"
-                value={quickPlanTitle}
-                onChange={(e) => onQuickPlanTitleChange(e.target.value)}
-                placeholder="Jot down an idea for someday..."
-                aria-label="Quick add someday idea"
-                disabled={addingPlan}
-              />
-              {quickPlanTitle.trim() && (
-                <button type="submit" className="btn btn-primary btn-sm" disabled={addingPlan}>
-                  Add
-                </button>
-              )}
-            </form>
 
             {ideaEvents.length === 0 ? (
               pendingEvents.length > 0 ? (

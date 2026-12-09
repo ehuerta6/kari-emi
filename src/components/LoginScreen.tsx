@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Lock, Mail, ArrowRight, KeyRound, Coffee } from 'lucide-react';
 import { useStore } from '../data/store';
+import { MemberAvatar } from './MemberAvatar';
 
 export const LoginScreen: React.FC = () => {
   const {
+    profiles,
     login,
     quickLogin,
     requestPasswordReset,
@@ -80,11 +82,9 @@ export const LoginScreen: React.FC = () => {
                 onClick={() => quickLogin('kari')}
                 data-testid="quick-login-kari"
               >
-                <span className="avatar-monogram kari !w-9 !h-9 !text-[0.95rem]" aria-hidden="true">
-                  K
-                </span>
+                <MemberAvatar profile={profiles.kari} size="lg" />
                 <div>
-                  <strong>Enter as Kari</strong>
+                  <strong>Enter as {profiles.kari.name}</strong>
                   <span>Local demo</span>
                 </div>
               </button>
@@ -94,11 +94,9 @@ export const LoginScreen: React.FC = () => {
                 onClick={() => quickLogin('emi')}
                 data-testid="quick-login-emi"
               >
-                <span className="avatar-monogram !w-9 !h-9 !text-[0.95rem]" aria-hidden="true">
-                  E
-                </span>
+                <MemberAvatar profile={profiles.emi} size="lg" />
                 <div>
-                  <strong>Enter as Emi</strong>
+                  <strong>Enter as {profiles.emi.name}</strong>
                   <span>Local demo</span>
                 </div>
               </button>

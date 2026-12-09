@@ -139,25 +139,33 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
           ))}
         </div>
 
-        <div className="segmented segmented-compact" role="group" aria-label="Filter reviews by comparison">
-          {(
-            [
-              ['all', 'Everyone', compareCounts.all],
-              ['both', 'Both reviewed', compareCounts.both],
-              ['missing_mine', 'Missing mine', compareCounts.missing_mine],
-              ['waiting', 'Waiting', compareCounts.waiting],
-            ] as const
-          ).map(([key, label, count]) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {(compareCounts.missing_mine > 0 || reviewCompareFilter === 'missing_mine') && (
             <button
-              key={key}
               type="button"
-              className={`segmented-btn ${reviewCompareFilter === key ? 'active' : ''}`}
-              aria-pressed={reviewCompareFilter === key}
-              onClick={() => onReviewCompareFilterChange(key)}
+              className={`tag-chip ${reviewCompareFilter === 'missing_mine' ? 'active' : ''}`}
+              aria-pressed={reviewCompareFilter === 'missing_mine'}
+              onClick={() =>
+                onReviewCompareFilterChange(
+                  reviewCompareFilter === 'missing_mine' ? 'all' : 'missing_mine'
+                )
+              }
             >
-              {label} ({count})
+              <Star size={11} aria-hidden="true" />
+              Missing mine ({compareCounts.missing_mine})
             </button>
-          ))}
+          )}
+          <select
+            className="select compact-select"
+            aria-label="Filter reviews by comparison"
+            value={reviewCompareFilter}
+            onChange={(e) => onReviewCompareFilterChange(e.target.value as ReviewCompareFilter)}
+          >
+            <option value="all">Everyone ({compareCounts.all})</option>
+            <option value="both">Both reviewed ({compareCounts.both})</option>
+            <option value="missing_mine">Missing mine ({compareCounts.missing_mine})</option>
+            <option value="waiting">Waiting ({compareCounts.waiting})</option>
+          </select>
         </div>
       </div>
 

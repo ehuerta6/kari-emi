@@ -1,7 +1,7 @@
 # Kari + Emi — Technical Architecture
 
 - **Status:** Architecture for the two-person MVP. The feature branch includes the React app, Supabase integration, schema, and Vercel workflow. Hosted setup and verification are pending. Product and major stack choices are approved. Reversible defaults marked as proposed remain open.
-- **Last updated:** 2026-12-06.
+- **Last updated:** 2026-12-09.
 
 ## Architecture
 
@@ -55,9 +55,19 @@ Every user-facing content card has an editable calendar date defaulting to the c
 - Supabase Free may pause a project after about a week of insufficient database activity. A paused project is unavailable until resumed in the Supabase dashboard. The user accepts this tradeoff; no paid plan is approved.
 - Card writes and their tag updates run in one PostgreSQL transaction. Deleting a card removes its tag associations and clears optional links from other cards.
 
-## Photo attachments after the MVP
+## Photo attachments, caching & data maintenance
 
-Events and subjects can hold up to three images in a private Supabase Storage bucket. PostgreSQL records each attachment before upload and queues object cleanup when an attachment or its card is deleted. The app retries queued cleanup after sign-in, a refresh, or the next deletion. Shared cards refresh when the app returns to view or reconnects.
+- **Client-side photo compression (`src/lib/storage.ts`):** Uploaded avatars and entity photos (up to 3 per card in a private Supabase Storage bucket) are resized and compressed via HTML5 Canvas (`max 1600px`, JPEG quality `0.82`, skipping GIFs and falling back if the compressed result is larger) before upload. PostgreSQL records each attachment before upload and queues object cleanup on deletion.
+- **Session caching & memoization (`src/lib/tmdb.ts`, `src/data/store.tsx`, `src/App.tsx`):** TMDB title searches use an in-memory 60-entry / 10-minute TTL cache. Signed Supabase Storage URLs are cached in memory for 40 minutes across reloads and cleared on sign-out. `StoreContext.Provider` value and derived view collections in `App.tsx` are memoized with `useMemo`.
+- **Atomic duplicate merge & JSON backup (`src/utils/duplicateMerge.ts`, `src/utils/exportBackup.ts`, `supabase/migrations/20261209000000_merge_duplicate_subjects.sql`):** `public.merge_duplicate_subjects(p_keep_id, p_drop_id)` runs atomically (`security invoker`, `set search_path = ''`, granted to `authenticated`) to repoint reviews, preferences, events, and child menu items, merge tags and non-duplicate locations, fill missing metadata, and delete the duplicate record. `exportBackup.ts` builds a portable JSON backup stripping transient signed URLs.
+
+## Frontend modularity & routing conventions
+
+- **App shell, hooks & form subcomponents:** `App.tsx` delegates theme persistence (`src/hooks/useTheme.ts`), toast notifications (`src/hooks/useToast.ts`), and accessible header menus (`src/components/AppHeader.tsx`), while `SubjectForm.tsx` delegates TMDB title search (`src/components/modals/TmdbTitleSearchField.tsx`) and multi-location editing (`src/components/modals/PlaceLocationsEditor.tsx`).
+- **Per-entity detail views (`src/components/details/`):** `SubjectDetailView` acts as a thin dispatcher delegating to `PlaceDetailView`, `MovieDetailView`, `MenuItemDetailView`, and `GenericItemDetailView`, sharing common primitives (`DetailHeaderBanner`, `DetailReviewsSection`, `DetailPreferencesSection`, `DetailEventsSection`, `useSubjectDetailData`) from `DetailShared.tsx`.
+- **Entity-scoped hash routing (`src/utils/hashRoute.ts`):** Routes map each entity kind to its own URL namespace (`#/places/:id`, `#/movies/:id`, `#/menu-items/:id`, `#/items/:id`). Deep links using legacy routes (such as `#/places/<menuItemId>`) are reconciled via `history.replaceState` to the canonical route.
+- **Review-to-catalog linking (`src/utils/reviewLinking.ts`):** Centralizes normalized name matching, parent-place context resolution, exact-match lookup, and unambiguous grouping keys so duplicate unlinked reviews reconcile safely without merging identically named items from different venues.
+- **Global member theming (`src/utils/profileTheme.ts`, `src/components/MemberAvatar.tsx`, `src/components/modals/MemberSegmentedPicker.tsx`):** `getGlobalMemberVars(profiles)` injects `--member-kari-*` and `--member-emi-*` CSS custom properties on `.app-shell`, allowing avatars, review borders, pills, and segmented pickers to reflect live profile customization everywhere without duplicating style logic.
 
 ## Implementation verification
 
