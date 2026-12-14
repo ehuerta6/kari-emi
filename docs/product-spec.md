@@ -97,7 +97,8 @@ The product includes:
 
 ### Navigation, detail pages, and search
 
-- Primary navigation has 5 content tabs (`Home`, `Timeline`, `Places`, `Movies`, `Reviews`), a 4-action `+ Add` menu (`Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), theme toggle, and the `Kari & Emi` profile pill. Tab switches are instant (no artificial transition skeleton delay).
+- Primary navigation has 6 content tabs (`Home`, `Timeline`, `Photos`, `Places`, `Movies`, `Reviews`), a 4-action `+ Add` menu (`Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), theme toggle, and the `Kari & Emi` profile pill. Tab switches are instant (no artificial transition skeleton delay).
+- **Photos** (`#/photos`) is a month calendar album of event photos. Each day with photos shows its first photo as a tile with the day number and a count when there are more. It opens on the newest month with photos and offers previous/next, `Today`, and a jump-to-month menu. Tapping a day opens a sheet with that day's photos grouped by memory, an `Open memory` link to the Timeline, and earlier/later navigation. It reads existing event photos only; catalog-item photos are not shown.
 - Reviews filters sit in a single compact row: category chips on the left, plus a 1-tap `Missing mine` pill and compact comparison `<select>` on the right.
 - Places cards include a 1-click **Maps** button (opening the primary saved location directly in Google Maps) and an automatic area/zone filter chip row whenever two or more distinct branch labels exist.
 - Profiles include 1-line inline quick-add bars at the top of both **Likes & Cheat Sheet** and **Wishlist** so notes and gift ideas can be added with Enter without opening the full modal.
@@ -166,7 +167,7 @@ The approved stack and proposed technical defaults are described in the [Technic
 
 ## Verification
 
-Verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; photo upload, access, deletion, backup, and merge behavior; and responsive use of the five named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify complete hosted journeys in the deployed environment.
+Verify each content type's CRUD; event state transitions; date editing and timezone display; review/subject/event links; wishlist acquisition; profile views; photo upload, access, deletion, backup, and merge behavior; and responsive use of the six named views. Verify database access for both members, anonymous sessions, and a third authenticated account. The repository includes application unit tests and local database checks. Verify complete hosted journeys in the deployed environment.
 
 ## Open decisions
 
