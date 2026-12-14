@@ -1287,3 +1287,138 @@
     animation: none;
   }
 }
+
+@layer components {
+  /* ---------- Photo Album Calendar ---------- */
+  .photo-cal {
+    @apply bg-surface border border-border rounded-[20px] shadow-soft p-4 max-w-[760px] mx-auto max-[520px]:p-2.5 max-[520px]:rounded-[16px];
+  }
+
+  .photo-cal-header {
+    @apply flex items-center justify-between gap-2 flex-wrap mb-3 px-1;
+  }
+
+  .photo-cal-title {
+    @apply font-display m-0 text-[1.35rem] font-semibold text-ink;
+  }
+
+  .photo-cal-controls {
+    @apply flex items-center gap-1.5;
+  }
+
+  .photo-cal-jump {
+    @apply h-8 rounded-[10px] border border-border bg-surface-tint px-2 text-[0.8rem] text-ink-secondary;
+  }
+
+  .photo-cal-weekdays,
+  .photo-cal-grid {
+    @apply grid grid-cols-7 gap-2 max-[520px]:gap-1;
+  }
+
+  .photo-cal-weekdays {
+    @apply mb-1.5 text-center text-[0.72rem] font-semibold uppercase tracking-[0.06em] text-ink-muted;
+  }
+
+  .photo-cal-day,
+  .photo-cal-blank {
+    @apply relative aspect-[3/4] rounded-[12px] max-[520px]:rounded-[9px];
+  }
+
+  .photo-cal-day {
+    @apply flex items-center justify-center overflow-hidden border-0 p-0 bg-transparent text-ink-muted;
+  }
+
+  .photo-cal-day.is-future:not(.has-photo) {
+    @apply opacity-45;
+  }
+
+  .photo-cal-num {
+    @apply relative z-[1] font-display text-[1.15rem] font-medium max-[520px]:text-[0.95rem];
+  }
+
+  .photo-cal-day.has-photo {
+    @apply bg-surface-tint text-white shadow-soft transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-float;
+  }
+
+  .photo-cal-day.has-photo img {
+    @apply absolute inset-0 w-full h-full object-cover;
+  }
+
+  .photo-cal-day.has-photo::after {
+    content: '';
+    @apply absolute inset-0 bg-linear-to-b from-black/10 via-black/25 to-black/45;
+  }
+
+  .photo-cal-day.has-photo .photo-cal-num {
+    @apply font-semibold text-[1.35rem] max-[520px]:text-[1.05rem];
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  }
+
+  .photo-cal-day.is-today {
+    @apply ring-2 ring-blue ring-offset-2 ring-offset-surface text-blue font-semibold;
+  }
+
+  .photo-cal-day.is-today.has-photo {
+    @apply text-white;
+  }
+
+  .photo-cal-count {
+    @apply absolute z-[1] top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-black/55 text-white text-[0.65rem] font-bold leading-[18px] text-center;
+  }
+
+  .photo-cal-missing {
+    @apply absolute inset-0 flex items-center justify-center bg-blue-soft text-blue;
+  }
+
+  .photo-cal-foot {
+    @apply m-0 mt-3 text-center text-[0.8rem] text-ink-muted;
+  }
+
+  /* Day sheet */
+  .photo-day-body {
+    @apply flex flex-col gap-4 max-h-[65vh] overflow-y-auto;
+  }
+
+  .photo-day-group-head {
+    @apply flex items-center justify-between gap-2 mb-2;
+  }
+
+  .photo-day-group-head h3 {
+    @apply font-display m-0 text-[1rem] text-ink;
+  }
+
+  .photo-day-grid {
+    @apply grid grid-cols-3 gap-2 max-[520px]:grid-cols-2;
+  }
+
+  .photo-day-img {
+    @apply relative block aspect-square overflow-hidden rounded-[12px] bg-surface-tint;
+  }
+
+  .photo-day-img img {
+    @apply w-full h-full object-cover transition-transform duration-200;
+  }
+
+  .photo-day-img:hover img {
+    @apply scale-[1.03];
+  }
+
+  .photo-day-open {
+    @apply absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 text-white inline-flex items-center justify-center opacity-0 transition-opacity;
+  }
+
+  .photo-day-img:hover .photo-day-open,
+  .photo-day-img:focus-visible .photo-day-open {
+    @apply opacity-100;
+  }
+
+  .photo-day-nav {
+    @apply flex justify-between gap-2 mt-4 pt-3 border-t border-border;
+  }
+
+  @media (pointer: coarse) {
+    .photo-cal-jump {
+      min-height: 44px;
+    }
+  }
+}
