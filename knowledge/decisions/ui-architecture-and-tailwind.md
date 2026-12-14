@@ -2,7 +2,7 @@
 
 - **Status:** Approved and implemented.
 - **Date:** 2026-12-14 (reconciled from 2026-12-09)
-- **Approval source:** User-requested UI/UX iterations, global member identity, review-linking & SOLID detail refactor, user-flow simplification, the merged [Photos calendar PR #16](https://github.com/ehuerta6/kari-emi/pull/16), and the requested sidebar and appearance redesign in this change.
+- **Approval source:** User-requested UI/UX iterations, global member identity, review-linking & SOLID detail refactor, user-flow simplification, the merged [Photos calendar PR #16](https://github.com/ehuerta6/kari-emi/pull/16), and the requested sidebar and appearance redesign in [PR #18](https://github.com/ehuerta6/kari-emi/pull/18).
 
 ## Context
 
