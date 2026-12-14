@@ -29,6 +29,7 @@ interface OutingLogFormProps {
   defaultSubjectName?: string;
   defaultPlaceId?: string;
   defaultTitle?: string;
+  defaultDate?: string;
   onClose: () => void;
   onSavingChange: (saving: boolean) => void;
 }
@@ -41,6 +42,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   defaultSubjectName,
   defaultPlaceId,
   defaultTitle = '',
+  defaultDate,
   onClose,
   onSavingChange,
 }) => {
@@ -64,7 +66,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   const [draftSubject, setDraftSubject] = useState<OutingSubjectDraft>();
   const [title, setTitle] = useState(defaultTitle);
   const [date, setDate] = useState(
-    (existingEvent ? getEventCalendarDate(existingEvent) : '') || getTodayLocalDate()
+    (existingEvent ? getEventCalendarDate(existingEvent) : '') || defaultDate || getTodayLocalDate()
   );
   const [time, setTime] = useState('');
   const [chosenPlace, setChosenPlace] = useState<{ subjectId: string; subjectName: string }>();

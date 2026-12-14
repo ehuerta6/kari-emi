@@ -14,7 +14,11 @@ import { formatTitleWithYear } from '../lib/tmdb';
 import { isMovieSubject } from '../utils/subjects';
 import { ContentCard } from '../components/ContentCard';
 import { MoviePoster } from '../components/MoviePoster';
-import { SideBySideReviews, type ReviewCompareFilter } from '../components/SideBySideReviews';
+import {
+  SideBySideReviews,
+  type ReviewCompareFilter,
+  type ReviewSortMode,
+} from '../components/SideBySideReviews';
 import type { EditorState } from '../components/EntityFormModal';
 
 export type ReviewCategoryFilter = 'all' | 'food' | 'movies' | 'places' | 'other';
@@ -43,6 +47,8 @@ interface ReviewsViewProps {
   onReviewCategoryFilterChange: (cat: ReviewCategoryFilter) => void;
   reviewCompareFilter: ReviewCompareFilter;
   onReviewCompareFilterChange: (filter: ReviewCompareFilter) => void;
+  reviewSortMode: ReviewSortMode;
+  onReviewSortModeChange: (sort: ReviewSortMode) => void;
   subjectMap: Map<string, SubjectRecord>;
   eventMap: Map<string, EventRecord>;
   profiles: Record<MemberId, MemberProfile>;
@@ -71,6 +77,8 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
   onReviewCategoryFilterChange,
   reviewCompareFilter,
   onReviewCompareFilterChange,
+  reviewSortMode,
+  onReviewSortModeChange,
   subjectMap,
   eventMap,
   profiles,
@@ -124,7 +132,9 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-2.5">
+      {toolbar}
+
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter reviews by category">
           {(Object.keys(REVIEW_CATEGORY_LABELS) as ReviewCategoryFilter[]).map((cat) => (
             <button
@@ -140,21 +150,6 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(compareCounts.missing_mine > 0 || reviewCompareFilter === 'missing_mine') && (
-            <button
-              type="button"
-              className={`tag-chip ${reviewCompareFilter === 'missing_mine' ? 'active' : ''}`}
-              aria-pressed={reviewCompareFilter === 'missing_mine'}
-              onClick={() =>
-                onReviewCompareFilterChange(
-                  reviewCompareFilter === 'missing_mine' ? 'all' : 'missing_mine'
-                )
-              }
-            >
-              <Star size={11} aria-hidden="true" />
-              Missing mine ({compareCounts.missing_mine})
-            </button>
-          )}
           <select
             className="select compact-select"
             aria-label="Filter reviews by comparison"
@@ -166,14 +161,23 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
             <option value="missing_mine">Missing mine ({compareCounts.missing_mine})</option>
             <option value="waiting">Waiting ({compareCounts.waiting})</option>
           </select>
+          <select
+            className="select compact-select"
+            aria-label="Sort reviews"
+            value={reviewSortMode}
+            onChange={(e) => onReviewSortModeChange(e.target.value as ReviewSortMode)}
+          >
+            <option value="recent">Most recent</option>
+            <option value="highest_rated">Highest rated</option>
+            <option value="biggest_split">Biggest split</option>
+          </select>
         </div>
       </div>
-
-      {toolbar}
 
       <SideBySideReviews
         reviews={filteredReviews}
         compareFilter={reviewCompareFilter}
+        sortMode={reviewSortMode}
         subjectMap={subjectMap}
         eventMap={eventMap}
         resolveTags={resolveTags}

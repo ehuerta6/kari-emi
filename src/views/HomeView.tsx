@@ -2,8 +2,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
+  Camera,
   Check,
   Dices,
+  ExternalLink,
   MapPin,
   Pencil,
   Plus,
@@ -14,8 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import type { EventRecord, MemberId, MemberProfile, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
-import { formatEventDateTime, getOffsetLocalDate, getTodayLocalDate } from '../utils/dates';
-import { splitPendingEvents } from '../utils/subjects';
+import {
+  formatEventDateTime,
+  getEventCalendarDate,
+  getOffsetLocalDate,
+  getTodayLocalDate,
+} from '../utils/dates';
+import { getLocationHref } from '../utils/links';
+import { getPlaceLocations, splitPendingEvents } from '../utils/subjects';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { SideBySideReviews } from '../components/SideBySideReviews';
 import type { EditorState } from '../components/EntityFormModal';
@@ -42,9 +50,11 @@ interface HomeViewProps {
   hasActiveFilters: boolean;
   quickPlanTitle: string;
   quickPlanDate: string;
+  quickPlanPlaceId: string;
   addingPlan: boolean;
   onQuickPlanTitleChange: (value: string) => void;
   onQuickPlanDateChange: (value: string) => void;
+  onQuickPlanPlaceIdChange: (value: string) => void;
   onQuickAddPlan: (e: React.FormEvent) => void;
   onScheduleIdea: (ev: EventRecord, date: string) => Promise<boolean>;
   onCompletePlan: (ev: EventRecord) => Promise<void>;
@@ -59,6 +69,18 @@ interface HomeViewProps {
   onNavigateReviews: (openMissingMine?: boolean) => void;
   onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
+}
+
+function getCountdownLabel(dateStr: string, todayStr: string): string | null {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const target = new Date(`${dateStr}T12:00:00`).getTime();
+  const today = new Date(`${todayStr}T12:00:00`).getTime();
+  const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) return 'Overdue';
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Tomorrow';
+  if (diffDays <= 7) return `In ${diffDays} days`;
+  return null;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -76,9 +98,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   hasActiveFilters,
   quickPlanTitle,
   quickPlanDate,
+  quickPlanPlaceId,
   addingPlan,
   onQuickPlanTitleChange,
   onQuickPlanDateChange,
+  onQuickPlanPlaceIdChange,
   onQuickAddPlan,
   onScheduleIdea,
   onCompletePlan,
@@ -99,10 +123,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [pendingEvents]
   );
 
+  const savedPlaces = useMemo(
+    () =>
+      Array.from(subjectMap.values())
+        .filter((s) => s.kind === 'place')
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [subjectMap]
+  );
+
   const [schedulingIdeaId, setSchedulingIdeaId] = useState<string | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const scheduleBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const today = getTodayLocalDate();
+  const nextUpPlan = !hasActiveFilters ? scheduledPlans[0] : undefined;
+  const nextUpPlace = nextUpPlan?.placeId ? subjectMap.get(nextUpPlan.placeId) : undefined;
+  const nextUpMapHref = nextUpPlace
+    ? getPlaceLocations(nextUpPlace)
+        .map((loc) => getLocationHref(loc.address))
+        .find(Boolean)
+    : undefined;
+  const nextUpBadge = nextUpPlan ? getCountdownLabel(getEventCalendarDate(nextUpPlan), today) : null;
 
   const openSchedulePicker = (ev: EventRecord) => {
     setSchedulingIdeaId(ev.id);
@@ -130,6 +172,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const renderEventRow = (ev: EventRecord, isIdea: boolean) => {
     const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
+    const mapHref = place
+      ? getPlaceLocations(place)
+          .map((loc) => getLocationHref(loc.address))
+          .find(Boolean)
+      : undefined;
     const tags = resolveTags(ev.tagIds);
     const isScheduling = isIdea && schedulingIdeaId === ev.id;
 
@@ -153,6 +200,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <MapPin size={11} />
                   {place.name}
                 </button>
+              </>
+            )}
+            {mapHref && !isIdea && (
+              <>
+                <span aria-hidden="true">·</span>
+                <a
+                  href={mapHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-place-link"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={10} />
+                  Maps
+                </a>
               </>
             )}
           </div>
@@ -289,6 +351,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
           <button
             type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'outing' })}
+          >
+            <Camera size={13} />
+            Log memory
+          </button>
+          <button
+            type="button"
             className="btn btn-primary btn-sm"
             onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
           >
@@ -299,6 +369,59 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </div>
 
       {toolbar}
+
+      {nextUpPlan && (
+        <section className="home-up-next-card mb-5" aria-label="Up next">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="type-pill">Up next</span>
+              {nextUpBadge && (
+                <span className="want-to-try-badge">{nextUpBadge}</span>
+              )}
+              <span className="text-[0.8rem] text-ink-muted">
+                {formatEventDateTime(nextUpPlan.date, nextUpPlan.startsAt)}
+              </span>
+            </div>
+            <h2 className="m-0 font-display text-[1.12rem] font-bold text-ink">
+              {nextUpPlan.title}
+            </h2>
+            {nextUpPlace && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.82rem] text-ink-secondary">
+                <button
+                  type="button"
+                  className="inline-place-link"
+                  onClick={() => onOpenSubject(nextUpPlace.id)}
+                >
+                  <MapPin size={12} />
+                  {nextUpPlace.name}
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {nextUpMapHref && (
+              <a
+                href={nextUpMapHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={13} />
+                Open in Maps
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void onCompletePlan(nextUpPlan)}
+            >
+              <Check size={13} />
+              Mark done
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="home-two-col">
         {/* Left Column: Quick capture + Scheduled Plans + Ideas */}
@@ -320,10 +443,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
               )}
             </div>
-            {(quickPlanTitle.trim() || quickPlanDate) && (
-              <div className="flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Quick date">
+            {(quickPlanTitle.trim() || quickPlanDate || quickPlanPlaceId) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-0.5" role="group" aria-label="Quick date and place">
                 {(() => {
-                  const today = getTodayLocalDate();
                   const tomorrow = getOffsetLocalDate(1);
                   return (
                     <>
@@ -358,6 +480,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         onChange={(e) => onQuickPlanDateChange(e.target.value)}
                         aria-label="Pick a custom date"
                       />
+                      {savedPlaces.length > 0 && (
+                        <select
+                          className="select compact-select !min-h-[26px] !py-0.5 text-[0.76rem]"
+                          aria-label="Link a saved place (optional)"
+                          value={quickPlanPlaceId}
+                          onChange={(e) => onQuickPlanPlaceIdChange(e.target.value)}
+                        >
+                          <option value="">No place linked</option>
+                          {savedPlaces.map((place) => (
+                            <option key={place.id} value={place.id}>
+                              {place.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </>
                   );
                 })()}

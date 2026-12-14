@@ -1,9 +1,13 @@
-import type { EventRecord, PhotoRecord } from '../types/domain';
+import type { EventRecord, PhotoRecord, SubjectRecord } from '../types/domain';
 import { getEventCalendarDate } from './dates';
 
 export interface DayPhoto {
   photo: PhotoRecord;
-  event: EventRecord;
+  event?: EventRecord;
+  subject?: SubjectRecord;
+  sourceId: string;
+  sourceType: 'event' | 'subject';
+  sourceTitle: string;
 }
 
 export interface CalendarCell {
@@ -42,22 +46,66 @@ export function compareMonths(a: MonthCursor, b: MonthCursor): number {
   return a.year * 12 + a.month - (b.year * 12 + b.month);
 }
 
-/** Groups every event photo by the event's local calendar date, newest event first within a day. */
-export function groupPhotosByDate(events: EventRecord[]): Map<string, DayPhoto[]> {
+function getLocalDateKeyFromIso(iso: string | undefined): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return toDateKey(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
+/**
+ * Groups every event photo (and optional subject photos) by local calendar date,
+ * newest source first within a day.
+ */
+export function groupPhotosByDate(
+  events: EventRecord[],
+  subjects: SubjectRecord[] = []
+): Map<string, DayPhoto[]> {
   const byDate = new Map<string, DayPhoto[]>();
-  const sorted = [...events].sort((a, b) =>
+  const sortedEvents = [...events].sort((a, b) =>
     (b.startsAt ?? b.createdAt).localeCompare(a.startsAt ?? a.createdAt)
   );
-  for (const event of sorted) {
+  for (const event of sortedEvents) {
     if (!event.photos?.length) continue;
     const date = getEventCalendarDate(event);
     if (!date) continue;
     const list = byDate.get(date) ?? [];
     for (const photo of [...event.photos].sort((a, b) => a.sortOrder - b.sortOrder)) {
-      list.push({ photo, event });
+      list.push({
+        photo,
+        event,
+        sourceId: `event:${event.id}`,
+        sourceType: 'event',
+        sourceTitle: event.title,
+      });
     }
     byDate.set(date, list);
   }
+
+  const sortedSubjects = [...subjects].sort((a, b) =>
+    (b.date ?? b.createdAt).localeCompare(a.date ?? a.createdAt)
+  );
+  for (const subject of sortedSubjects) {
+    if (!subject.photos?.length) continue;
+    for (const photo of [...subject.photos].sort((a, b) => a.sortOrder - b.sortOrder)) {
+      const date =
+        (subject.date && /^\d{4}-\d{2}-\d{2}$/.test(subject.date) ? subject.date : '') ||
+        getLocalDateKeyFromIso(photo.createdAt) ||
+        getLocalDateKeyFromIso(subject.createdAt);
+      if (!date) continue;
+      const list = byDate.get(date) ?? [];
+      list.push({
+        photo,
+        subject,
+        sourceId: `subject:${subject.id}`,
+        sourceType: 'subject',
+        sourceTitle: subject.name,
+      });
+      byDate.set(date, list);
+    }
+  }
+
   return byDate;
 }
 

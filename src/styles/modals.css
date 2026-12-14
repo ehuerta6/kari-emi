@@ -9,7 +9,7 @@
 
   /* ---------- Modals & Forms ---------- */
   .modal-backdrop {
-    @apply fixed inset-0 bg-[#222931]/44 backdrop-blur-[4px] flex items-center justify-center p-4 z-[100] animate-modal-fade;
+    @apply fixed inset-0 bg-black/42 backdrop-blur-[4px] flex items-center justify-center p-4 z-[100] animate-modal-fade;
   }
 
   .modal-panel {
@@ -97,7 +97,7 @@
   }
 
   .seg-btn.active {
-    @apply bg-blue border-blue text-white hover:bg-blue-hover hover:text-white;
+    @apply bg-blue border-blue text-on-accent hover:bg-blue-hover hover:text-on-accent;
   }
 
   .picker-result-card {
@@ -106,7 +106,7 @@
 
   /* ---------- Accessible Bottom Toast with Undo ---------- */
   .cozy-toast {
-    @apply fixed left-1/2 bottom-6 -translate-x-1/2 z-[90] flex items-center gap-3.5 max-w-[calc(100vw-32px)] py-2.5 pr-3.5 pl-[18px] rounded-full bg-ink text-white text-[0.85rem] font-medium shadow-float animate-toast-slide max-[760px]:bottom-[76px];
+    @apply fixed left-1/2 bottom-6 -translate-x-1/2 z-[90] flex items-center gap-3.5 max-w-[calc(100vw-32px)] py-2.5 pr-3.5 pl-[18px] rounded-full bg-ink text-bg text-[0.85rem] font-medium shadow-float animate-toast-slide max-[860px]:bottom-[78px];
   }
 
   .cozy-toast-actions {
@@ -114,10 +114,10 @@
   }
 
   .cozy-toast-undo {
-    @apply border-0 bg-white/16 text-white text-[0.79rem] font-bold px-2.5 py-1 rounded-full hover:bg-white/26;
+    @apply border-0 bg-bg/16 text-bg text-[0.79rem] font-bold px-2.5 py-1 rounded-full hover:bg-bg/26;
   }
 
   .cozy-toast-close {
-    @apply border-0 bg-transparent text-white/70 inline-flex items-center justify-center w-6 h-6 rounded-full hover:text-white hover:bg-white/12;
+    @apply border-0 bg-transparent text-bg/70 inline-flex items-center justify-center w-6 h-6 rounded-full hover:text-bg hover:bg-bg/14;
   }
 }

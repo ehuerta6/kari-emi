@@ -16,6 +16,7 @@ export type EditorState =
       defaultSubjectName?: string;
       defaultPlaceId?: string;
       defaultTitle?: string;
+      defaultDate?: string;
     }
   | {
       kind: 'event';
