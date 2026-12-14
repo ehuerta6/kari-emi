@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type SkeletonTab = 'home' | 'timeline' | 'photos' | 'places' | 'movies' | 'reviews' | 'profiles' | 'manage';
+export type SkeletonTab = 'home' | 'timeline' | 'places' | 'movies' | 'reviews' | 'profiles' | 'manage';
 
 const Bone: React.FC<{ className?: string }> = ({ className = '' }) => (
   <div className={`skeleton-bone ${className}`} aria-hidden="true" />
@@ -365,34 +365,12 @@ export const ReviewsTabSkeleton: React.FC = () => (
   </div>
 );
 
-const PhotosTabSkeleton: React.FC = () => (
-  <div className="space-y-3" aria-hidden="true">
-    <div className="flex items-center justify-between gap-2">
-      <Bone className="h-7 w-28 rounded-md" />
-      <Bone className="h-8 w-28 rounded-full" />
-    </div>
-    <div className="photo-cal">
-      <div className="flex items-center justify-between mb-3">
-        <Bone className="h-6 w-40 rounded" />
-        <Bone className="h-8 w-20 rounded-lg" />
-      </div>
-      <div className="grid grid-cols-7 gap-2">
-        {Array.from({ length: 35 }).map((_, i) => (
-          <Bone key={i} className="aspect-[3/4] rounded-[12px]" />
-        ))}
-      </div>
-    </div>
-  </div>
-);
-
 export const TabSkeleton: React.FC<{ tab: SkeletonTab }> = ({ tab }) => {
   switch (tab) {
     case 'home':
       return <HomeTabSkeleton />;
     case 'timeline':
       return <TimelineTabSkeleton />;
-    case 'photos':
-      return <PhotosTabSkeleton />;
     case 'places':
     case 'movies':
       return <PlacesTabSkeleton />;

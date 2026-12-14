@@ -14,7 +14,6 @@ describe('hashRoute helpers', () => {
     expect(parseHashRoute('#/movies')).toEqual({ tab: 'movies', subjectId: null });
     expect(parseHashRoute('#/Movies/')).toEqual({ tab: 'movies', subjectId: null });
     expect(parseHashRoute('#/places')).toEqual({ tab: 'places', subjectId: null });
-    expect(parseHashRoute('#/photos')).toEqual({ tab: 'photos', subjectId: null });
     expect(parseHashRoute('#/reviews')).toEqual({ tab: 'reviews', subjectId: null });
     expect(parseHashRoute('#/profiles')).toEqual({ tab: 'profiles', subjectId: null });
     expect(parseHashRoute('#/manage')).toEqual({ tab: 'manage', subjectId: null });

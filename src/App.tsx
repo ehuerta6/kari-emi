@@ -3,7 +3,6 @@ import {
   CalendarRange,
   Film,
   Home,
-  Images,
   MapPin,
   Plus,
   Search,
@@ -46,7 +45,6 @@ import { HomeView } from './views/HomeView';
 import { PlacesView, type PlaceTryFilter } from './views/PlacesView';
 import { MoviesView, type MovieTryFilter } from './views/MoviesView';
 import { ReviewsView, type ReviewCategoryFilter } from './views/ReviewsView';
-import { PhotosView } from './views/PhotosView';
 
 const VisualTimeline = lazy(() =>
   import('./components/VisualTimeline').then((m) => ({ default: m.VisualTimeline }))
@@ -930,12 +928,6 @@ export const App: React.FC = () => {
                   onClearFilters={clearFilters}
                 />
               </div>
-            ) : tab === 'photos' ? (
-              <PhotosView
-                events={data.events}
-                onOpenEvent={openTimelineEvent}
-                onLogMemory={() => setEditor({ kind: 'outing' })}
-              />
             ) : tab === 'places' ? (
               <PlacesView
                 places={filteredPlaces}
@@ -1084,7 +1076,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation (6 content tabs) */}
+      {/* Mobile Bottom Navigation (5 clean content tabs) */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
@@ -1103,15 +1095,6 @@ export const App: React.FC = () => {
         >
           <CalendarRange size={18} aria-hidden="true" />
           <span>Timeline</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${tab === 'photos' ? 'active' : ''}`}
-          aria-current={tab === 'photos' ? 'page' : undefined}
-          onClick={() => navigateTo('photos')}
-        >
-          <Images size={18} aria-hidden="true" />
-          <span>Photos</span>
         </button>
         <button
           type="button"

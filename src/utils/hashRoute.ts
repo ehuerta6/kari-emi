@@ -1,4 +1,4 @@
-export type CozyTab = 'home' | 'timeline' | 'photos' | 'places' | 'movies' | 'reviews' | 'profiles' | 'manage';
+export type CozyTab = 'home' | 'timeline' | 'places' | 'movies' | 'reviews' | 'profiles' | 'manage';
 
 function safeDecodeSegment(segment: string): string | null {
   try {
@@ -20,7 +20,6 @@ export function parseHashRoute(hash: string): { tab: CozyTab; subjectId: string 
 
   if (firstSegment === 'home') return { tab: 'home', subjectId: null };
   if (firstSegment === 'timeline') return { tab: 'timeline', subjectId: null };
-  if (firstSegment === 'photos') return { tab: 'photos', subjectId: null };
   if (firstSegment === 'profiles') return { tab: 'profiles', subjectId: null };
   if (firstSegment === 'manage') return { tab: 'manage', subjectId: null };
   if (firstSegment === 'reviews') {

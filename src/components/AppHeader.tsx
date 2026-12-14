@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Film,
   Home,
-  Images,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -154,7 +153,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <span>{profiles.emi.name}</span>
         </button>
 
-        {/* 6 content tabs */}
+        {/* 5 clean content tabs */}
         <nav className="cozy-nav" aria-label="Primary navigation">
           <button
             type="button"
@@ -173,15 +172,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           >
             <CalendarRange size={14} aria-hidden="true" />
             Timeline
-          </button>
-          <button
-            type="button"
-            className={`cozy-nav-btn ${tab === 'photos' ? 'active' : ''}`}
-            aria-current={tab === 'photos' ? 'page' : undefined}
-            onClick={() => onNavigate('photos')}
-          >
-            <Images size={14} aria-hidden="true" />
-            Photos
           </button>
           <button
             type="button"
