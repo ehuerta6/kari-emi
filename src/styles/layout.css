@@ -241,7 +241,7 @@
 
   /* ---------- Mobile Bottom Navigation ---------- */
   .mobile-bottom-nav {
-    @apply hidden max-[760px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-5 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
+    @apply hidden max-[760px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-6 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
   }
 
   .mobile-nav-btn {
