@@ -2,7 +2,7 @@
 
 - **Status:** Current product requirements for the deployed Kari + Emi app. Proposed decisions remain clearly labeled; hosted verification is ongoing.
 - **Users:** Kari and Emi only.
-- **Last updated:** 2026-12-09.
+- **Last updated:** 2026-12-14.
 
 ## Problem
 
@@ -66,7 +66,7 @@ The product includes:
 
 - Every event is shared by Kari and Emi; there is no participant selector or individual event mode.
 - Vocabulary is unified across views and forms: completed items (`done`) are called **Memories**, scheduled `pending` items are **Plans**, and undated `pending` items are **Ideas**.
-- Home places a single quick-capture bar at the top of the Plans column with 1-tap date chips (**Someday**, **Today**, **Tomorrow**, plus a custom date picker) so either a scheduled Plan or a Someday Idea can be added in one Enter.
+- Home places a single quick-capture bar at the top of the Plans column with 1-tap date chips (**Someday**, **Today**, **Tomorrow**, plus a custom date picker) and an optional saved-place link, so either a scheduled Plan or a Someday Idea can be added in one Enter.
 - Pending events are split into two sections below the quick-capture bar:
   - **Plans** (top): scheduled pending events ordered chronologically.
   - **Ideas** (below): undated pending events ("Someday" ideas) ordered newest first.
@@ -97,9 +97,10 @@ The product includes:
 
 ### Navigation, detail pages, and search
 
-- Primary navigation has 6 content tabs (`Home`, `Timeline`, `Photos`, `Places`, `Movies`, `Reviews`), a 4-action `+ Add` menu (`Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), theme toggle, and the `Kari & Emi` profile pill. Tab switches are instant (no artificial transition skeleton delay).
-- **Photos** (`#/photos`) is a month calendar album of event photos. Each day with photos shows its first photo as a tile with the day number and a count when there are more. It opens on the newest month with photos and offers previous/next, `Today`, and a jump-to-month menu. Tapping a day opens a sheet with that day's photos grouped by memory, an `Open memory` link to the Timeline, and earlier/later navigation. It reads existing event photos only; catalog-item photos are not shown.
-- Reviews filters sit in a single compact row: category chips on the left, plus a 1-tap `Missing mine` pill and compact comparison `<select>` on the right.
+- Primary navigation has 6 content tabs (`Home`, `Timeline`, `Photos`, `Places`, `Movies`, `Reviews`) in a collapsible sidebar, a 5-action `+ Add` menu (`Log memory`, `Review`, `Plan / Idea`, `Place`, `Movie / Show`), global search (`Cmd/Ctrl + K`), theme toggle, appearance settings, and the `Kari & Emi` profile control. The sidebar collapses with `[` and navigation switches are instant (no artificial transition skeleton delay).
+- Appearance settings are personal to the signed-in member on the current device. Each member can choose light/dark mode, a color palette, typography, card surface, density, whether their profile accent colors active controls, and the saved sidebar state.
+- **Photos** (`#/photos`) is a month calendar album of event and catalog-item photos. Each day with photos shows its first photo as a tile with the day number and a count when there are more. It opens on the newest month with photos and offers previous/next, `Today`, and a jump-to-month menu. Event photos use the event's local calendar date; catalog-item photos use the subject date, falling back to the photo or subject creation date. Tapping a day opens a sheet grouped by memory or subject, with links to the associated memory or place and earlier/later navigation. Empty days can start a memory dated to that day, and tapping a photo opens an in-app lightbox.
+- Reviews filters sit in a compact toolbar: category chips, a 1-tap `Missing mine` pill, comparison selector, and sorting by recency, highest rating, or largest rating split.
 - Places cards include a 1-click **Maps** button (opening the primary saved location directly in Google Maps) and an automatic area/zone filter chip row whenever two or more distinct branch labels exist.
 - Profiles include 1-line inline quick-add bars at the top of both **Likes & Cheat Sheet** and **Wishlist** so notes and gift ideas can be added with Enter without opening the full modal.
 - Manage (`AdminDashboard`) includes a **Data Tools** (`maintenance`) section to detect and merge duplicate subjects (respecting distinct parent places for menu items) and download a portable JSON backup of all shared data.

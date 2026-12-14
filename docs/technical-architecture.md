@@ -1,11 +1,12 @@
 # Kari + Emi — Technical Architecture
 
 - **Status:** Architecture for the deployed two-person Kari + Emi app. It runs on Vercel with Supabase Auth, PostgreSQL, and private Storage. Proposed future behavior remains labeled as such; hosted security and user-journey verification is ongoing.
-- **Last updated:** 2026-12-09.
+- **Last updated:** 2026-12-14.
 
 ## Architecture
 
 - **Frontend:** React + TypeScript + Vite as a responsive single-page application.
+- **Personal appearance:** Theme, palette, font, surface, density, member-accent preference, and sidebar-collapse state are stored in browser `localStorage`, namespaced per member on each device. These preferences are not synchronized through Supabase.
 - **Hosting:** Vercel static hosting. The user approved this recommendation and delegated setup details to engineering.
 - **Backend and database:** Supabase Auth and PostgreSQL, with Row Level Security (RLS) on every exposed table.
 - **Plan:** Supabase Free. The user accepts the possibility of pausing after a period of low activity and manually resuming the project from the dashboard.

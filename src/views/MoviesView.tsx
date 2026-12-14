@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Bookmark,
+  CalendarPlus,
   Check,
   Dices,
   Film,
@@ -53,6 +54,7 @@ interface MoviesViewProps {
   onClearFilters: () => void;
   onOpenSubject: (subjectId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
+  onMarkWatched: (movie: SubjectRecord) => Promise<void>;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteSubject: (id: string) => Promise<boolean>;
   onOpenDatePicker: () => void;
@@ -79,6 +81,7 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   onClearFilters,
   onOpenSubject,
   onOpenEditor,
+  onMarkWatched,
   onRequestDelete,
   onDeleteSubject,
   onOpenDatePicker,
@@ -112,8 +115,9 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
         </div>
       </div>
 
-      {/* Unified filter + sort bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      {toolbar}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div
           className="flex flex-wrap items-center gap-1.5"
           role="group"
@@ -157,8 +161,6 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
           <option value="az">A–Z</option>
         </select>
       </div>
-
-      {toolbar}
 
       {movies.length === 0 ? (
         <div className="empty-state" aria-live="polite">
@@ -312,24 +314,47 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                     )}
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-1 mt-auto">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          onOpenEditor({
-                            kind: 'review',
-                            defaultSubjectId: movie.id,
-                            defaultSubjectName: movie.name,
-                          })
-                        }
-                      >
-                        {isWatchlist ? <Check size={12} /> : <Star size={12} />}
-                        {isWatchlist
-                          ? 'Mark watched'
-                          : summary.reviewCount > 0
-                            ? 'Add review'
-                            : 'Rate'}
-                      </button>
+                      {isWatchlist ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void onMarkWatched(movie)}
+                          >
+                            <Check size={12} />
+                            Mark watched
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              onOpenEditor({
+                                kind: 'event',
+                                defaultStatus: 'pending',
+                                defaultTitle: `Watch ${movie.name}`,
+                              })
+                            }
+                          >
+                            <CalendarPlus size={12} />
+                            Plan
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            onOpenEditor({
+                              kind: 'review',
+                              defaultSubjectId: movie.id,
+                              defaultSubjectName: movie.name,
+                            })
+                          }
+                        >
+                          <Star size={12} />
+                          {summary.reviewCount > 0 ? 'Add review' : 'Rate'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

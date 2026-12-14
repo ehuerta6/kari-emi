@@ -203,11 +203,11 @@
   }
 
   .btn-primary {
-    @apply bg-blue text-white hover:bg-blue-hover;
+    @apply bg-blue text-on-accent hover:bg-blue-hover;
   }
 
   .btn-warm {
-    @apply bg-brown text-white hover:bg-brown-hover;
+    @apply bg-brown text-on-accent hover:bg-brown-hover;
   }
 
   .btn-secondary {
@@ -405,7 +405,7 @@
   }
 
   .vtimeline-group {
-    @apply relative mb-2.5 scroll-mt-[84px];
+    @apply relative mb-2.5 scroll-mt-[24px] max-[860px]:scroll-mt-[76px];
   }
 
   .vtimeline-flag-row {
@@ -413,7 +413,8 @@
   }
 
   .vtimeline-flag {
-    @apply inline-flex items-center px-3.5 py-1 rounded-full bg-blue text-white font-display text-[0.82rem] font-semibold tracking-[0.01em] shadow-[0_2px_8px_rgba(70,105,138,0.22)];
+    @apply inline-flex items-center px-3.5 py-1 rounded-full bg-blue text-on-accent font-display text-[0.82rem] font-semibold tracking-[0.01em];
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--color-blue) 28%, transparent);
   }
 
   .vtimeline-item {
@@ -1281,6 +1282,8 @@
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal-panel,
+  .appearance-backdrop,
+  .appearance-drawer,
   .cozy-toast,
   .skeleton-bone,
   .tab-panel-enter {
@@ -1291,7 +1294,7 @@
 @layer components {
   /* ---------- Photo Album Calendar ---------- */
   .photo-cal {
-    @apply bg-surface border border-border rounded-[20px] shadow-soft p-4 max-w-[760px] mx-auto max-[520px]:p-2.5 max-[520px]:rounded-[16px];
+    @apply bg-surface border border-border rounded-[20px] shadow-soft p-4 max-w-[920px] mx-auto max-[520px]:p-2.5 max-[520px]:rounded-[16px];
   }
 
   .photo-cal-header {
@@ -1413,7 +1416,84 @@
   }
 
   .photo-day-nav {
-    @apply flex justify-between gap-2 mt-4 pt-3 border-t border-border;
+    @apply flex justify-between items-center gap-2 mt-4 pt-3 border-t border-border flex-wrap;
+  }
+
+  .photo-cal-day.is-empty {
+    @apply cursor-pointer transition-colors duration-150 hover:bg-surface-tint hover:text-ink;
+  }
+
+  .photo-cal-add-hint {
+    @apply absolute bottom-1 right-1 w-4 h-4 rounded-full bg-blue-soft text-blue inline-flex items-center justify-center opacity-0 transition-opacity duration-150;
+  }
+
+  .photo-cal-day.is-empty:hover .photo-cal-add-hint,
+  .photo-cal-day.is-empty:focus-visible .photo-cal-add-hint {
+    @apply opacity-100;
+  }
+
+  /* In-app Lightbox */
+  .photo-lightbox-backdrop {
+    @apply fixed inset-0 z-[140] bg-black/88 backdrop-blur-[6px] flex flex-col items-center justify-between p-4 animate-modal-fade;
+  }
+
+  .photo-lightbox-top {
+    @apply w-full max-w-[1040px] flex items-center justify-between gap-3;
+  }
+
+  .photo-lightbox-btn {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-full border-0 bg-white/12 text-white hover:bg-white/24 transition-colors duration-150;
+  }
+
+  .photo-lightbox-stage {
+    @apply relative flex-1 w-full max-w-[1040px] flex items-center justify-center min-h-0 my-3;
+  }
+
+  .photo-lightbox-img {
+    @apply max-w-full max-h-[78vh] object-contain rounded-[14px] shadow-float select-none;
+  }
+
+  .photo-lightbox-nav {
+    @apply absolute top-1/2 -translate-y-1/2 w-10 h-10 rounded-full border-0 bg-black/55 text-white inline-flex items-center justify-center hover:bg-black/80 transition-colors duration-150;
+  }
+
+  .photo-lightbox-nav.prev {
+    @apply left-2;
+  }
+
+  .photo-lightbox-nav.next {
+    @apply right-2;
+  }
+
+  .photo-lightbox-caption {
+    @apply m-0 text-[0.86rem] text-white/85 text-center max-w-[680px];
+  }
+
+  /* Home Up-Next Spotlight */
+  .home-up-next-card {
+    @apply flex flex-wrap items-center justify-between gap-3 bg-surface border border-blue-border rounded-[18px] px-4 py-3.5 shadow-soft;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--color-blue-soft) 55%, var(--color-surface)) 0%,
+      var(--color-surface) 65%
+    );
+  }
+
+  /* Inline Quick-Rate in SideBySideReviews */
+  .sbs-quick-rate {
+    @apply w-full flex flex-col gap-2 mt-1.5;
+  }
+
+  .sbs-quick-stars {
+    @apply flex flex-wrap gap-1;
+  }
+
+  .sbs-quick-star-btn {
+    @apply min-w-[34px] h-7 px-1.5 rounded-full border border-border bg-surface text-ink-secondary text-[0.74rem] font-semibold transition-colors duration-150 hover:bg-surface-hover hover:text-ink;
+  }
+
+  .sbs-quick-star-btn.selected {
+    @apply bg-brown border-brown text-white hover:bg-brown;
   }
 
   @media (pointer: coarse) {

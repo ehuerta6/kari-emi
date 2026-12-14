@@ -70,12 +70,13 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
     >
       {editor.kind === 'outing' && (
         <OutingLogForm
-          key={editor.existingEvent?.id ?? editor.defaultSubjectId ?? editor.defaultPlaceId ?? 'new-memory'}
+          key={editor.existingEvent?.id ?? editor.defaultSubjectId ?? editor.defaultPlaceId ?? editor.defaultDate ?? 'new-memory'}
           existingEvent={editor.existingEvent}
           defaultSubjectId={editor.defaultSubjectId}
           defaultSubjectName={editor.defaultSubjectName}
           defaultPlaceId={editor.defaultPlaceId}
           defaultTitle={editor.defaultTitle}
+          defaultDate={editor.defaultDate}
           onClose={onClose}
           onSavingChange={setSavingOuting}
         />

@@ -56,25 +56,41 @@
     @apply flex items-center gap-2.5 text-ink-muted text-[0.78rem] my-[18px] before:content-[''] before:flex-1 before:h-px before:bg-border after:content-[''] after:flex-1 after:h-px after:bg-border;
   }
 
-  /* ---------- Cozy App Shell & Header ---------- */
+  /* ---------- App Shell with Left Sidebar ---------- */
   .app-shell {
-    @apply min-h-screen flex flex-col;
+    @apply min-h-screen flex bg-bg max-[860px]:flex-col;
   }
 
-  .cozy-header {
-    @apply sticky top-0 z-40 bg-bg/92 backdrop-blur-md border-b border-border;
+  .cozy-sidebar {
+    @apply sticky top-0 h-screen w-[252px] shrink-0 flex flex-col bg-surface/95 backdrop-blur-md border-r border-border z-40 transition-[width] duration-200 ease-out max-[860px]:hidden;
   }
 
-  .cozy-header-inner {
-    @apply max-w-[1120px] mx-auto px-6 py-2.5 flex items-center justify-between gap-3.5 max-[760px]:px-3.5;
+  .cozy-sidebar.is-collapsed {
+    @apply w-[72px];
+  }
+
+  .sidebar-top {
+    @apply flex items-center justify-between gap-2 px-3.5 pt-4 pb-3;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-top {
+    @apply flex-col gap-2 px-2;
+  }
+
+  .sidebar-brand {
+    @apply flex items-center gap-2.5 min-w-0 border-0 bg-transparent p-0 text-left;
+  }
+
+  .sidebar-brand-text {
+    @apply font-display text-[1.22rem] font-bold tracking-[-0.025em] text-ink flex items-center gap-1.5 truncate;
   }
 
   .brand-mark {
-    @apply font-display text-[1.3rem] font-bold tracking-[-0.025em] m-0 text-ink flex items-center gap-[7px];
+    @apply font-display text-[1.25rem] font-bold tracking-[-0.025em] m-0 text-ink flex items-center gap-[7px];
   }
 
   .brand-logo {
-    @apply w-[30px] h-[30px] rounded-[8px] object-cover border border-border shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.08)];
+    @apply w-[32px] h-[32px] rounded-[10px] object-cover border border-border shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.08)];
   }
 
   .brand-mark > span:not(.brand-separator) {
@@ -82,65 +98,180 @@
   }
 
   .brand-separator {
-    @apply shrink-0 text-brown;
+    @apply shrink-0 text-blue;
   }
 
-  .cozy-nav {
-    @apply flex items-center gap-[3px] p-[3px] rounded-full bg-surface border border-border shadow-[0_1px_3px_rgba(43,50,59,0.04)] max-[760px]:hidden;
+  .sidebar-collapse-btn {
+    @apply w-7 h-7 rounded-[9px] border border-transparent bg-transparent text-ink-muted inline-flex items-center justify-center shrink-0 transition-colors duration-150 hover:bg-surface-tint hover:text-ink hover:border-border;
   }
 
-  .cozy-nav-btn {
-    @apply inline-flex items-center gap-1.5 px-[13px] py-1.5 rounded-full border-0 bg-transparent text-ink-secondary text-[0.85rem] font-semibold whitespace-nowrap transition-colors duration-150 hover:text-ink hover:bg-surface-tint;
+  .sidebar-actions {
+    @apply px-3 pb-3 flex flex-col gap-2;
   }
 
-  .cozy-nav-btn.active {
-    @apply bg-blue text-white hover:bg-blue hover:text-white;
+  .cozy-sidebar.is-collapsed .sidebar-actions {
+    @apply px-2.5 items-center;
+  }
+
+  .sidebar-add-wrap {
+    @apply relative w-full;
+  }
+
+  .sidebar-add-btn {
+    @apply w-full inline-flex items-center justify-center gap-2 h-9 px-3 rounded-[12px] border border-blue bg-blue text-on-accent text-[0.84rem] font-semibold shadow-soft transition-all duration-150 hover:bg-blue-hover;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-add-btn {
+    @apply w-10 h-10 px-0 mx-auto;
+  }
+
+  .sidebar-search-btn {
+    @apply w-full inline-flex items-center justify-center gap-2 h-9 px-3 rounded-[12px] border border-border bg-surface-tint text-ink-secondary text-[0.82rem] font-medium transition-colors duration-150 hover:bg-surface-hover hover:text-ink hover:border-border-strong;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-search-btn {
+    @apply w-10 h-10 px-0 mx-auto;
+  }
+
+  .sidebar-kbd {
+    @apply px-1.5 py-0.5 rounded-[5px] bg-on-accent/18 text-on-accent font-sans text-[0.68rem] font-semibold leading-none;
+  }
+
+  .sidebar-kbd-muted {
+    @apply bg-surface border border-border text-ink-muted;
+  }
+
+  .sidebar-popover-menu {
+    @apply absolute left-0 top-[calc(100%+6px)] min-w-[210px] bg-surface border border-border rounded-[16px] p-1.5 shadow-float z-50 flex flex-col gap-0.5;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-popover-menu {
+    @apply left-[calc(100%+10px)] top-0;
+  }
+
+  .sidebar-scroll {
+    @apply flex-1 overflow-y-auto px-3 py-1;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-scroll {
+    @apply px-2.5;
+  }
+
+  .sidebar-section-label {
+    @apply px-2.5 pt-2 pb-1.5 text-[0.69rem] font-bold uppercase tracking-[0.07em] text-ink-muted;
+  }
+
+  .sidebar-nav {
+    @apply flex flex-col gap-0.5;
+  }
+
+  .sidebar-nav-item {
+    @apply relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[11px] border-0 bg-transparent text-ink-secondary text-[0.87rem] font-medium transition-all duration-150 hover:bg-surface-tint hover:text-ink;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-nav-item {
+    @apply justify-center px-0 h-10 w-10 mx-auto;
+  }
+
+  .sidebar-nav-item.active {
+    @apply bg-blue-soft text-blue font-semibold;
+  }
+
+  .sidebar-nav-label {
+    @apply flex-1 text-left truncate;
+  }
+
+  .sidebar-nav-badge {
+    @apply inline-flex items-center justify-center min-w-[20px] h-[19px] px-1.5 rounded-full bg-blue text-on-accent text-[0.68rem] font-bold leading-none;
+  }
+
+  .sidebar-nav-badge.is-dot {
+    @apply absolute top-1.5 right-1.5 min-w-0 w-2 h-2 p-0;
+  }
+
+  .sidebar-divider {
+    @apply my-3 h-px bg-border/80;
+  }
+
+  .sidebar-footer {
+    @apply mt-auto p-3 border-t border-border/80 flex flex-col gap-2;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-footer {
+    @apply px-2 items-center;
+  }
+
+  .sidebar-member-card {
+    @apply flex items-center justify-between gap-2 p-1.5 rounded-[13px] bg-surface-tint/85 border border-border/70;
+  }
+
+  .cozy-sidebar.is-collapsed .sidebar-member-card {
+    @apply p-1 bg-transparent border-0;
+  }
+
+  .sidebar-member-main {
+    @apply flex items-center gap-2 min-w-0 border-0 bg-transparent p-0.5 text-left;
+  }
+
+  .sidebar-member-info {
+    @apply min-w-0 flex flex-col;
+  }
+
+  .sidebar-member-info strong {
+    @apply text-[0.83rem] font-semibold text-ink truncate leading-tight;
+  }
+
+  .sidebar-member-info span {
+    @apply text-[0.7rem] text-ink-muted truncate leading-tight;
+  }
+
+  .sidebar-footer-actions {
+    @apply flex items-center gap-0.5 shrink-0;
+  }
+
+  .sidebar-collapsed-controls {
+    @apply flex flex-col items-center gap-1;
+  }
+
+  /* ---------- Compact Mobile Top Bar (<= 860px) ---------- */
+  .mobile-top-bar {
+    @apply hidden max-[860px]:block sticky top-0 z-40 bg-bg/92 backdrop-blur-md border-b border-border;
+  }
+
+  .mobile-top-bar-inner {
+    @apply px-3.5 py-2.5 flex items-center justify-between gap-2.5;
   }
 
   .header-right {
     @apply relative flex items-center gap-1.5 shrink-0;
   }
 
-  /* Global + Add button & quick-create menu */
   .quick-add-menu-wrap {
     @apply relative shrink-0 max-[420px]:static;
   }
 
   .header-add-btn {
-    @apply inline-flex items-center justify-center gap-1 h-8 px-3 rounded-full border border-blue bg-blue text-white text-[0.81rem] font-semibold transition-colors duration-150 hover:bg-blue-hover max-[860px]:px-2.5;
+    @apply inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-full border border-blue bg-blue text-on-accent text-[0.8rem] font-semibold transition-colors duration-150 hover:bg-blue-hover;
   }
 
   .header-add-btn span {
-    @apply max-[860px]:hidden;
+    @apply max-[420px]:hidden;
   }
 
-  .header-desktop-controls {
-    @apply flex items-center gap-1.5 max-[960px]:hidden;
-  }
-
-  .member-switch-pill {
-    @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.81rem] font-semibold transition-colors duration-150 hover:opacity-90;
-  }
-
-  .member-switch-pill.active {
-    @apply bg-brown border-brown text-white hover:bg-brown hover:text-white;
-  }
-
-  /* Compact Mobile / Tablet Account Dropdown (< 960px) */
-  .account-menu-wrap {
-    @apply relative hidden max-[960px]:block shrink-0;
+  .mobile-account-wrap {
+    @apply relative shrink-0;
   }
 
   .account-menu-trigger {
-    @apply inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full border border-brown-border bg-brown-soft text-brown text-[0.8rem] font-semibold transition-colors duration-150 hover:opacity-90;
+    @apply inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full border border-border bg-surface text-ink text-[0.8rem] font-semibold transition-colors duration-150 hover:bg-surface-tint;
   }
 
   .account-menu-trigger > span:last-of-type {
-    @apply max-w-[100px] truncate max-[420px]:max-w-[55px];
+    @apply max-w-[90px] truncate max-[420px]:max-w-[55px];
   }
 
   .account-menu-trigger.active {
-    @apply bg-brown border-brown text-white hover:bg-brown hover:text-white;
+    @apply bg-blue-soft border-blue-border text-blue;
   }
 
   .account-menu-dropdown {
@@ -160,12 +291,16 @@
   }
 
   /* ---------- Main Canvas ---------- */
+  .app-content-area {
+    @apply flex-1 min-w-0 flex flex-col;
+  }
+
   .cozy-main {
-    @apply max-w-[1120px] w-full mx-auto px-6 pt-5 pb-16 flex-1 max-[760px]:px-3.5 max-[760px]:pt-4 max-[760px]:pb-[92px];
+    @apply max-w-[1220px] w-full mx-auto px-8 pt-7 pb-16 flex-1 max-[1024px]:px-5 max-[860px]:px-3.5 max-[860px]:pt-4 max-[860px]:pb-[92px];
   }
 
   .compact-page-bar {
-    @apply flex flex-wrap items-center justify-between gap-3 mb-3.5;
+    @apply flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-border/75;
   }
 
   .compact-page-title-wrap {
@@ -173,7 +308,7 @@
   }
 
   .page-title {
-    @apply font-display text-[1.65rem] font-bold tracking-[-0.025em] leading-[1.15] m-0 text-ink max-[760px]:text-[1.45rem];
+    @apply font-display text-[1.75rem] font-bold tracking-[-0.025em] leading-[1.12] m-0 text-ink max-[760px]:text-[1.45rem];
   }
 
   .quick-create-bar {
@@ -214,7 +349,7 @@
   }
 
   .tag-drawer {
-    @apply flex flex-wrap items-center gap-1.5 px-3 py-2 bg-surface/85 border border-border rounded-[16px];
+    @apply flex flex-wrap items-center gap-1.5 px-3 py-2 bg-surface/90 border border-border rounded-[16px];
   }
 
   .tag-filter-row {
@@ -226,12 +361,12 @@
   }
 
   .tag-chip.active {
-    @apply bg-blue border-blue text-white hover:bg-blue hover:border-blue hover:text-white;
+    @apply bg-blue border-blue text-on-accent hover:bg-blue hover:border-blue hover:text-on-accent;
   }
 
   /* ---------- Home 2-Column Desktop Bento ---------- */
   .home-two-col {
-    @apply grid grid-cols-[minmax(320px,42%)_minmax(0,58%)] gap-[22px] items-start max-[900px]:grid-cols-1;
+    @apply grid grid-cols-[minmax(320px,42%)_minmax(0,58%)] gap-[24px] items-start max-[960px]:grid-cols-1;
   }
 
   .home-col-plans,
@@ -239,9 +374,142 @@
     @apply min-w-0;
   }
 
-  /* ---------- Mobile Bottom Navigation ---------- */
+  /* ---------- Appearance Drawer ---------- */
+  .appearance-backdrop {
+    @apply fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex justify-end animate-[modalFadeIn_0.14s_ease-out];
+  }
+
+  .appearance-drawer {
+    @apply w-full max-w-[380px] h-full bg-surface border-l border-border shadow-float flex flex-col animate-[drawerSlideIn_0.18s_ease-out];
+  }
+
+  .appearance-drawer-header {
+    @apply flex items-center justify-between gap-3 px-5 py-4 border-b border-border;
+  }
+
+  .appearance-header-icon {
+    @apply w-9 h-9 rounded-[11px] bg-blue-soft border border-blue-border text-blue inline-flex items-center justify-center shrink-0;
+  }
+
+  .appearance-drawer-title {
+    @apply font-display text-[1.12rem] font-bold text-ink m-0 leading-tight;
+  }
+
+  .appearance-drawer-sub {
+    @apply text-[0.75rem] text-ink-muted m-0 mt-0.5;
+  }
+
+  .appearance-drawer-body {
+    @apply flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5;
+  }
+
+  .appearance-section {
+    @apply flex flex-col gap-2;
+  }
+
+  .appearance-section-title {
+    @apply text-[0.72rem] font-bold uppercase tracking-[0.07em] text-ink-muted m-0;
+  }
+
+  .appearance-mode-grid {
+    @apply grid grid-cols-2 gap-2;
+  }
+
+  .appearance-triple-grid {
+    @apply grid grid-cols-3 gap-2;
+  }
+
+  .appearance-option-card {
+    @apply flex items-center justify-center gap-2 px-3 py-2.5 rounded-[13px] border border-border bg-surface-tint/70 text-ink-secondary text-[0.83rem] font-semibold transition-all duration-150 hover:bg-surface-hover hover:text-ink;
+  }
+
+  .appearance-option-card.active {
+    @apply bg-blue-soft border-blue-border text-blue;
+  }
+
+  .appearance-palette-list {
+    @apply flex flex-col gap-1.5;
+  }
+
+  .appearance-palette-btn {
+    @apply w-full flex items-center gap-3 px-3 py-2.5 rounded-[14px] border border-border bg-surface-tint/60 transition-all duration-150 hover:bg-surface-hover;
+  }
+
+  .appearance-palette-btn.active {
+    @apply bg-blue-soft/75 border-blue-border;
+  }
+
+  .appearance-swatch-stack {
+    @apply inline-flex items-center shrink-0;
+  }
+
+  .appearance-swatch-stack span {
+    @apply w-5 h-5 rounded-full border-2 border-surface shadow-xs -ml-1.5 first:ml-0;
+  }
+
+  .appearance-accent-toggle {
+    @apply w-full flex items-center gap-3 px-3.5 py-3 rounded-[14px] border border-border bg-surface-tint/70 transition-colors duration-150 hover:bg-surface-hover;
+  }
+
+  .appearance-accent-toggle.active {
+    @apply bg-blue-soft/65 border-blue-border;
+  }
+
+  .appearance-accent-dot {
+    @apply w-5 h-5 rounded-full border-2 border-surface shadow-xs shrink-0;
+  }
+
+  .appearance-switch {
+    @apply w-9 h-5 rounded-full bg-border-strong p-0.5 flex items-center transition-colors duration-150 shrink-0;
+  }
+
+  .appearance-switch.on {
+    @apply bg-blue;
+  }
+
+  .appearance-switch span {
+    @apply w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150;
+  }
+
+  .appearance-switch.on span {
+    @apply translate-x-4;
+  }
+
+  .appearance-font-grid {
+    @apply grid grid-cols-3 gap-2;
+  }
+
+  .appearance-font-card {
+    @apply flex flex-col items-center text-center gap-1 px-2 py-3 rounded-[13px] border border-border bg-surface-tint/70 transition-all duration-150 hover:bg-surface-hover;
+  }
+
+  .appearance-font-card.active {
+    @apply bg-blue-soft border-blue-border;
+  }
+
+  .appearance-font-sample {
+    @apply text-[1.35rem] font-bold text-ink leading-none mb-0.5;
+  }
+
+  .font-sample-cozy {
+    font-family: "Bricolage Grotesque", sans-serif;
+  }
+
+  .font-sample-editorial {
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  }
+
+  .font-sample-minimal {
+    font-family: "DM Sans", sans-serif;
+  }
+
+  .appearance-drawer-footer {
+    @apply flex items-center justify-between gap-2 px-5 py-3 border-t border-border bg-surface-tint/50;
+  }
+
+  /* ---------- Mobile Bottom Navigation (<= 860px) ---------- */
   .mobile-bottom-nav {
-    @apply hidden max-[760px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-6 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
+    @apply hidden max-[860px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-6 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
   }
 
   .mobile-nav-btn {

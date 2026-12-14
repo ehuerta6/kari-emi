@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
-import { useTheme } from './hooks/useTheme';
+import { useAppearance } from './hooks/useAppearance';
 import { useToast } from './hooks/useToast';
 import type { EventRecord, MemberId, SubjectRecord } from './types/domain';
 import {
@@ -36,8 +36,9 @@ import { getTimelineReviewsForFilter } from './utils/outingFlow';
 import { matchesSubjectQuery, type DatePickerMode } from './utils/subjects';
 import { ResetPasswordScreen } from './components/ResetPasswordScreen';
 import { LoginScreen } from './components/LoginScreen';
-import { AppHeader, type OpenHeaderMenu } from './components/AppHeader';
-import type { ReviewCompareFilter } from './components/SideBySideReviews';
+import { AppSidebar, type OpenHeaderMenu } from './components/AppSidebar';
+import { AppearanceDrawer } from './components/AppearanceDrawer';
+import type { ReviewCompareFilter, ReviewSortMode } from './components/SideBySideReviews';
 import type { TimelineItemFilter } from './components/VisualTimeline';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import type { EditorState } from './components/EntityFormModal';
@@ -102,16 +103,24 @@ export const App: React.FC = () => {
     updateEvent,
     deleteEvent,
     deleteReview,
+    updateSubject,
     deleteSubject,
   } = useStore();
 
-  const { theme, toggleTheme } = useTheme();
+  const {
+    appearance,
+    updateAppearance,
+    toggleTheme,
+    toggleSidebarCollapsed,
+    resetAppearance,
+  } = useAppearance(currentUserId);
   const { toast, showToast, dismissToast } = useToast();
 
   const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
   const [tab, setTab] = useState<CozyTab>(initialRoute.tab);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(initialRoute.subjectId);
   const [reviewCompareFilter, setReviewCompareFilter] = useState<ReviewCompareFilter>('all');
+  const [reviewSortMode, setReviewSortMode] = useState<ReviewSortMode>('recent');
   const [reviewCategoryFilter, setReviewCategoryFilter] = useState<ReviewCategoryFilter>('all');
   const [placeTryFilter, setPlaceTryFilter] = useState<PlaceTryFilter>('all');
   const [placeSortMode, setPlaceSortMode] = useState<PlaceSortMode>('recent');
@@ -124,11 +133,13 @@ export const App: React.FC = () => {
   const [showTagDrawer, setShowTagDrawer] = useState(false);
   const [quickPlanTitle, setQuickPlanTitle] = useState('');
   const [quickPlanDate, setQuickPlanDate] = useState('');
+  const [quickPlanPlaceId, setQuickPlanPlaceId] = useState('');
   const [addingPlan, setAddingPlan] = useState(false);
 
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(false);
   const [pickerMode, setPickerMode] = useState<DatePickerMode | null>(null);
   const [openHeaderMenu, setOpenHeaderMenu] = useState<OpenHeaderMenu>(null);
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
@@ -158,7 +169,7 @@ export const App: React.FC = () => {
       if (e.defaultPrevented || e.isComposing || !currentUserId || authLoading || recoveringPassword) {
         return;
       }
-      const anotherDialogOpen = editor || showTagsModal || pickerMode || deletePrompt;
+      const anotherDialogOpen = editor || showTagsModal || pickerMode || deletePrompt || showAppearance;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (anotherDialogOpen || e.repeat) return;
         e.preventDefault();
@@ -186,6 +197,9 @@ export const App: React.FC = () => {
           e.preventDefault();
           setShowGlobalSearch(true);
         }
+      } else if (e.key === '[' && !e.repeat) {
+        e.preventDefault();
+        toggleSidebarCollapsed();
       } else if (e.key.toLowerCase() === 'n' && !e.shiftKey && !e.repeat) {
         e.preventDefault();
         setOpenHeaderMenu((prev) => {
@@ -206,8 +220,10 @@ export const App: React.FC = () => {
     editor,
     showTagsModal,
     showGlobalSearch,
+    showAppearance,
     pickerMode,
     deletePrompt,
+    toggleSidebarCollapsed,
   ]);
 
   const tagMap = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
@@ -611,17 +627,20 @@ export const App: React.FC = () => {
     const title = quickPlanTitle.trim();
     if (!title || addingPlan) return;
     const chosenDate = quickPlanDate.trim() || undefined;
+    const chosenPlaceId = quickPlanPlaceId || undefined;
     setAddingPlan(true);
     try {
       const created = await createEvent({
         title,
         status: 'pending',
         date: chosenDate,
+        placeId: chosenPlaceId,
         tagIds: selectedTagId ? [selectedTagId] : [],
       });
       if (!created) return;
       setQuickPlanTitle('');
       setQuickPlanDate('');
+      setQuickPlanPlaceId('');
       showToast(
         chosenDate
           ? `Scheduled “${created.title}” for ${chosenDate}`
@@ -638,6 +657,29 @@ export const App: React.FC = () => {
     } finally {
       setAddingPlan(false);
     }
+  };
+
+  const handleMarkSubjectTried = async (subject: SubjectRecord, verb: 'visited' | 'watched') => {
+    const prevTryStatus = subject.tryStatus;
+    const prevDate = subject.date;
+    const ok = await updateSubject(subject.id, {
+      tryStatus: 'tried',
+      date: subject.date || getTodayLocalDate(),
+    });
+    if (!ok) return;
+    showToast(
+      `Marked “${subject.name}” as ${verb}`,
+      () => updateSubject(subject.id, { tryStatus: prevTryStatus, date: prevDate }),
+      {
+        label: 'Rate it',
+        onClick: () =>
+          setEditor({
+            kind: 'review',
+            defaultSubjectId: subject.id,
+            defaultSubjectName: subject.name,
+          }),
+      }
+    );
   };
 
   const handleScheduleIdea = async (ev: EventRecord, date: string): Promise<boolean> => {
@@ -762,25 +804,38 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="app-shell" style={getGlobalMemberVars(profiles)}>
-      <AppHeader
+    <div
+      className="app-shell"
+      style={getGlobalMemberVars(
+        profiles,
+        appearance.useMemberAccent
+          ? { profile: currentMember, mode: appearance.theme }
+          : undefined
+      )}
+    >
+      <AppSidebar
         tab={tab}
         profiles={profiles}
         currentMember={currentMember}
         otherMemberId={otherMemberId}
-        theme={theme}
+        theme={appearance.theme}
+        collapsed={appearance.sidebarCollapsed}
         isLocalDemo={isLocalDemo}
+        missingMyReviewCount={missingMyReviewCount}
         openHeaderMenu={openHeaderMenu}
         onOpenHeaderMenuChange={setOpenHeaderMenu}
         quickAddTriggerRef={quickAddTriggerRef}
         onNavigate={(next) => navigateTo(next)}
         onOpenEditor={setEditor}
         onOpenGlobalSearch={() => setShowGlobalSearch(true)}
+        onOpenAppearance={() => setShowAppearance(true)}
         onToggleTheme={toggleTheme}
+        onToggleCollapsed={toggleSidebarCollapsed}
         onSwitchMember={switchMember}
         onLogout={logout}
       />
 
+      <div className="app-content-area">
       <main className="cozy-main">
         {syncError && (
           <div className="form-error mb-3" role="alert">
@@ -824,9 +879,11 @@ export const App: React.FC = () => {
                 hasActiveFilters={hasActiveFilters}
                 quickPlanTitle={quickPlanTitle}
                 quickPlanDate={quickPlanDate}
+                quickPlanPlaceId={quickPlanPlaceId}
                 addingPlan={addingPlan}
                 onQuickPlanTitleChange={setQuickPlanTitle}
                 onQuickPlanDateChange={setQuickPlanDate}
+                onQuickPlanPlaceIdChange={setQuickPlanPlaceId}
                 onQuickAddPlan={handleQuickAddPlan}
                 onScheduleIdea={handleScheduleIdea}
                 onCompletePlan={handleCompletePlan}
@@ -933,8 +990,10 @@ export const App: React.FC = () => {
             ) : tab === 'photos' ? (
               <PhotosView
                 events={data.events}
+                subjects={data.subjects}
                 onOpenEvent={openTimelineEvent}
-                onLogMemory={() => setEditor({ kind: 'outing' })}
+                onOpenSubject={openSubjectDetail}
+                onLogMemory={(defaultDate) => setEditor({ kind: 'outing', defaultDate })}
               />
             ) : tab === 'places' ? (
               <PlacesView
@@ -959,6 +1018,7 @@ export const App: React.FC = () => {
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteSubject={deleteSubject}
+                onMarkVisited={(place) => handleMarkSubjectTried(place, 'visited')}
                 onOpenDatePicker={() => setPickerMode('places')}
                 toolbar={renderCompactToolbar('Search cafes, restaurants, or neighborhoods...')}
               />
@@ -985,6 +1045,7 @@ export const App: React.FC = () => {
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteSubject={deleteSubject}
+                onMarkWatched={(movie) => handleMarkSubjectTried(movie, 'watched')}
                 onOpenDatePicker={() => setPickerMode('movies')}
                 toolbar={renderCompactToolbar('Search movies, shows, or release years...')}
               />
@@ -998,6 +1059,8 @@ export const App: React.FC = () => {
                 onReviewCategoryFilterChange={setReviewCategoryFilter}
                 reviewCompareFilter={reviewCompareFilter}
                 onReviewCompareFilterChange={setReviewCompareFilter}
+                reviewSortMode={reviewSortMode}
+                onReviewSortModeChange={setReviewSortMode}
                 subjectMap={subjectMap}
                 eventMap={eventMap}
                 profiles={profiles}
@@ -1041,6 +1104,7 @@ export const App: React.FC = () => {
           </Suspense>
         )}
       </main>
+      </div>
 
       {/* Accessible Toast with optional chained action & Undo */}
       {toast && (
@@ -1159,6 +1223,9 @@ export const App: React.FC = () => {
             onOpenSubject={openSubjectDetail}
             onOpenEvent={openTimelineEvent}
             onOpenEditor={setEditor}
+            onNavigate={(next) => navigateTo(next)}
+            onOpenDatePicker={() => setPickerMode('all')}
+            onOpenAppearance={() => setShowAppearance(true)}
           />
         )}
         {pickerMode && (
@@ -1167,9 +1234,19 @@ export const App: React.FC = () => {
             onClose={() => setPickerMode(null)}
             onOpenSubject={openSubjectDetail}
             onOpenEditor={setEditor}
+            onToast={showToast}
           />
         )}
       </Suspense>
+      {showAppearance && (
+        <AppearanceDrawer
+          appearance={appearance}
+          currentMember={currentMember}
+          onUpdate={updateAppearance}
+          onReset={resetAppearance}
+          onClose={() => setShowAppearance(false)}
+        />
+      )}
       {deletePrompt && (
         <ConfirmDeleteModal
           itemTitle={deletePrompt.title}

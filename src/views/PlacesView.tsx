@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, Check, Dices, ExternalLink, MapPin, Plus, RotateCcw, Star } from 'lucide-react';
+import {
+  Bookmark,
+  CalendarPlus,
+  Check,
+  Dices,
+  ExternalLink,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Star,
+} from 'lucide-react';
 import { useStore } from '../data/store';
 import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
 import { computeSubjectRatingSummary, getCompletedVisitCounts, type PlaceSortMode } from '../utils/catalogSort';
@@ -38,6 +48,7 @@ interface PlacesViewProps {
   onClearFilters: () => void;
   onOpenSubject: (subjectId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
+  onMarkVisited: (place: SubjectRecord) => Promise<void>;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteSubject: (id: string) => Promise<boolean>;
   onOpenDatePicker: () => void;
@@ -64,6 +75,7 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   onClearFilters,
   onOpenSubject,
   onOpenEditor,
+  onMarkVisited,
   onRequestDelete,
   onDeleteSubject,
   onOpenDatePicker,
@@ -133,8 +145,10 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
         </div>
       </div>
 
-      {/* Unified filter + sort bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      {toolbar}
+
+      {/* Compact status, area & sort row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter places by status">
           <button
             type="button"
@@ -160,6 +174,21 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           >
             Visited ({triedCount})
           </button>
+          {areaOptions.length >= 2 && (
+            <select
+              className="select compact-select"
+              aria-label="Filter places by area"
+              value={activeArea ?? ''}
+              onChange={(e) => setSelectedArea(e.target.value || null)}
+            >
+              <option value="">All areas</option>
+              {areaOptions.map((area) => (
+                <option key={area.key} value={area.key}>
+                  {area.label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <select
@@ -174,39 +203,6 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           <option value="az">A–Z</option>
         </select>
       </div>
-
-      {areaOptions.length >= 2 && (
-        <div
-          className="flex flex-wrap items-center gap-1.5 mb-2.5"
-          role="group"
-          aria-label="Filter places by area"
-        >
-          <button
-            type="button"
-            className={`tag-chip ${activeArea === null ? 'active' : ''}`}
-            aria-pressed={activeArea === null}
-            onClick={() => setSelectedArea(null)}
-          >
-            All areas
-          </button>
-          {areaOptions.map((area) => (
-            <button
-              key={area.key}
-              type="button"
-              className={`tag-chip ${activeArea === area.key ? 'active' : ''}`}
-              aria-pressed={activeArea === area.key}
-              onClick={() =>
-                setSelectedArea((prev) => (prev === area.key ? null : area.key))
-              }
-            >
-              <MapPin size={11} />
-              {area.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {toolbar}
 
       {visiblePlaces.length === 0 ? (
         <div className="empty-state" aria-live="polite">
@@ -372,23 +368,45 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
                       <div className="compact-row-meta-line">{statsParts.join(' · ')}</div>
                     )}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {isWantToTry ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void onMarkVisited(place)}
+                        >
+                          <Check size={12} />
+                          Mark visited
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            onOpenEditor({
+                              kind: 'review',
+                              defaultSubjectId: place.id,
+                              defaultSubjectName: place.name,
+                            })
+                          }
+                        >
+                          <Star size={12} />
+                          {summary.reviewCount > 0 ? 'Add review' : 'Rate'}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-ghost btn-sm"
                         onClick={() =>
                           onOpenEditor({
-                            kind: 'review',
-                            defaultSubjectId: place.id,
-                            defaultSubjectName: place.name,
+                            kind: 'event',
+                            defaultStatus: 'pending',
+                            defaultPlaceId: place.id,
+                            defaultTitle: place.name,
                           })
                         }
                       >
-                        {isWantToTry ? <Check size={12} /> : <Star size={12} />}
-                        {isWantToTry
-                          ? 'Mark visited'
-                          : summary.reviewCount > 0
-                            ? 'Add review'
-                            : 'Rate'}
+                        <CalendarPlus size={12} />
+                        Plan
                       </button>
                       {primaryMapHref && (
                         <a

@@ -407,23 +407,31 @@ export const TabSkeleton: React.FC<{ tab: SkeletonTab }> = ({ tab }) => {
 
 export const AppShellSkeleton: React.FC<{ tab: SkeletonTab }> = ({ tab }) => (
   <div className="app-shell">
-    <header className="cozy-header">
-      <div className="cozy-header-inner">
-        <Bone className="h-6 w-28 rounded-md" />
-        <div className="flex items-center gap-1.5 max-[760px]:hidden">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Bone key={i} className="h-8 w-20 rounded-full" />
-          ))}
+    <aside className="cozy-sidebar" aria-hidden="true">
+      <div className="sidebar-top">
+        <div className="flex items-center gap-2.5">
+          <Bone className="h-8 w-8 rounded-[10px]" />
+          <Bone className="h-5 w-24 rounded-md" />
         </div>
-        <div className="flex items-center gap-1.5">
-          <Bone className="h-7 w-7 rounded-full" />
-          <Bone className="h-7 w-7 rounded-full" />
-          <Bone className="h-8 w-20 rounded-full" />
-        </div>
+        <Bone className="h-7 w-7 rounded-lg" />
       </div>
-    </header>
-    <main className="cozy-main">
-      <TabSkeleton tab={tab} />
-    </main>
+      <div className="sidebar-actions">
+        <Bone className="h-9 w-full rounded-[12px]" />
+        <Bone className="h-9 w-full rounded-[12px]" />
+      </div>
+      <div className="sidebar-scroll space-y-1.5 pt-2">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Bone key={i} className="h-9 w-full rounded-[11px]" />
+        ))}
+      </div>
+      <div className="sidebar-footer">
+        <Bone className="h-11 w-full rounded-[13px]" />
+      </div>
+    </aside>
+    <div className="app-content-area">
+      <main className="cozy-main">
+        <TabSkeleton tab={tab} />
+      </main>
+    </div>
   </div>
 );

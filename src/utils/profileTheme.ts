@@ -138,16 +138,36 @@ export function getProfileStyleVars(
 }
 
 export function getGlobalMemberVars(
-  profiles: Record<MemberId, MemberProfile>
+  profiles: Record<MemberId, MemberProfile>,
+  activeAccentOverride?: { profile: MemberProfile; mode: 'light' | 'dark' }
 ): React.CSSProperties {
   const kariAccent = resolveProfileAccentHex(profiles.kari);
   const emiAccent = resolveProfileAccentHex(profiles.emi);
-  return {
+  const vars: Record<string, string> = {
     '--member-kari-accent': kariAccent,
     '--member-kari-ink-light': resolveAccentInk(kariAccent, '#fbfaf7', 'light'),
     '--member-kari-ink-dark': resolveAccentInk(kariAccent, '#1c2128', 'dark'),
     '--member-emi-accent': emiAccent,
     '--member-emi-ink-light': resolveAccentInk(emiAccent, '#fbfaf7', 'light'),
     '--member-emi-ink-dark': resolveAccentInk(emiAccent, '#1c2128', 'dark'),
-  } as React.CSSProperties;
+  };
+
+  if (activeAccentOverride) {
+    const rawHex = resolveProfileAccentHex(activeAccentOverride.profile);
+    const surfaceBg = activeAccentOverride.mode === 'dark' ? '#1c2128' : '#fbfaf7';
+    const accessible = resolveAccentInk(rawHex, surfaceBg, activeAccentOverride.mode);
+    const hoverMix = activeAccentOverride.mode === 'dark' ? 'white 14%' : 'black 14%';
+    vars['--color-blue'] = accessible;
+    vars['--color-blue-hover'] = `color-mix(in srgb, ${accessible}, ${hoverMix})`;
+    vars['--color-blue-soft'] =
+      activeAccentOverride.mode === 'dark'
+        ? `color-mix(in srgb, ${accessible} 18%, transparent)`
+        : `color-mix(in srgb, ${accessible} 12%, var(--color-surface))`;
+    vars['--color-blue-border'] =
+      activeAccentOverride.mode === 'dark'
+        ? `color-mix(in srgb, ${accessible} 38%, transparent)`
+        : `color-mix(in srgb, ${accessible} 30%, var(--color-border))`;
+  }
+
+  return vars as React.CSSProperties;
 }

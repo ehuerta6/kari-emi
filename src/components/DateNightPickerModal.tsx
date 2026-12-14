@@ -1,8 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Dices, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarPlus,
+  Dices,
+  ExternalLink,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useStore } from '../data/store';
+import { getOffsetLocalDate, getTodayLocalDate } from '../utils/dates';
+import { getLocationHref } from '../utils/links';
 import {
   getDateIdeaCandidates,
+  getPlaceLocations,
   pickRandomDateIdea,
   type DatePickerMode,
 } from '../utils/subjects';
@@ -14,6 +25,7 @@ interface DateNightPickerModalProps {
   onClose: () => void;
   onOpenSubject: (subjectId: string) => void;
   onOpenEditor: (editor: EditorState) => void;
+  onToast?: (message: string, onUndo?: () => Promise<boolean>) => void;
 }
 
 const MODE_OPTIONS: Array<{ value: DatePickerMode; label: string }> = [
@@ -29,8 +41,9 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
   onClose,
   onOpenSubject,
   onOpenEditor,
+  onToast,
 }) => {
-  const { data, getSubjectReviewBucket } = useStore();
+  const { data, getSubjectReviewBucket, createEvent, updateEvent, deleteEvent } = useStore();
   const [mode, setMode] = useState<DatePickerMode>(initialMode);
   const [tagId, setTagId] = useState<string>('');
   const [pickedId, setPickedId] = useState<string | null>(
@@ -40,6 +53,9 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
         getReviewBucket: getSubjectReviewBucket,
       })?.id ?? null
   );
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
+  const [schedulingBusy, setSchedulingBusy] = useState(false);
 
   const candidates = useMemo(
     () =>
@@ -56,6 +72,18 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
     [candidates, pickedId]
   );
 
+  const pickedSubject = useMemo(
+    () => (picked?.subjectId ? data.subjects.find((s) => s.id === picked.subjectId) : undefined),
+    [data.subjects, picked]
+  );
+
+  const primaryMapHref = useMemo(() => {
+    if (!pickedSubject || pickedSubject.kind !== 'place') return undefined;
+    return getPlaceLocations(pickedSubject)
+      .map((loc) => getLocationHref(loc.address))
+      .find(Boolean);
+  }, [pickedSubject]);
+
   const roll = (nextMode = mode, nextTagId = tagId, excludeId?: string) => {
     const next = pickRandomDateIdea(data, {
       mode: nextMode,
@@ -64,6 +92,7 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
       getReviewBucket: getSubjectReviewBucket,
     });
     setPickedId(next?.id ?? null);
+    setShowSchedule(false);
   };
 
   const handleOpenPicked = () => {
@@ -81,6 +110,46 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
       }
     }
   };
+
+  const handleSchedulePicked = async (chosenDate: string) => {
+    if (!picked || !chosenDate || schedulingBusy) return;
+    setSchedulingBusy(true);
+    try {
+      if (picked.eventId) {
+        const existing = data.events.find((e) => e.id === picked.eventId);
+        if (!existing) return;
+        const prevDate = existing.date;
+        if (await updateEvent(existing.id, { date: chosenDate })) {
+          onToast?.(`Scheduled “${existing.title}” for ${chosenDate}`, () =>
+            updateEvent(existing.id, { date: prevDate })
+          );
+          onClose();
+        }
+        return;
+      }
+
+      const created = await createEvent({
+        title: picked.title,
+        status: 'pending',
+        date: chosenDate,
+        placeId: pickedSubject?.kind === 'place' ? pickedSubject.id : undefined,
+        subjectId: pickedSubject?.id,
+        subjectName: pickedSubject?.name,
+        tagIds: pickedSubject?.tagIds ?? [],
+      });
+      if (created) {
+        onToast?.(`Scheduled “${created.title}” for ${chosenDate}`, () =>
+          deleteEvent(created.id)
+        );
+        onClose();
+      }
+    } finally {
+      setSchedulingBusy(false);
+    }
+  };
+
+  const today = getTodayLocalDate();
+  const tomorrow = getOffsetLocalDate(1);
 
   return (
     <Modal
@@ -147,10 +216,20 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
             {picked.subtitle && (
               <p className="m-0 mt-1 text-[0.86rem] text-ink-secondary">{picked.subtitle}</p>
             )}
+
             <div className="flex items-center gap-2 flex-wrap mt-3">
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                onClick={() => setShowSchedule((prev) => !prev)}
+                aria-expanded={showSchedule}
+              >
+                <CalendarPlus size={13} />
+                Schedule it
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
                 onClick={() => roll(mode, tagId, picked.id)}
                 disabled={candidates.length <= 1}
               >
@@ -159,13 +238,75 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={handleOpenPicked}
               >
                 Open card
                 <ArrowRight size={13} />
               </button>
+              {primaryMapHref && (
+                <a
+                  href={primaryMapHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-ghost btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={13} />
+                  Maps
+                </a>
+              )}
             </div>
+
+            {showSchedule && (
+              <form
+                className="mt-3 pt-3 border-t border-border flex flex-wrap items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSchedulePicked(scheduleDate);
+                }}
+              >
+                <button
+                  type="button"
+                  className={`tag-chip ${scheduleDate === today ? 'active' : ''}`}
+                  disabled={schedulingBusy}
+                  onClick={() => void handleSchedulePicked(today)}
+                >
+                  Tonight
+                </button>
+                <button
+                  type="button"
+                  className={`tag-chip ${scheduleDate === tomorrow ? 'active' : ''}`}
+                  disabled={schedulingBusy}
+                  onClick={() => void handleSchedulePicked(tomorrow)}
+                >
+                  Tomorrow
+                </button>
+                <input
+                  type="date"
+                  className="input !w-auto !py-1 !px-2 !min-h-[28px] text-[0.78rem]"
+                  value={scheduleDate}
+                  onChange={(e) => setScheduleDate(e.target.value)}
+                  aria-label={`Choose date for ${picked.title}`}
+                  required
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={!scheduleDate || schedulingBusy}
+                >
+                  {schedulingBusy ? 'Saving…' : 'Save plan'}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Cancel scheduling"
+                  onClick={() => setShowSchedule(false)}
+                >
+                  <X size={13} />
+                </button>
+              </form>
+            )}
           </div>
         ) : (
           <div className="empty-state" aria-live="polite">
