@@ -1,3 +1,4 @@
+import { reviewGroupKey } from './reviewLinking';
 import type { EventRecord, MemberId, ReviewRecord, SubjectRecord } from '../types/domain';
 import { getLatestReviewByAuthor } from './subjects';
 
@@ -138,9 +139,7 @@ export function computeReviewCompareCounts(
 ): ReviewCompareCounts {
   const groups = new Map<string, { hasKari: boolean; hasEmi: boolean }>();
   for (const rev of reviews) {
-    const key = rev.subjectId
-      ? `sub:${rev.subjectId}`
-      : `name:${rev.subjectName.trim().toLowerCase()}`;
+    const key = reviewGroupKey(rev);
     const entry = groups.get(key) ?? { hasKari: false, hasEmi: false };
     if (rev.authorId === 'kari') entry.hasKari = true;
     else entry.hasEmi = true;

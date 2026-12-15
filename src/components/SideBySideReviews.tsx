@@ -335,6 +335,8 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                 </button>
               </div>
             </form>
+          ) : !group.subjectId && !group.eventId ? (
+            <span className="field-hint">Link this review to a saved item to compare notes.</span>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
               <button

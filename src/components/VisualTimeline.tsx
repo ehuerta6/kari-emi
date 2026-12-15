@@ -279,6 +279,13 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
+                          onClick={() => onOpenEditor({ kind: 'outing', existingEvent: ev })}
+                        >
+                          Add items
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
                           onClick={() =>
                             onOpenEditor({
                               kind: 'review',

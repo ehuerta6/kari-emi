@@ -129,3 +129,13 @@ it('counts additional stops once per completed memory', () => {
   ]);
   expect([...counts]).toEqual([['cafe', 1], ['park', 1]]);
 });
+
+it('does not pair unlinked reviews across memories', () => {
+  const reviews = [
+    makeReview({ id: 'r1', subjectName: 'Tea', authorId: 'kari', eventId: 'day1' }),
+    makeReview({ id: 'r2', subjectName: 'Tea', authorId: 'emi', eventId: 'day2' }),
+  ];
+  expect(computeReviewCompareCounts(reviews, 'kari').both).toBe(0);
+  reviews[1].eventId = 'day1';
+  expect(computeReviewCompareCounts(reviews, 'kari').both).toBe(1);
+});
