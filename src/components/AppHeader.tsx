@@ -181,7 +181,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             onClick={() => onNavigate('photos')}
           >
             <Images size={14} aria-hidden="true" />
-            Photos
+            Album
           </button>
           <button
             type="button"

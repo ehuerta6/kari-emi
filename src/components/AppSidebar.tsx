@@ -57,7 +57,7 @@ const PRIMARY_NAV: Array<{
 }> = [
   { id: 'home', label: 'Home', Icon: Home },
   { id: 'timeline', label: 'Timeline', Icon: CalendarRange },
-  { id: 'photos', label: 'Photos', Icon: Images },
+  { id: 'photos', label: 'Album', Icon: Images },
   { id: 'places', label: 'Places', Icon: MapPin },
   { id: 'movies', label: 'Movies', Icon: Film },
   { id: 'reviews', label: 'Reviews', Icon: Star },

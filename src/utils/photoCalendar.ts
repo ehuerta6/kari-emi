@@ -129,10 +129,53 @@ export function buildMonthGrid(
 
 /** Sorted (oldest → newest) list of months that contain at least one photo. */
 export function getPhotoMonths(photosByDate: Map<string, DayPhoto[]>): MonthCursor[] {
+  return getMonthsWithEntries(photosByDate);
+}
+
+/** Sorted (oldest → newest) list of months that have at least one key in any of the maps. */
+export function getMonthsWithEntries(...byDateMaps: Array<Map<string, unknown>>): MonthCursor[] {
   const seen = new Map<string, MonthCursor>();
-  for (const date of photosByDate.keys()) {
-    const cursor = parseMonthKey(date);
-    if (cursor) seen.set(`${cursor.year}-${cursor.month}`, cursor);
+  for (const byDate of byDateMaps) {
+    for (const date of byDate.keys()) {
+      const cursor = parseMonthKey(date);
+      if (cursor) seen.set(`${cursor.year}-${cursor.month}`, cursor);
+    }
   }
   return [...seen.values()].sort(compareMonths);
+}
+
+/** Stable `YYYY-MM` key for a month cursor (used for anchors and React keys). */
+export function monthKey(cursor: MonthCursor): string {
+  return `${cursor.year}-${pad(cursor.month + 1)}`;
+}
+
+/**
+ * Groups completed memories that have no photos by local calendar date, so the album
+ * can mark those days without inventing a photo for them.
+ */
+export function groupPhotolessMemoriesByDate(events: EventRecord[]): Map<string, EventRecord[]> {
+  const byDate = new Map<string, EventRecord[]>();
+  for (const event of events) {
+    if (event.status !== 'done' || event.photos?.length) continue;
+    const date = getEventCalendarDate(event);
+    if (!date) continue;
+    const list = byDate.get(date) ?? [];
+    list.push(event);
+    byDate.set(date, list);
+  }
+  return byDate;
+}
+
+/**
+ * Months shown in the album, newest first: every month with photos or photo-less memories,
+ * plus the current month so a memory can always be logged for today.
+ */
+export function getAlbumMonths(
+  photosByDate: Map<string, DayPhoto[]>,
+  memoriesByDate: Map<string, EventRecord[]>,
+  currentMonth: MonthCursor
+): MonthCursor[] {
+  const months = getMonthsWithEntries(photosByDate, memoriesByDate);
+  if (!months.some((m) => compareMonths(m, currentMonth) === 0)) months.push(currentMonth);
+  return months.sort(compareMonths).reverse();
 }
