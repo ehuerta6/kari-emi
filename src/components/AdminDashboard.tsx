@@ -112,9 +112,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     const eventCounts = new Map<string, number>();
     for (const e of data.events) {
-      if (e.subjectId) eventCounts.set(e.subjectId, (eventCounts.get(e.subjectId) ?? 0) + 1);
-      if (e.placeId && e.placeId !== e.subjectId) {
-        eventCounts.set(e.placeId, (eventCounts.get(e.placeId) ?? 0) + 1);
+      for (const id of new Set([e.subjectId, e.placeId, ...(e.itemIds ?? [])])) {
+        if (id) eventCounts.set(id, (eventCounts.get(id) ?? 0) + 1);
       }
     }
     return rawGroups.map((group) => ({

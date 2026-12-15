@@ -58,6 +58,12 @@ export function resolveUnambiguousSubjectMatch(
   return null;
 }
 
+export function reviewGroupKey(review: ReviewRecord): string {
+  if (review.subjectId) return 'sub:' + review.subjectId;
+  if (!review.eventId) return 'review:' + review.id;
+  return JSON.stringify([review.eventId, normalizeSubjectMatchKey(review.subjectName)]);
+}
+
 export interface SideBySideReviewGroup {
   key: string;
   subjectName: string;
@@ -80,20 +86,16 @@ export function groupSideBySideReviews(
   const groupMap = new Map<string, SideBySideReviewGroup>();
 
   for (const rev of reviews) {
-    const resolvedSub = rev.subjectId
-      ? subjectMap.get(rev.subjectId) ?? null
-      : resolveUnambiguousSubjectMatch(rev, subjects, eventMap);
-
-    const effectiveSubjectId = rev.subjectId || resolvedSub?.id;
-    const key = effectiveSubjectId
-      ? `sub:${effectiveSubjectId}`
-      : `name:${normalizeSubjectMatchKey(rev.subjectName)}`;
-
+    const effectiveSubjectId = rev.subjectId;
+    const resolvedSub = effectiveSubjectId ? subjectMap.get(effectiveSubjectId) : undefined;
+    const key = reviewGroupKey(rev);
     let group = groupMap.get(key);
     if (!group) {
+      const suggested = resolveUnambiguousSubjectMatch(rev, subjects, eventMap);
       const ambiguousCandidates = !effectiveSubjectId
         ? findExactSubjectMatches(subjects, rev.subjectName)
         : [];
+      if (suggested) ambiguousCandidates.sort((a, b) => Number(b === suggested) - Number(a === suggested));
       group = {
         key,
         subjectName: resolvedSub?.name ?? rev.subjectName,

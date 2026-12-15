@@ -1,3 +1,4 @@
+import { reviewGroupKey } from './reviewLinking';
 import type {
   AppDataState,
   EventRecord,
@@ -298,7 +299,7 @@ export function computeCoupleRecap(
 
   const wantToTryCount = data.subjects.filter((s) => s.tryStatus === 'want_to_try').length;
 
-  // Group rated reviews from `year` by subjectId (or normalized subjectName) to compare Kari vs Emi
+  // Group rated reviews from `year` using the same groups as the review cards to compare Kari vs Emi
   const bySubject = new Map<
     string,
     { subjectName: string; subjectId?: string; kari?: number; emi?: number }
@@ -310,7 +311,7 @@ export function computeCoupleRecap(
 
   for (const rev of sortedReviews) {
     if (rev.rating === undefined) continue;
-    const key = rev.subjectId ?? `name:${normalizeNameForMatch(rev.subjectName)}`;
+    const key = reviewGroupKey(rev);
     const entry = bySubject.get(key) ?? {
       subjectName: rev.subjectName,
       subjectId: rev.subjectId,

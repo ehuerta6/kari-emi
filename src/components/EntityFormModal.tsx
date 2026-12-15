@@ -45,7 +45,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
   let maxWidth = 530;
 
   if (editor.kind === 'outing') {
-    title = editor.existingEvent ? `Add reviews — ${editor.existingEvent.title}` : 'Log memory';
+    title = editor.existingEvent ? `Add items & reviews — ${editor.existingEvent.title}` : 'Log memory';
     maxWidth = 600;
   } else {
     const isEditing = Boolean(editor.existing);

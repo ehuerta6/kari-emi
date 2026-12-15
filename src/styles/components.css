@@ -538,7 +538,11 @@
   }
 
   .vtimeline-card-top {
-    @apply flex items-center justify-end gap-2 min-h-6;
+    @apply flex flex-wrap items-center justify-end gap-2 min-h-6;
+  }
+
+  .vtimeline-card-top .card-actions {
+    @apply max-w-full flex-wrap justify-end;
   }
 
   .vtimeline-mobile-date {

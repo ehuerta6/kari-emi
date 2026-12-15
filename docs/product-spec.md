@@ -74,6 +74,8 @@ The product includes:
 - Canceling a plan or idea means deleting that event.
 - Dates and times are displayed in the viewing device's local timezone. All-day events retain their calendar date without timezone conversion.
 
+A memory can include several catalog items, including stops without ratings. Choose or create each item once and optionally add both people’s reviews. A dish can belong to a different place from the main stop. Unchecking an additional item in the editor preserves its catalog entry and any reviews. Reviewed items still appear through their reviews.
+
 ### Reviews, subjects, and duplicate prevention
 
 - A review belongs to one author and must name what it reviews. The subject can be any named thing and can be reused.
@@ -81,7 +83,7 @@ The product includes:
 - **Catalog linking & duplicate prevention:**
   - Typing a subject name in the review form that matches an existing catalog item displays a 1-click **Link to...** banner (showing parent place context when multiple menu items share a name).
   - Creating a new catalog item whose name matches an existing item of the same kind displays a non-blocking duplicate warning (and prompts setting a parent place for menu items at different venues).
-  - Side-by-side review cards automatically merge legacy unlinked reviews with a catalog subject when there is a single unambiguous exact-name match, while keeping distinct venues separate.
+  - Side-by-side reviews suggest matching catalog items. A name alone never establishes a link. Unlinked reviews stay separate across outings.
 - When writing a new review for a subject the **same author** has already reviewed, the form shows a non-blocking warning and offers to edit the existing review instead, while still allowing saving anyway (e.g. for a rewatch or revisit).
 - Picking a saved subject or linked event in the review form automatically fills the review date from that subject or event unless the user has already edited the date manually.
 - Review text and rating are optional fields. Ratings use a 1-to-5-star scale in half-star increments. Reviews do not produce a combined couple rating.

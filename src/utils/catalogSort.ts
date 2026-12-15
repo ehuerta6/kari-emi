@@ -1,3 +1,4 @@
+import { reviewGroupKey } from './reviewLinking';
 import type { EventRecord, MemberId, ReviewRecord, SubjectRecord } from '../types/domain';
 import { getLatestReviewByAuthor } from './subjects';
 
@@ -51,9 +52,10 @@ function highestIndividualRating(subjectId: string, reviews: ReviewRecord[]): nu
 export function getCompletedVisitCounts(events: EventRecord[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const event of events) {
-    const placeId = event.placeId ?? event.subjectId;
-    if (event.status !== 'done' || !placeId) continue;
-    counts.set(placeId, (counts.get(placeId) ?? 0) + 1);
+    if (event.status !== 'done') continue;
+    for (const id of new Set([event.placeId, event.subjectId, ...(event.itemIds ?? [])])) {
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
   }
   return counts;
 }
@@ -137,9 +139,7 @@ export function computeReviewCompareCounts(
 ): ReviewCompareCounts {
   const groups = new Map<string, { hasKari: boolean; hasEmi: boolean }>();
   for (const rev of reviews) {
-    const key = rev.subjectId
-      ? `sub:${rev.subjectId}`
-      : `name:${rev.subjectName.trim().toLowerCase()}`;
+    const key = reviewGroupKey(rev);
     const entry = groups.get(key) ?? { hasKari: false, hasEmi: false };
     if (rev.authorId === 'kari') entry.hasKari = true;
     else entry.hasEmi = true;

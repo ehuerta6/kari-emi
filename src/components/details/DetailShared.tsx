@@ -42,6 +42,7 @@ export function useSubjectDetailData(subject: SubjectRecord) {
       (event) =>
         event.placeId === subject.id ||
         event.subjectId === subject.id ||
+        event.itemIds?.includes(subject.id) ||
         reviewedEventIds.has(event.id)
     )
     .sort((a, b) => getEventCalendarDate(b).localeCompare(getEventCalendarDate(a)));

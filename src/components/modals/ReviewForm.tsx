@@ -347,6 +347,8 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
 
       <SubjectCombobox
         id="rev-subject"
+        explicitSelection
+        contextPlaceId={alsoSaveMemory ? undefined : data.events.find((event) => event.id === eventId)?.placeId}
         label="What are you reviewing? *"
         placeholder="Search, create, or type any place, dish, or movie..."
         valueId={subjectId}

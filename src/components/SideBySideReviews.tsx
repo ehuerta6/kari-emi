@@ -335,6 +335,8 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                 </button>
               </div>
             </form>
+          ) : !group.subjectId && !group.eventId ? (
+            <span className="field-hint">Link this review to a saved item to compare notes.</span>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
               <button
@@ -439,7 +441,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
           linkedSub && isMovieSubject(linkedSub, getSubjectReviewBucket)
         );
         const displayTitle = formatTitleWithYear(group.subjectName, linkedSub?.releaseYear);
-        const canQuickLinkUnique = Boolean(linkedSub && group.unlinkedReviews.length > 0);
+
 
         return (
           <article key={group.key} className="content-card sbs-review-card">
@@ -506,18 +508,6 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
                     ))}
                   </div>
                 )}
-                {canQuickLinkUnique && linkedSub && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm text-blue"
-                    disabled={linkingKey === group.key}
-                    title={`Link ${group.unlinkedReviews.length === 1 ? 'review' : 'reviews'} to ${linkedSub.name} in catalog`}
-                    onClick={() => void handleLinkGroupToSubject(group, linkedSub)}
-                  >
-                    <Link2 size={12} />
-                    {linkingKey === group.key ? 'Linking…' : 'Link'}
-                  </button>
-                )}
                 {linkedSub && !hideDetailsLink && (
                   <button
                     type="button"
@@ -531,7 +521,7 @@ export const SideBySideReviews: React.FC<SideBySideReviewsProps> = ({
               </div>
             </div>
 
-            {!linkedSub && group.ambiguousCandidates.length > 1 && (
+            {!linkedSub && group.ambiguousCandidates.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-border bg-surface-tint/60 px-2.5 py-1.5 text-[0.76rem] text-ink-secondary">
                 <span>Link to:</span>
                 {group.ambiguousCandidates.map((candidate) => {

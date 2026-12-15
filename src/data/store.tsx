@@ -167,7 +167,8 @@ export interface StoreContextValue {
     Promise<'saved' | 'rejected' | 'unknown'>;
   updateEvent: (
     id: string,
-    patch: Partial<Omit<EventRecord, 'id' | 'createdBy' | 'createdAt'>>
+    patch: Partial<Omit<EventRecord, 'id' | 'createdBy' | 'createdAt' | 'itemIds'>>,
+    removeItems?: string[]
   ) => Promise<boolean>;
   toggleEventStatus: (id: string) => Promise<boolean>;
   deleteEvent: (id: string) => Promise<boolean>;
@@ -282,6 +283,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tagsRes,
       subjectsRes,
       eventsRes,
+      itemsRes,
       reviewsRes,
       preferencesRes,
       wishlistRes,
@@ -296,6 +298,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from('tags').select('id, name').order('name'),
       supabase.from('subjects').select('*').order('updated_at', { ascending: false }),
       supabase.from('events').select('*').order('date', { ascending: false, nullsFirst: false }),
+      supabase.from('event_items').select('event_id,subject_id'),
       supabase.from('reviews').select('*').order('date', { ascending: false }),
       supabase.from('preferences').select('*').order('updated_at', { ascending: false }),
       supabase.from('wishlist').select('*').order('updated_at', { ascending: false }),
@@ -344,7 +347,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (
-      [tagsRes, subjectsRes, eventsRes, reviewsRes, preferencesRes, wishlistRes, entityTagsRes].some(
+      [tagsRes, subjectsRes, eventsRes, itemsRes, reviewsRes, preferencesRes, wishlistRes, entityTagsRes].some(
         (result) => result.error
       )
     ) {
@@ -434,7 +437,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           locationsComplete,
           photosByEntity
         ),
-        events: mapEventRows((eventsRes.data ?? []) as DbEventRow[], tagLookup, photosByEntity),
+        events: mapEventRows((eventsRes.data ?? []) as DbEventRow[], tagLookup, photosByEntity)
+          .map(event => ({
+            ...event,
+            itemIds: (itemsRes.data ?? []).filter(row => row.event_id === event.id).map(row => row.subject_id),
+          })),
         reviews: mapReviewRows((reviewsRes.data ?? []) as DbReviewRow[], tagLookup),
         preferences: mapPreferenceRows((preferencesRes.data ?? []) as DbPreferenceRow[], tagLookup),
         wishlist: mapWishlistRows((wishlistRes.data ?? []) as DbWishlistRow[], tagLookup),
@@ -892,6 +899,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           date: next.date ?? null,
           starts_at: next.startsAt ?? null,
           place_id: next.placeId ?? null,
+          subject_id: next.subjectId ?? null,
+          subject_name: next.subjectName ?? null,
           notes: next.notes ?? null,
         },
         next.tagIds,
@@ -904,13 +913,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return next;
   };
 
-  const saveOuting: StoreContextValue['saveOuting'] = async ({ eventId, event, subject, reviews }) => {
+  const saveOuting: StoreContextValue['saveOuting'] = async ({ eventId, event, subjectId, subject, reviews, extraItems = [] }) => {
+    const primary = { subjectId: subjectId ?? event?.subjectId ?? subject?.id, subject, reviews };
+    const items = event || primary.subjectId || reviews.length ? [primary, ...extraItems] : extraItems;
+    const itemIds = items.flatMap(item => item.subjectId ?? item.subject?.id ?? []);
     const who = currentUserId;
     if (!who) return 'rejected';
     if (supabase) {
       const isCurrent = sessionLoads.capture();
       try {
-        const result = await supabase.rpc('save_outing', {
+        const result = await supabase.rpc('save_outing_items', {
           outing_id: eventId,
           outing_fields: event ? {
             title: event.title,
@@ -923,25 +935,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             notes: event.notes ?? null,
           } : null,
           outing_tags: event?.tagIds ?? null,
-          outing_subject: subject ? {
-            id: subject.id,
-            name: subject.name,
-            kind: subject.kind,
-            parent_place_id: subject.parentPlaceId ?? null,
-            tmdb_id: subject.tmdbId ?? null,
-            tmdb_media_type: subject.tmdbMediaType ?? null,
-            release_year: subject.releaseYear ?? null,
-            poster_path: subject.posterPath ?? null,
-          } : null,
-          outing_reviews: reviews.map((review) => ({
-            id: review.id,
-            author_id: review.authorId,
-            subject_id: review.subjectId ?? null,
-            subject_name: review.subjectName,
-            rating: review.rating ?? null,
-            text: review.text ?? null,
-            date: review.date,
-            tag_ids: review.tagIds,
+          outing_items: items.map(({ subjectId, subject, reviews }) => ({
+            subject_id: subjectId ?? subject?.id ?? null,
+            subject: subject ? {
+              id: subject.id,
+              name: subject.name,
+              kind: subject.kind,
+              parent_place_id: subject.parentPlaceId ?? null,
+              tmdb_id: subject.tmdbId ?? null,
+              tmdb_media_type: subject.tmdbMediaType ?? null,
+              release_year: subject.releaseYear ?? null,
+              poster_path: subject.posterPath ?? null,
+            } : null,
+            reviews: reviews.map((review) => ({
+              id: review.id,
+              author_id: review.authorId,
+              subject_id: review.subjectId ?? null,
+              subject_name: review.subjectName,
+              rating: review.rating ?? null,
+              text: review.text ?? null,
+              date: review.date,
+              tag_ids: review.tagIds,
+            })),
           })),
         });
         if (!isCurrent()) return 'unknown';
@@ -962,17 +977,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const audit = { createdBy: who, updatedBy: who, createdAt: now, updatedAt: now };
     setData((prev) => {
       const nextEvents = event && !prev.events.some((entry) => entry.id === eventId)
-        ? [{ ...audit, ...event, id: eventId, status: 'done' as const }, ...prev.events]
-        : prev.events;
-      const newReviews = reviews
+        ? [{ ...audit, ...event, id: eventId, itemIds: itemIds.filter(id => id !== event.subjectId), status: 'done' as const }, ...prev.events]
+        : prev.events.map(entry => entry.id === eventId
+          ? { ...entry, itemIds: [...new Set([...(entry.itemIds ?? []), ...itemIds])].filter(id => id !== entry.subjectId) }
+          : entry);
+      const newReviews = items.flatMap(item => item.reviews)
         .filter((review) => !prev.reviews.some((entry) => entry.id === review.id))
         .map((review) => ({ ...audit, ...review }));
       const nextSubjects = prev.subjects.map((entry) =>
-        event?.subjectId === entry.id && entry.tryStatus === 'want_to_try'
+        itemIds.includes(entry.id) && entry.tryStatus === 'want_to_try'
           ? { ...entry, tryStatus: 'tried' as const, updatedBy: who, updatedAt: now }
           : entry
       );
-      if (subject && !nextSubjects.some((entry) => entry.id === subject.id)) {
+      for (const { subject } of items) {
+        if (!subject || nextSubjects.some(entry => entry.id === subject.id)) continue;
         nextSubjects.unshift({ ...audit, ...subject, tryStatus: 'tried', tagIds: [] });
       }
       return { ...prev, events: nextEvents, reviews: [...newReviews, ...prev.reviews], subjects: nextSubjects };
@@ -980,7 +998,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return 'saved';
   };
 
-  const updateEvent: StoreContextValue['updateEvent'] = async (id, patch) => {
+  const updateEvent: StoreContextValue['updateEvent'] = async (id, patch, removeItems = []) => {
     const now = new Date().toISOString();
     const who = actor();
     const dbPatch: Record<string, unknown> = {};
@@ -992,12 +1010,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if ('subjectId' in patch) dbPatch.subject_id = patch.subjectId ?? null;
     if ('subjectName' in patch) dbPatch.subject_name = patch.subjectName ?? null;
     if ('notes' in patch) dbPatch.notes = patch.notes ?? null;
-    if (!(await saveRemoteCard('event', id, dbPatch, patch.tagIds))) return false;
+    if (supabase) {
+      if (!(await writeRemote(supabase.rpc('update_outing', {
+        outing_id: id, outing_fields: dbPatch, outing_tags: patch.tagIds ?? null, remove_items: removeItems,
+      })))) return false;
+    } else if (!isLocalDemoMode) return false;
     setData((prev) => ({
       ...prev,
-      events: prev.events.map((e) =>
-        e.id === id ? { ...e, ...patch, updatedBy: who, updatedAt: now } : e
-      ),
+      events: prev.events.map((e) => {
+        if (e.id !== id) return e;
+        const next = { ...e, ...patch, updatedBy: who, updatedAt: now };
+        next.itemIds = e.itemIds?.filter(item => item !== next.subjectId && !removeItems.includes(item));
+        return next;
+      }),
     }));
     return true;
   };
@@ -1205,9 +1230,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         .filter((s) => s.id !== id)
         .map((s) => (s.parentPlaceId === id ? { ...s, parentPlaceId: undefined } : s)),
       events: prev.events.map((event) =>
-        event.placeId === id || event.subjectId === id
+        event.placeId === id || event.subjectId === id || event.itemIds?.includes(id)
           ? {
               ...event,
+              itemIds: event.itemIds?.filter(item => item !== id),
               placeId: event.placeId === id ? undefined : event.placeId,
               subjectId: event.subjectId === id ? undefined : event.subjectId,
             }

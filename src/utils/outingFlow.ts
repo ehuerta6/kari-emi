@@ -91,14 +91,19 @@ export type OutingSubjectDraft = Pick<
   'name' | 'kind' | 'tmdbId' | 'tmdbMediaType' | 'releaseYear' | 'posterPath'
 >;
 
-export interface OutingSaveInput {
+export interface OutingItemInput {
+  subjectId?: string;
+  subject?: OutingSubjectDraft & { id: string; parentPlaceId?: string };
+  reviews: Array<OutingReviewInput & { id: string }>;
+}
+
+export interface OutingSaveInput extends OutingItemInput {
+  extraItems?: OutingItemInput[];
   eventId: string;
   event?: Pick<
     EventRecord,
     'title' | 'date' | 'startsAt' | 'placeId' | 'subjectId' | 'subjectName' | 'notes' | 'tagIds'
   >;
-  subject?: OutingSubjectDraft & { id: string; parentPlaceId?: string };
-  reviews: Array<OutingReviewInput & { id: string }>;
 }
 
 export function hasMemberReviewContent(draft: MemberReviewDraft): boolean {

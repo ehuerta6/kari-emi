@@ -1,23 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { MAX_ENTITY_PHOTOS, validatePhotoFile } from '../../lib/storage';
-import { formatTitleWithYear } from '../../lib/tmdb';
-import type { EventRecord, MemberId } from '../../types/domain';
+import { findExactSubjectMatches, normalizeSubjectMatchKey } from '../../utils/reviewLinking';
+import type { EventRecord } from '../../types/domain';
 import { getEditedEventStartsAt, getEventCalendarDate, getTodayLocalDate } from '../../utils/dates';
 import {
   buildOutingReviewInputs,
   hasMemberReviewContent,
   inferEventReviewContext,
   resolveOutingTitle,
-  type MemberReviewDraft,
+  type OutingItemInput,
   type OutingSaveInput,
-  type OutingSubjectDraft,
 } from '../../utils/outingFlow';
-import { isMovieSubject } from '../../utils/subjects';
-import { HalfStarPicker } from '../HalfStarRating';
-import { MemberAvatar } from '../MemberAvatar';
-import { MoviePoster } from '../MoviePoster';
+import { OutingItemFields, emptyOutingItem, type OutingItemDraft } from './OutingItemFields';
 import { PendingPhotoPicker } from '../PhotoStrip';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { SubjectCombobox } from './SubjectCombobox';
@@ -34,8 +30,6 @@ interface OutingLogFormProps {
   onSavingChange: (saving: boolean) => void;
 }
 
-const reviewAuthors: MemberId[] = ['kari', 'emi'];
-
 export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   existingEvent,
   defaultSubjectId,
@@ -46,7 +40,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   onClose,
   onSavingChange,
 }) => {
-  const { data, profiles, currentUserId, getSubjectReviewBucket, saveOuting, addEntityPhoto } = useStore();
+  const { data, currentUserId, saveOuting, addEntityPhoto } = useStore();
   const subjectMap = new Map(data.subjects.map((subject) => [subject.id, subject]));
   const context = existingEvent
     ? inferEventReviewContext(
@@ -59,11 +53,13 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   const initialId = defaultSubjectId || (defaultSubjectName ? undefined : context?.defaultSubjectId);
   const initialSubject = initialId ? subjectMap.get(initialId) : undefined;
 
-  const [subjectId, setSubjectId] = useState(initialSubject?.id ?? '');
-  const [subjectName, setSubjectName] = useState(
-    initialSubject?.name ?? defaultSubjectName ?? context?.defaultSubjectName ?? ''
-  );
-  const [draftSubject, setDraftSubject] = useState<OutingSubjectDraft>();
+  const [items, setItems] = useState<OutingItemDraft[]>(() => [{
+    ...emptyOutingItem('primary'),
+    subjectId: initialSubject?.id ?? '',
+    subjectName: initialSubject?.name ?? defaultSubjectName ?? context?.defaultSubjectName ?? '',
+  }]);
+  const { subjectId, subjectName, draft: draftSubject } = items[0];
+  const addItemRef = useRef<HTMLButtonElement>(null);
   const [title, setTitle] = useState(defaultTitle);
   const [date, setDate] = useState(
     (existingEvent ? getEventCalendarDate(existingEvent) : '') || defaultDate || getTodayLocalDate()
@@ -72,11 +68,6 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   const [chosenPlace, setChosenPlace] = useState<{ subjectId: string; subjectName: string }>();
   const [notes, setNotes] = useState('');
   const [tagIds, setTagIds] = useState(existingEvent?.tagIds ?? initialSubject?.tagIds ?? []);
-  const [reviews, setReviews] = useState<Record<MemberId, MemberReviewDraft>>({
-    kari: { text: '' },
-    emi: { text: '' },
-  });
-
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoEventId, setPhotoEventId] = useState<string>();
   const [showMore, setShowMore] = useState(Boolean(defaultPlaceId && !existingEvent));
@@ -87,13 +78,12 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   const retryButtonRef = useRef<HTMLButtonElement>(null);
 
   const catalogSubject = subjectMap.get(subjectId);
-  const selectedSubject = draftSubject ?? catalogSubject;
-  const isMovie = Boolean(selectedSubject && isMovieSubject(selectedSubject, getSubjectReviewBucket));
   const inheritedPlaceId = existingEvent?.placeId || defaultPlaceId ||
     (catalogSubject?.kind === 'place' ? catalogSubject.id : catalogSubject?.parentPlaceId);
   const placeId = chosenPlace?.subjectId ?? inheritedPlaceId ?? '';
-  const placeName = chosenPlace?.subjectName ?? subjectMap.get(placeId)?.name ?? '';
-  const reviewCount = reviewAuthors.filter((id) => hasMemberReviewContent(reviews[id])).length;
+  const newPlace = draftSubject?.kind === 'place' ? draftSubject : undefined;
+  const suggestedPlaceId = chosenPlace || existingEvent ? placeId : newPlace?.id ?? placeId;
+  const placeName = chosenPlace?.subjectName ?? newPlace?.name ?? subjectMap.get(placeId)?.name ?? '';
   const currentEvent = existingEvent && data.events.find((event) => event.id === existingEvent.id);
   const availablePhotoSlots = MAX_ENTITY_PHOTOS - (currentEvent?.photos?.length ?? 0);
 
@@ -101,16 +91,21 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
     if (!saving && (unconfirmedSave || photoEventId)) retryButtonRef.current?.focus();
   }, [saving, unconfirmedSave, photoEventId]);
 
-  const changeSubject = (next: { subjectId: string; subjectName: string }) => {
-    setDraftSubject(undefined);
-    setSubjectId(next.subjectId);
-    setSubjectName(next.subjectName);
+  const addItem = () => {
+    const next = emptyOutingItem(crypto.randomUUID());
+    setItems([...items, next]);
+    requestAnimationFrame(() => document.getElementById('outing-subject-' + next.key)?.focus());
   };
 
-  const stageSubject = (next: OutingSubjectDraft) => {
-    setDraftSubject(next);
-    setSubjectId('');
-    setSubjectName(next.name);
+  const changeItem = (next: OutingItemDraft) => {
+    setItems(items.map((item) => {
+      if (item.key === next.key) return next;
+      if (next.key === 'primary' && newPlace && next.draft?.id !== newPlace.id && item.parentPlaceId === newPlace.id) {
+        return { ...item, parentPlaceId: '' };
+      }
+      return item;
+    }));
+    setError(undefined);
   };
 
   const makeInput = (): OutingSaveInput | undefined => {
@@ -123,11 +118,11 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
       setError('Pick a date.');
       return;
     }
-    if (existingEvent && reviewCount === 0 && photos.length === 0) {
-      setError('Add a rating, note, or photo.');
+    if (chosenPlace?.subjectName.trim() && !chosenPlace.subjectId) {
+      setShowMore(true);
+      setError('Choose a saved place, add it, or clear the place field.');
       return;
     }
-
     const cleanTime = time.trim();
     const startsAt = cleanTime ? getEditedEventStartsAt(date, cleanTime) : undefined;
     if (cleanTime && !startsAt) {
@@ -144,33 +139,73 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
     }
 
     const eventId = existingEvent?.id ?? ('evt-' + crypto.randomUUID());
-    const subject = draftSubject ? {
-      ...draftSubject,
-      id: 'sub-' + crypto.randomUUID(),
-      parentPlaceId: draftSubject.kind === 'menu_item' ? placeId || undefined : undefined,
-    } : undefined;
-    const effectiveSubjectId = subject?.id ?? (subjectId || undefined);
+    const payload: OutingItemInput[] = [];
+    const seenIds = new Set<string>();
+    const seenDrafts = new Set<string>();
+    for (const [index, item] of items.entries()) {
+      const parentPlaceId = item.draft?.kind === 'menu_item'
+        ? (item.parentPlaceId ?? suggestedPlaceId) || undefined
+        : undefined;
+      const subject = item.draft ? { ...item.draft, parentPlaceId } : undefined;
+      const id = subject?.id ?? (item.subjectId || undefined);
+      const hasReview = Object.values(item.reviews).some(hasMemberReviewContent);
+      if (index > 0 && !id) {
+        setError(`Item ${index + 1} needs a saved item. Choose one or create a new one.`);
+        return;
+      }
+      if (!index && existingEvent && !hasReview && !subject &&
+          (!id || id === existingEvent.subjectId || existingEvent.itemIds?.includes(id) ||
+            (id === initialSubject?.id && !defaultSubjectId))) {
+        if (!id && item.subjectName.trim() && item.subjectName !== (defaultSubjectName ?? context?.defaultSubjectName)) {
+          setError('Choose a saved item, create one, or add a review for this name.');
+          return;
+        }
+        continue;
+      }
+      if (id && seenIds.has(id)) {
+        setError(`“${item.subjectName}” is already here. Add both reviews under one item.`);
+        return;
+      }
+      if (id) seenIds.add(id);
+      if (subject) {
+        const key = JSON.stringify([subject.kind, normalizeSubjectMatchKey(subject.name), parentPlaceId]);
+        const match = findExactSubjectMatches(data.subjects, subject.name, subject.kind)
+          .some((saved) => saved.parentPlaceId === parentPlaceId);
+        if (match || seenDrafts.has(key)) {
+          setError(match ? `“${subject.name}” already exists. Pick the saved item or change the place.`
+            : `“${subject.name}” is already in this memory.`);
+          return;
+        }
+        seenDrafts.add(key);
+      }
+      payload.push({
+        subject, subjectId: id,
+        reviews: buildOutingReviewInputs({
+          ...item.reviews, date, eventId, subjectId: id, tagIds,
+          subjectName: item.subjectName.trim() || finalTitle || existingEvent?.title || '',
+        }).map((review) => ({ ...review, id: 'rev-' + crypto.randomUUID() })),
+      });
+    }
+    if (existingEvent && !payload.length && !photos.length) {
+      setError('Add an item, rating, note, or photo.');
+      return;
+    }
+    const [primary, ...extraItems] = payload;
     return {
       eventId,
-      subject,
+      ...primary,
+      reviews: primary?.reviews ?? [],
+      extraItems,
       event: existingEvent ? undefined : {
         title: finalTitle,
         date,
         startsAt,
-        placeId: chosenPlace ? placeId || undefined : subject?.kind === 'place' ? subject.id : placeId || undefined,
-        subjectId: effectiveSubjectId,
+        placeId: suggestedPlaceId || undefined,
+        subjectId: primary?.subjectId,
         subjectName: subjectName.trim() || undefined,
         notes: notes.trim() || undefined,
         tagIds,
       },
-      reviews: buildOutingReviewInputs({
-        ...reviews,
-        date,
-        eventId,
-        subjectId: effectiveSubjectId,
-        subjectName: subjectName.trim() || finalTitle || existingEvent?.title || '',
-        tagIds,
-      }).map((review) => ({ ...review, id: 'rev-' + crypto.randomUUID() })),
     };
   };
 
@@ -185,7 +220,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
     setSaving(true);
     onSavingChange(true);
     try {
-      if (input && (input.event || input.reviews.length > 0)) {
+      if (input && (input.event || input.subjectId || input.reviews.length > 0)) {
         const result = await saveOuting(input);
         if (result === 'unknown') {
           setUnconfirmedSave(input);
@@ -239,7 +274,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
     );
   }
 
-  const saveLabel = existingEvent ? 'Save reviews' : 'Save memory';
+  const saveLabel = existingEvent ? 'Save changes' : 'Save memory';
 
   return (
     <form
@@ -257,73 +292,27 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
         disabled={saving || Boolean(unconfirmedSave)}
         inert={saving || Boolean(unconfirmedSave)}
       >
-        <SubjectCombobox
-          id="outing-subject"
-          label={existingEvent ? 'What are you reviewing?' : 'What did you do?'}
-          placeholder="Search a saved item or type a name..."
-          valueId={subjectId}
-          valueName={subjectName}
-          defaultCreateKind="movie"
-          allowFreeText
-          draftSelected={Boolean(draftSubject)}
-          onDraftSubject={stageSubject}
-          autoFocus
-          onChange={changeSubject}
-        />
-
-        {isMovie && selectedSubject && (
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-tint/50 px-2.5 py-2">
-            <MoviePoster posterPath={selectedSubject.posterPath} title={selectedSubject.name} size="xs" />
-            <div className="min-w-0 flex-1">
-              <div className="text-[0.84rem] font-semibold text-ink truncate">
-                {formatTitleWithYear(selectedSubject.name, selectedSubject.releaseYear)}
-              </div>
-              {!existingEvent && catalogSubject?.tryStatus === 'want_to_try' && (
-                <div className="text-[0.74rem] text-ink-muted">Marks as watched when saved</div>
-              )}
-            </div>
-          </div>
-        )}
-
         {!existingEvent && (
           <DateFieldWithQuickPicks id="outing-date" label="Date *" value={date} onChange={setDate} presetMode="past" />
         )}
 
-        <fieldset className="field m-0 min-w-0 border-0 p-0">
-          <legend className="mb-1 text-[0.82rem] font-semibold">Reviews (optional)</legend>
-          <div className="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">
-            {reviewAuthors.map((id) => (
-              <div
-                key={id}
-                role="group"
-                aria-label={profiles[id].name + "'s review"}
-                className="min-w-0 rounded-xl border border-border bg-surface-tint/30 p-2.5 flex flex-col gap-2"
-              >
-                <span className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold text-ink">
-                  <MemberAvatar profile={profiles[id]} size="xs" />
-                  <span>{profiles[id].name}</span>
-                </span>
-                <HalfStarPicker
-                  value={reviews[id].rating}
-                  onChange={(rating) => setReviews((previous) => ({
-                    ...previous, [id]: { ...previous[id], rating },
-                  }))}
-                />
-                <textarea
-                  rows={2}
-                  className="textarea !min-h-[58px] text-[0.83rem]"
-                  value={reviews[id].text}
-                  onChange={(event) => {
-                    const text = event.target.value;
-                    setReviews((previous) => ({ ...previous, [id]: { ...previous[id], text } }));
-                  }}
-                  placeholder={`${profiles[id].name}'s thoughts (optional)...`}
-                  aria-label={profiles[id].name + "'s review note"}
-                />
-              </div>
-            ))}
-          </div>
-        </fieldset>
+        {items.map((item, index) => (
+          <OutingItemFields key={item.key}
+            item={item} index={index} existingEvent={Boolean(existingEvent)}
+            placeId={suggestedPlaceId} newPlace={newPlace} subjectMap={subjectMap}
+            onChange={changeItem}
+            onRemove={index ? () => {
+              setItems(items.filter((other) => other.key !== item.key));
+              setError(undefined);
+              addItemRef.current?.focus();
+            } : undefined}
+          />
+        ))}
+        <div>
+          <button type="button" ref={addItemRef} className="btn btn-secondary btn-sm" onClick={addItem}>
+            <Plus size={14} aria-hidden="true" /> Add another item
+          </button>
+        </div>
 
         {availablePhotoSlots > 0 && (
           <div className="field">
@@ -362,8 +351,10 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
                     id="outing-place"
                     label="Place (optional)"
                     placeholder="Search or add a place..."
-                    valueId={placeId}
+                    valueId={suggestedPlaceId}
                     valueName={placeName}
+                    explicitSelection
+                    draftSelected={Boolean(newPlace && !chosenPlace)}
                     filterKind="place"
                     defaultCreateKind="place"
                     onChange={setChosenPlace}
