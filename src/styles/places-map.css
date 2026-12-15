@@ -1,0 +1,637 @@
+/*
+ * Places map styles. Kept outside @layer on purpose: Leaflet's stylesheet is unlayered, and
+ * unlayered CSS always beats layered CSS, so overrides of .leaflet-* classes must be unlayered too.
+ */
+/* ---------- Places map view ---------- */
+.places-view-toggle .segmented-btn {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.places-map-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.places-map-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface-tint);
+  color: var(--color-ink-secondary);
+  font-size: 0.82rem;
+}
+
+.places-map-note-result {
+  flex-basis: 100%;
+  color: var(--color-ink-muted);
+}
+
+.places-map-frame {
+  position: relative;
+  height: clamp(420px, calc(100dvh - 260px), 760px);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--color-surface-tint);
+  box-shadow: var(--shadow-soft);
+  isolation: isolate;
+}
+
+/* Soft inner edge so the map sits inside the card instead of being cut off by it. */
+.places-map-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1040;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 6%, transparent),
+    inset 0 10px 24px -18px rgba(43, 50, 59, 0.35);
+}
+
+.places-map-shell,
+.places-map-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * Pin colors come from the active Appearance palette: the main accent for places,
+ * the secondary accent for the selected one. Change these two to restyle every pin.
+ */
+.places-map-view {
+  --map-pin: var(--color-blue);
+  --map-pin-selected: var(--color-brown);
+}
+
+.places-map-canvas {
+  z-index: 0;
+  font-family: var(--font-sans);
+  background: var(--color-surface-tint);
+}
+
+.places-map-loading {
+  display: grid;
+  place-items: center;
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+}
+
+.places-map-empty {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 1050;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-soft);
+  color: var(--color-ink-secondary);
+  font-size: 0.82rem;
+}
+
+/* Basemap tone: CARTO images are tinted through the SVG color filter rendered by PlacesMap;
+   the OSM fallback gets softened here. */
+.places-map-tint-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.places-map-shell.is-carto .leaflet-tile-pane {
+  filter: url(#places-map-tint);
+}
+
+.places-map-shell.is-osm .leaflet-tile-pane {
+  filter: saturate(0.62) contrast(0.94) brightness(1.04) sepia(0.06);
+}
+
+:root[data-theme="dark"] .places-map-shell.is-osm .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(180deg) saturate(0.5) brightness(0.92) contrast(0.9);
+}
+
+/* Controls matched to the app's buttons */
+.places-map-canvas .leaflet-bar {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+}
+
+.places-map-canvas .leaflet-bar a,
+.places-map-canvas .leaflet-bar a:hover {
+  width: 34px;
+  height: 34px;
+  line-height: 32px;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  border-bottom-color: var(--color-border);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.places-map-canvas .leaflet-bar a:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.places-map-canvas .leaflet-bar a.leaflet-disabled {
+  color: var(--color-ink-muted);
+  opacity: 0.5;
+}
+
+.places-map-canvas .leaflet-control-zoom {
+  margin: 12px 0 0 12px;
+}
+
+.places-map-fit {
+  position: absolute;
+  top: 89px;
+  left: 12px;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+}
+
+.places-map-fit:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.places-map-fit:focus-visible,
+.places-map-canvas .leaflet-bar a:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 2px;
+}
+
+.places-map-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(6px);
+  color: var(--color-ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.places-map-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.places-map-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--map-pin);
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.places-map-legend-dot.is-want {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 2.5px var(--map-pin), 0 0 0 2px var(--color-surface);
+}
+
+.places-map-canvas .leaflet-control-attribution {
+  margin: 0 8px 6px 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  color: var(--color-ink-muted);
+  font-size: 0.66rem;
+}
+
+.places-map-canvas .leaflet-control-attribution a {
+  color: var(--color-ink-secondary);
+}
+
+/* Hover / focus label for pins */
+.place-map-tooltip.leaflet-tooltip {
+  padding: 4px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-soft);
+}
+
+.place-map-tooltip.leaflet-tooltip-top::before {
+  border-top-color: var(--color-surface);
+}
+
+/* Pins: filled = visited, outlined = want to try, secondary accent = selected */
+.place-map-pin-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.place-map-pin-wrap:focus-visible {
+  outline: none;
+}
+
+.place-map-pin-shadow {
+  position: absolute;
+  left: 8px;
+  bottom: 0;
+  width: 14px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(20, 24, 30, 0.28);
+  filter: blur(1.5px);
+}
+
+.place-map-pin {
+  position: absolute;
+  left: 3px;
+  top: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  transform-origin: 50% 50%;
+  background: var(--map-pin);
+  border: 2.5px solid var(--color-surface);
+  box-shadow: 0 3px 8px rgba(43, 50, 59, 0.28);
+  transition: transform 0.14s ease-out, background-color 0.14s ease-out;
+}
+
+.place-map-pin::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.place-map-pin.is-want {
+  background: var(--color-surface);
+  border-color: var(--map-pin);
+}
+
+.place-map-pin.is-want::after {
+  inset: 6.5px;
+  background: var(--map-pin);
+}
+
+.place-map-pin.is-selected {
+  background: var(--map-pin-selected);
+  border-color: var(--color-surface);
+  transform: rotate(-45deg) scale(1.25) translate(2px, -2px);
+}
+
+.place-map-pin.is-selected::after {
+  inset: 6px;
+  background: var(--color-surface);
+}
+
+/* Soft pulse under the selected pin */
+.place-map-pin.is-selected::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--map-pin-selected) 35%, transparent);
+  transform: rotate(45deg);
+  animation: placePinPulse 1.8s ease-out infinite;
+  z-index: -1;
+}
+
+.place-map-pin-wrap:hover .place-map-pin:not(.is-selected) {
+  transform: rotate(-45deg) scale(1.12) translate(1px, -1px);
+}
+
+.place-map-pin-wrap:focus-visible .place-map-pin {
+  box-shadow: 0 0 0 3px var(--color-surface), 0 0 0 5px var(--map-pin-selected);
+}
+
+/* Place panel: docked on desktop */
+.place-map-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1100;
+  width: min(360px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  animation: var(--animate-panel-slide);
+}
+
+.place-map-panel-handle {
+  display: none;
+}
+
+.place-map-panel-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  border-radius: 999px;
+}
+
+.place-map-panel-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+
+.place-map-panel-photo {
+  display: block;
+  width: 100%;
+  height: 168px;
+  object-fit: cover;
+  background: var(--color-surface-tint);
+}
+
+.place-map-panel-photo.is-empty {
+  display: grid;
+  place-items: center;
+  height: 72px;
+  color: var(--color-ink-muted);
+}
+
+.place-map-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+
+.place-map-panel-title {
+  margin: 0;
+  padding-right: 28px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-ink);
+}
+
+.place-map-panel-address {
+  margin: -6px 0 0;
+  font-size: 0.8rem;
+  color: var(--color-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.place-map-panel-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.place-map-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.place-map-panel-muted {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-ink-muted);
+}
+
+.place-map-ratings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.place-map-rating {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid;
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.place-map-rating-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.place-map-rating-score {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.place-map-rating-empty {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.place-map-list,
+.place-map-reviews {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.place-map-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-map-list-row:hover,
+.place-map-list-row:focus-visible {
+  background: var(--color-surface-hover);
+}
+
+.place-map-list-name {
+  min-width: 0;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-map-review {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--color-surface-tint);
+  border-left: 3px solid var(--color-border);
+}
+
+.place-map-review.member-review-kari {
+  border-left-color: var(--member-kari-ink);
+}
+
+.place-map-review.member-review-emi {
+  border-left-color: var(--member-emi-ink);
+}
+
+.place-map-review-text {
+  margin: 5px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--color-ink);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.place-map-open-link {
+  align-self: flex-start;
+}
+
+/* The app shows a bottom tab bar at <= 860px (see .mobile-bottom-nav in layout.css). */
+@media (max-width: 860px) {
+  :root {
+    --places-map-sheet-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Phones: the panel becomes a bottom sheet (peek height, drag up to expand, swipe down to close). */
+@media (max-width: 700px) {
+  .places-map-frame {
+    height: clamp(380px, calc(100dvh - 230px), 680px);
+  }
+
+  .place-map-panel {
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    /* Sit on top of the app's mobile bottom tab bar instead of sliding under it. */
+    bottom: var(--places-map-sheet-bottom, 0px);
+    width: 100%;
+    height: calc(46dvh - var(--places-map-sheet-bottom, 0px) / 2);
+    z-index: 1200;
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    box-shadow: 0 -10px 30px rgba(20, 24, 30, 0.18);
+    transition: height 0.18s ease-out;
+  }
+
+  .place-map-panel.is-expanded {
+    height: calc(88dvh - var(--places-map-sheet-bottom, 0px));
+  }
+
+  .place-map-panel-handle {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    height: 24px;
+    width: 100%;
+    border: 0;
+    background: var(--color-surface);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .place-map-panel-handle span {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+  }
+
+  .place-map-panel-close {
+    top: 4px;
+  }
+
+  .place-map-panel-photo {
+    height: 132px;
+  }
+
+  /* Half-open sheet: skip the photo so name, chips and both ratings fit; it shows when expanded. */
+  .place-map-panel:not(.is-expanded) .place-map-panel-photo {
+    display: none;
+  }
+
+  .place-map-panel:not(.is-expanded) .place-map-panel-body {
+    padding-top: 2px;
+  }
+}
+
+@keyframes placePinPulse {
+  0% {
+    opacity: 0.9;
+    scale: 0.6;
+  }
+  100% {
+    opacity: 0;
+    scale: 2.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .place-map-panel,
+  .place-map-pin,
+  .place-map-pin::before {
+    animation: none;
+    transition: none;
+  }
+}

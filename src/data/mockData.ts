@@ -21,12 +21,20 @@ export const INITIAL_MOCK_DATA: AppDataState = {
           id: 'loc-tacobell-1',
           label: 'Triunfo de la República',
           address: 'Av. Paseo Triunfo de la República',
+          // Approximate demo pin
+          lat: 31.7215,
+          lng: -106.4385,
+          geocodeSource: 'manual',
           sortOrder: 0,
         },
         {
           id: 'loc-tacobell-2',
           label: 'Las Misiones',
           address: 'Blvd. Teófilo Borunda, Las Misiones',
+          // Approximate demo pin
+          lat: 31.713,
+          lng: -106.43,
+          geocodeSource: 'manual',
           sortOrder: 1,
         },
       ],
@@ -59,6 +67,10 @@ export const INITIAL_MOCK_DATA: AppDataState = {
           id: 'loc-cafe-1',
           label: 'Centro',
           address: 'Centro Histórico · Plaza de Armas',
+          // Approximate demo pin
+          lat: 31.7395,
+          lng: -106.487,
+          geocodeSource: 'manual',
           sortOrder: 0,
         },
       ],
@@ -106,6 +118,10 @@ export const INITIAL_MOCK_DATA: AppDataState = {
         {
           id: 'loc-cinema-1',
           address: 'Blvd. Teófilo Borunda, Las Misiones',
+          // Approximate demo pin
+          lat: 31.7132,
+          lng: -106.4296,
+          geocodeSource: 'manual',
           sortOrder: 0,
         },
       ],
@@ -127,6 +143,10 @@ export const INITIAL_MOCK_DATA: AppDataState = {
           id: 'loc-ramen-1',
           label: 'Gómez Morín',
           address: 'Av. Gómez Morín 8120',
+          // Approximate demo pin
+          lat: 31.703,
+          lng: -106.404,
+          geocodeSource: 'manual',
           sortOrder: 0,
         },
       ],

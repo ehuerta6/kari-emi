@@ -47,6 +47,20 @@ export function buildHashRoute(tab: CozyTab, subjectId: string | null): string {
   return `#/${tab}`;
 }
 
+export type PlacesViewMode = 'list' | 'map';
+
+/** Reads the Places view from `#/places?view=map` (list is the default). */
+export function getPlacesViewMode(hash: string): PlacesViewMode {
+  const withoutPrefix = hash.replace(/^#\/?/, '');
+  const [path, query = ''] = withoutPrefix.split('?');
+  if (path.replace(/\/+$/, '').toLowerCase() !== 'places') return 'list';
+  return new URLSearchParams(query).get('view') === 'map' ? 'map' : 'list';
+}
+
+export function buildPlacesHashRoute(mode: PlacesViewMode): string {
+  return mode === 'map' ? '#/places?view=map' : '#/places';
+}
+
 export function getSubjectTab(kind: string, isMovie: boolean): CozyTab {
   if (kind === 'place') return 'places';
   if (isMovie) return 'movies';

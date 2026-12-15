@@ -15,6 +15,10 @@ In local development (`npm run dev`), if those variables are unset, the app fall
 
 TMDB search requires a signed-in Kari or Emi account. Configure `TMDB_READ_ACCESS_TOKEN` for the Vercel function, or in `.env.local` when developing against local Supabase. Keep it server-side. The function also reads the Supabase URL and publishable key listed above. Demo mode supports manual movie entries.
 
+The Places map looks up place addresses with OpenStreetMap's Nominatim through the `api/geocode` function (same Kari/Emi sign-in check). No key is needed; optionally set `NOMINATIM_CONTACT_EMAIL` so Nominatim can reach us if there's a problem. Lookups only happen when a place's address is new or changed, one at a time, per the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). Apply the `place_location_coordinates` migration before deploying the frontend that reads coordinates. Address lookups are limited to the US and Mexico by default; set `GEOCODE_COUNTRY_CODES` (e.g. `us,mx,ca`) to change that.
+
+The Places map uses CARTO's low-detail Positron map (Dark Matter in dark mode), tinted to the current Appearance palette. Set a free key from <https://carto.com/basemaps/apikey> (personal use) as `VITE_CARTO_BASEMAP_KEY` in `.env.local` for local development, and as a GitHub Actions secret with the same name for deploys (the deploy workflow passes it to the build). Without a key, the map falls back to OpenStreetMap's standard tiles.
+
 ## Local development (isolated from production)
 
 ```bash

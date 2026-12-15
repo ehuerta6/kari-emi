@@ -6,6 +6,7 @@ import {
   SUBJECT_KIND_LABELS,
   type AppDataState,
   type EventRecord,
+  type GeocodeSource,
   type MemberId,
   type MemberProfile,
   type PhotoEntityType,
@@ -21,6 +22,8 @@ import {
   type WishlistRecord,
 } from '../types/domain';
 import { isLocalDemoMode, supabase } from '../lib/supabase';
+import { geocodeSequentially } from '../lib/geocode';
+import { carryCoordinates, hasCoordinates, locationsNeedingGeocode } from '../utils/coordinates';
 import {
   MAX_ENTITY_PHOTOS,
   createSignedPhotoUrlMap,
@@ -76,6 +79,10 @@ function normalizePlaceLocations(
         label: loc.label?.trim() || undefined,
         address: loc.address.trim(),
         sortOrder: loc.sortOrder,
+        lat: loc.lat,
+        lng: loc.lng,
+        geocodeSource: loc.geocodeSource,
+        geocodedAddress: loc.geocodedAddress,
       }))
       .filter((loc) => loc.address.length > 0)
       .map((loc, idx) => ({ ...loc, sortOrder: idx }));
@@ -175,6 +182,8 @@ export interface StoreContextValue {
   ) => Promise<boolean>;
   deleteSubject: (id: string) => Promise<boolean>;
   mergeSubjects: (keepId: string, dropId: string) => Promise<boolean>;
+  /** Geocodes every saved place location that has no map pin yet. */
+  locateMissingPins: () => Promise<{ located: number; notFound: number; unavailable: number }>;
 
   // Photos (Events & Subjects, max 3 per entity)
   addEntityPhoto: (
@@ -294,7 +303,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       supabase.from('app_taxonomies').select('*').order('sort_order', { ascending: true }),
       supabase
         .from('place_locations')
-        .select('id, subject_id, label, address, sort_order', { count: 'exact' })
+        .select('id, subject_id, label, address, sort_order, lat, lng, geocode_source, geocoded_address', {
+          count: 'exact',
+        })
         .order('sort_order', { ascending: true }),
       supabase
         .from('entity_photos')
@@ -638,7 +649,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         p_subject_id: id,
         p_fields: fields,
         p_tags: tags ?? null,
-        p_locations: locations.map(({ id, label, address }) => ({ id, label, address })),
+        p_locations: locations.map((loc) =>
+          hasCoordinates(loc)
+            ? {
+                id: loc.id,
+                label: loc.label,
+                address: loc.address,
+                lat: loc.lat,
+                lng: loc.lng,
+                geocode_source: loc.geocodeSource ?? null,
+                geocoded_address: loc.geocodedAddress ?? loc.address,
+              }
+            : { id: loc.id, label: loc.label, address: loc.address }
+        ),
         p_create: create,
       })
     );
@@ -1007,7 +1030,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const who = actor();
     const normalizedLocations =
       input.kind === 'place'
-        ? normalizePlaceLocations(input.locations, input.location)
+        ? carryCoordinates(normalizePlaceLocations(input.locations, input.location), undefined)
         : [];
     const next: SubjectRecord = {
       ...input,
@@ -1044,6 +1067,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return null;
     }
     setData((prev) => ({ ...prev, subjects: [next, ...prev.subjects] }));
+    if (next.kind === 'place') void locatePlaceLocations(next.id, normalizedLocations);
     return next;
   };
 
@@ -1059,7 +1083,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSyncError('Could not load saved locations. Refresh before changing them.');
         return false;
       }
-      syncedLocations = normalizePlaceLocations(patch.locations, patch.location);
+      syncedLocations = carryCoordinates(
+        normalizePlaceLocations(patch.locations, patch.location),
+        data.subjects.find((s) => s.id === id)?.locations
+      );
       normalizedPatch.locations = syncedLocations;
       normalizedPatch.location = syncedLocations[0]?.address ?? undefined;
     }
@@ -1086,7 +1113,87 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         s.id === id ? { ...s, ...normalizedPatch, updatedBy: who, updatedAt: now } : s
       ),
     }));
+    if (syncedLocations) void locatePlaceLocations(id, syncedLocations);
     return true;
+  };
+
+  // --- Map pins ---
+  /** Writes one location's pin (or clears it) without touching the rest of the place. */
+  const setLocationPin = async (
+    subjectId: string,
+    locationId: string,
+    address: string,
+    pin: { lat: number; lng: number; source: GeocodeSource } | null
+  ): Promise<boolean> => {
+    if (supabase) {
+      const ok = await writeRemote(
+        supabase.rpc('set_place_location_coordinates', {
+          p_location_id: locationId,
+          p_lat: pin?.lat ?? null,
+          p_lng: pin?.lng ?? null,
+          p_source: pin?.source ?? null,
+          p_geocoded_address: pin ? address : null,
+        })
+      );
+      if (!ok) return false;
+    } else if (!isLocalDemoMode) {
+      return false;
+    }
+    setData((prev) => ({
+      ...prev,
+      subjects: prev.subjects.map((s) =>
+        s.id !== subjectId || !s.locations
+          ? s
+          : {
+              ...s,
+              locations: s.locations.map((loc) =>
+                loc.id !== locationId || loc.address !== address
+                  ? loc
+                  : pin
+                    ? { ...loc, lat: pin.lat, lng: pin.lng, geocodeSource: pin.source, geocodedAddress: address }
+                    : { ...loc, lat: undefined, lng: undefined, geocodeSource: undefined, geocodedAddress: undefined }
+              ),
+            }
+      ),
+    }));
+    return true;
+  };
+
+  /**
+   * Looks up coordinates for saved locations that don't have any yet, one at a time
+   * (Nominatim allows 1 request/second). Never blocks saving; failures just leave no pin.
+   */
+  const locatePlaceLocations = async (
+    subjectId: string,
+    locations: PlaceLocation[]
+  ): Promise<{ located: number; notFound: number; unavailable: number }> => {
+    const summary = { located: 0, notFound: 0, unavailable: 0 };
+    if (!supabase && !isLocalDemoMode) return summary;
+    for (const loc of locationsNeedingGeocode(locations)) {
+      const outcome = await geocodeSequentially(loc.address);
+      if ('lat' in outcome) {
+        const ok = await setLocationPin(subjectId, loc.id, loc.address, outcome);
+        if (ok) summary.located += 1;
+        else summary.unavailable += 1;
+      } else if ('notFound' in outcome) {
+        summary.notFound += 1;
+      } else {
+        summary.unavailable += 1;
+      }
+    }
+    return summary;
+  };
+
+  const locateMissingPins: StoreContextValue['locateMissingPins'] = async () => {
+    const total = { located: 0, notFound: 0, unavailable: 0 };
+    for (const subject of data.subjects) {
+      if (subject.kind !== 'place' || !subject.locations?.length) continue;
+      const result = await locatePlaceLocations(subject.id, subject.locations);
+      total.located += result.located;
+      total.notFound += result.notFound;
+      total.unavailable += result.unavailable;
+    }
+    return total;
   };
 
   const deleteSubject: StoreContextValue['deleteSubject'] = async (id) => {
@@ -1754,6 +1861,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateSubject,
       deleteSubject,
       mergeSubjects,
+      locateMissingPins,
       addEntityPhoto,
       deleteEntityPhoto,
       createReview,

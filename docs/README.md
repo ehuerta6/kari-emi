@@ -4,6 +4,7 @@ These documents describe the current requirements and architecture of the deploy
 
 - [Product specification](product-spec.md): users, scope, workflows, behavior, acceptance criteria, and open decisions.
 - [Technical architecture](technical-architecture.md): stack, data relationships, access control, and operational constraints.
+- [Proposal: Places map view](places-map-proposal.md) (**proposed, awaiting review**): map of saved places, lat/lng migration, and map provider choice.
 - [Project knowledge](../knowledge/README.md): durable decisions and their approval sources.
 
 ## Source of truth
