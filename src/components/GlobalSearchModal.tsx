@@ -170,7 +170,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     }> = [
       { id: 'home', label: 'Go to Home', keywords: 'home plans ideas', Icon: Home },
       { id: 'timeline', label: 'Go to Timeline', keywords: 'timeline history memories', Icon: CalendarRange },
-      { id: 'photos', label: 'Go to Photos', keywords: 'photos album calendar gallery', Icon: Images },
+      { id: 'photos', label: 'Go to Album', keywords: 'album photos calendar gallery', Icon: Images },
       { id: 'places', label: 'Go to Places', keywords: 'places map restaurants cafes', Icon: MapPin },
       { id: 'movies', label: 'Go to Movies', keywords: 'movies shows watchlist', Icon: Film },
       { id: 'reviews', label: 'Go to Reviews', keywords: 'reviews ratings compare', Icon: Star },

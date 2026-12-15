@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { EventRecord, PhotoRecord } from '../types/domain';
 import {
   buildMonthGrid,
+  getAlbumMonths,
   getPhotoMonths,
+  groupPhotolessMemoriesByDate,
   groupPhotosByDate,
+  monthKey,
   shiftMonth,
 } from '../utils/photoCalendar';
 
@@ -65,5 +68,29 @@ describe('photoCalendar', () => {
       { year: 2025, month: 11 },
       { year: 2026, month: 2 },
     ]);
+  });
+
+  it('marks only completed, dated memories that have no photos', () => {
+    const map = groupPhotolessMemoriesByDate([
+      event('done-no-photo', '2026-11-02', []),
+      event('done-with-photo', '2026-11-03', [photo('p1')]),
+      { ...event('pending-plan', '2026-11-04', []), status: 'pending' },
+      event('undated', undefined, []),
+    ]);
+    expect([...map.keys()]).toEqual(['2026-11-02']);
+    expect(map.get('2026-11-02')?.map((e) => e.id)).toEqual(['done-no-photo']);
+  });
+
+  it('lists album months newest first and always includes the current month', () => {
+    const photos = groupPhotosByDate([event('a', '2026-10-05', [photo('p1')])]);
+    const memories = groupPhotolessMemoriesByDate([event('b', '2026-08-20', [])]);
+    const months = getAlbumMonths(photos, memories, { year: 2026, month: 11 });
+    expect(months.map(monthKey)).toEqual(['2026-12', '2026-10', '2026-08']);
+  });
+
+  it('does not duplicate the current month when it already has entries', () => {
+    const photos = groupPhotosByDate([event('a', '2026-12-01', [photo('p1')])]);
+    const months = getAlbumMonths(photos, new Map(), { year: 2026, month: 11 });
+    expect(months.map(monthKey)).toEqual(['2026-12']);
   });
 });

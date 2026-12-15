@@ -1175,7 +1175,7 @@ export const App: React.FC = () => {
           onClick={() => navigateTo('photos')}
         >
           <Images size={18} aria-hidden="true" />
-          <span>Photos</span>
+          <span>Album</span>
         </button>
         <button
           type="button"

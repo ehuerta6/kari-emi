@@ -20,7 +20,8 @@ export function parseHashRoute(hash: string): { tab: CozyTab; subjectId: string 
 
   if (firstSegment === 'home') return { tab: 'home', subjectId: null };
   if (firstSegment === 'timeline') return { tab: 'timeline', subjectId: null };
-  if (firstSegment === 'photos') return { tab: 'photos', subjectId: null };
+  // `#/photos` is the original link for the Album tab; keep it working.
+  if (firstSegment === 'album' || firstSegment === 'photos') return { tab: 'photos', subjectId: null };
   if (firstSegment === 'profiles') return { tab: 'profiles', subjectId: null };
   if (firstSegment === 'manage') return { tab: 'manage', subjectId: null };
   if (firstSegment === 'reviews') {
@@ -42,6 +43,7 @@ export function buildHashRoute(tab: CozyTab, subjectId: string | null): string {
   if ((tab === 'places' || tab === 'movies' || tab === 'reviews') && subjectId) {
     return `#/${tab}/${encodeURIComponent(subjectId)}`;
   }
+  if (tab === 'photos') return '#/album';
   return `#/${tab}`;
 }
 
