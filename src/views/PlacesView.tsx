@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   CalendarPlus,
   Check,
   Dices,
   ExternalLink,
+  LayoutGrid,
+  Map as MapIcon,
   MapPin,
   Plus,
   RotateCcw,
@@ -15,11 +17,16 @@ import type { EventRecord, ReviewRecord, SubjectRecord, TagRecord } from '../typ
 import { computeSubjectRatingSummary, getCompletedVisitCounts, type PlaceSortMode } from '../utils/catalogSort';
 import { getLocationHref } from '../utils/links';
 import { getPlaceLocations } from '../utils/subjects';
+import { buildPlaceMapPins, type PlaceMapPin } from '../utils/placesMap';
+import { buildPlacesHashRoute, getPlacesViewMode, type PlacesViewMode } from '../utils/hashRoute';
+import { PlaceMapPanel } from '../components/places/PlaceMapPanel';
 import { ContentCard } from '../components/ContentCard';
 import { MemberAvatar } from '../components/MemberAvatar';
 import type { EditorState } from '../components/EntityFormModal';
 
 export type PlaceTryFilter = 'all' | 'want_to_try' | 'tried';
+
+const PlacesMap = lazy(() => import('../components/places/PlacesMap'));
 
 interface DeletePrompt {
   title: string;
@@ -81,8 +88,13 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
   onOpenDatePicker,
   toolbar,
 }) => {
-  const { profiles } = useStore();
+  const { profiles, locateMissingPins, isBackendConfigured, isLocalDemo } = useStore();
   const [selectedArea, setSelectedArea] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<PlacesViewMode>(() => getPlacesViewMode(window.location.hash));
+  const [selectedPinKey, setSelectedPinKey] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locateMessage, setLocateMessage] = useState<string | null>(null);
+  const pinTriggerRef = useRef<HTMLElement | null>(null);
   const visitCounts = useMemo(() => getCompletedVisitCounts(allEvents), [allEvents]);
 
   const areaOptions = useMemo(() => {
@@ -112,6 +124,57 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
 
   const anyFilterActive = hasActiveFilters || Boolean(activeArea);
 
+  const { pins, unlocatedPlaces } = useMemo(
+    () => buildPlaceMapPins(visiblePlaces, activeArea),
+    [visiblePlaces, activeArea]
+  );
+  const selectedPin = selectedPinKey ? pins.find((p) => p.key === selectedPinKey) ?? null : null;
+  const selectedPlace = selectedPin ? visiblePlaces.find((p) => p.id === selectedPin.placeId) ?? null : null;
+
+  const changeViewMode = (next: PlacesViewMode) => {
+    setViewMode(next);
+    setSelectedPinKey(null);
+    // replaceState keeps Back/Forward history clean and doesn't trigger the app's hashchange reset.
+    window.history.replaceState(null, '', buildPlacesHashRoute(next));
+  };
+
+  const closePanel = () => {
+    setSelectedPinKey(null);
+    const trigger = pinTriggerRef.current;
+    pinTriggerRef.current = null;
+    if (trigger && document.contains(trigger)) trigger.focus();
+  };
+
+  const selectPin = (pin: PlaceMapPin, trigger: HTMLElement | null) => {
+    pinTriggerRef.current = trigger;
+    setSelectedPinKey(pin.key);
+  };
+
+  useEffect(() => {
+    if (!selectedPinKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) closePanel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // closePanel only reads refs/setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPinKey]);
+
+  const handleLocateMissing = async () => {
+    setLocating(true);
+    setLocateMessage(null);
+    const result = await locateMissingPins();
+    setLocating(false);
+    const parts: string[] = [];
+    if (result.located > 0) parts.push(`Found ${result.located} ${result.located === 1 ? 'spot' : 'spots'}.`);
+    if (result.notFound > 0)
+      parts.push(
+        `${result.notFound} ${result.notFound === 1 ? 'address' : 'addresses'} couldn't be found; try a fuller street address or a Google Maps link.`
+      );
+    if (result.unavailable > 0) parts.push('The map lookup is unavailable right now; try again later.');
+    setLocateMessage(parts.join(' ') || 'Nothing new to find.');
+  };
   const handleClearAll = () => {
     setSelectedArea(null);
     onClearFilters();
@@ -191,17 +254,41 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           )}
         </div>
 
-        <select
-          className="select compact-select"
-          aria-label="Sort places"
-          value={sortMode}
-          onChange={(e) => onSortModeChange(e.target.value as PlaceSortMode)}
-        >
-          <option value="recent">Recently updated</option>
-          <option value="highest_rated">Highest individual rating</option>
-          <option value="most_visited">Most visited</option>
-          <option value="az">A–Z</option>
-        </select>
+        <div className="flex items-center gap-1.5">
+          {viewMode === 'list' && (
+            <select
+              className="select compact-select"
+              aria-label="Sort places"
+              value={sortMode}
+              onChange={(e) => onSortModeChange(e.target.value as PlaceSortMode)}
+            >
+              <option value="recent">Recently updated</option>
+              <option value="highest_rated">Highest individual rating</option>
+              <option value="most_visited">Most visited</option>
+              <option value="az">A–Z</option>
+            </select>
+          )}
+          <div className="segmented segmented-compact places-view-toggle" role="group" aria-label="Places view">
+            <button
+              type="button"
+              className={`segmented-btn ${viewMode === 'list' ? 'active' : ''}`}
+              aria-pressed={viewMode === 'list'}
+              onClick={() => changeViewMode('list')}
+            >
+              <LayoutGrid size={12} />
+              List
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${viewMode === 'map' ? 'active' : ''}`}
+              aria-pressed={viewMode === 'map'}
+              onClick={() => changeViewMode('map')}
+            >
+              <MapIcon size={12} />
+              Map
+            </button>
+          </div>
+        </div>
       </div>
 
       {visiblePlaces.length === 0 ? (
@@ -243,6 +330,61 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
               <Plus size={12} />
               {searchQuery.trim() ? `Save “${searchQuery.trim()}”` : 'New place'}
             </button>
+          </div>
+        </div>
+      ) : viewMode === 'map' ? (
+        <div className="places-map-view">
+          {unlocatedPlaces.length > 0 && (
+            <div className="places-map-note" aria-live="polite">
+              <span>
+                {unlocatedPlaces.length === 1
+                  ? `${unlocatedPlaces[0].name} isn't on the map yet.`
+                  : `${unlocatedPlaces.length} places aren't on the map yet.`}
+              </span>
+              {(isBackendConfigured || isLocalDemo) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void handleLocateMissing()}
+                  disabled={locating}
+                >
+                  <MapPin size={12} />
+                  {locating ? 'Finding them… (about a second each)' : 'Find them on the map'}
+                </button>
+              )}
+              {locateMessage && <span className="places-map-note-result">{locateMessage}</span>}
+            </div>
+          )}
+          <div className="places-map-frame">
+            <Suspense fallback={<div className="places-map-canvas places-map-loading">Loading map…</div>}>
+              <PlacesMap
+                pins={pins}
+                selectedKey={selectedPin?.key ?? null}
+                onSelectPin={selectPin}
+                onBackgroundClick={() => setSelectedPinKey(null)}
+              />
+            </Suspense>
+            {pins.length === 0 && (
+              <div className="places-map-empty">
+                <MapPin size={16} aria-hidden="true" />
+                <span>No pins to show yet. Add an address to a place and it'll appear here.</span>
+              </div>
+            )}
+            {selectedPin && selectedPlace && (
+              <PlaceMapPanel
+                key={selectedPin.key}
+                place={selectedPlace}
+                pin={selectedPin}
+                allReviews={allReviews}
+                allSubjects={allSubjects}
+                resolveTags={resolveTags}
+                selectedTagId={selectedTagId}
+                onTagClick={onTagClick}
+                onOpenSubject={onOpenSubject}
+                onOpenEditor={onOpenEditor}
+                onClose={closePanel}
+              />
+            )}
           </div>
         </div>
       ) : (

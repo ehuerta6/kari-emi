@@ -2,6 +2,7 @@ import {
   DEFAULT_TAXONOMIES,
   MEMBERS,
   type EventRecord,
+  type GeocodeSource,
   type MemberId,
   type MemberProfile,
   type PhotoEntityType,
@@ -20,6 +21,7 @@ import {
   type WishlistRecord,
   type WishlistStatus,
 } from '../types/domain';
+import { isValidCoordinates } from '../utils/coordinates';
 
 export interface DbMemberRow {
   id: string;
@@ -50,6 +52,10 @@ export interface DbPlaceLocationRow {
   label: string | null;
   address: string;
   sort_order: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  geocode_source?: string | null;
+  geocoded_address?: string | null;
 }
 
 export interface DbEntityPhotoRow {
@@ -201,6 +207,14 @@ export function mapLocationsBySubject(rows: DbPlaceLocationRow[]): Map<string, P
       label: row.label ?? undefined,
       address: row.address,
       sortOrder: Number(row.sort_order ?? list.length),
+      ...(isValidCoordinates(row.lat, row.lng)
+        ? {
+            lat: row.lat,
+            lng: row.lng as number,
+            geocodeSource: (row.geocode_source ?? undefined) as GeocodeSource | undefined,
+            geocodedAddress: row.geocoded_address ?? undefined,
+          }
+        : {}),
     });
     map.set(row.subject_id, list);
   }

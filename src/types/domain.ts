@@ -90,11 +90,19 @@ export interface EventRecord extends BaseCard {
 
 export type TmdbMediaType = 'movie' | 'tv';
 
+export type GeocodeSource = 'nominatim' | 'google' | 'link' | 'manual';
+
 export interface PlaceLocation {
   id: string;
   label?: string;
   address: string;
   sortOrder: number;
+  /** Map pin coordinates; absent when the address hasn't been located yet */
+  lat?: number;
+  lng?: number;
+  geocodeSource?: GeocodeSource;
+  /** The address text the coordinates were found for */
+  geocodedAddress?: string;
 }
 
 export interface SubjectRecord extends BaseCard {
