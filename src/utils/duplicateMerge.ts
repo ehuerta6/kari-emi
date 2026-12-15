@@ -63,11 +63,8 @@ export function findDuplicateSubjectGroups(
 
   const eventCountBySubject = new Map<string, number>();
   for (const ev of events) {
-    if (ev.subjectId) {
-      eventCountBySubject.set(ev.subjectId, (eventCountBySubject.get(ev.subjectId) ?? 0) + 1);
-    }
-    if (ev.placeId && ev.placeId !== ev.subjectId) {
-      eventCountBySubject.set(ev.placeId, (eventCountBySubject.get(ev.placeId) ?? 0) + 1);
+    for (const id of new Set([ev.subjectId, ev.placeId, ...(ev.itemIds ?? [])])) {
+      if (id) eventCountBySubject.set(id, (eventCountBySubject.get(id) ?? 0) + 1);
     }
   }
 
@@ -238,9 +235,10 @@ export function applyLocalSubjectMerge(
     events: data.events.map((e) => {
       const nextPlaceId = e.placeId === dropId ? keepId : e.placeId;
       const nextSubjectId = e.subjectId === dropId ? keepId : e.subjectId;
-      if (nextPlaceId === e.placeId && nextSubjectId === e.subjectId) return e;
+      if (nextPlaceId === e.placeId && nextSubjectId === e.subjectId && !e.itemIds?.includes(dropId)) return e;
       return {
         ...e,
+        itemIds: e.itemIds && [...new Set(e.itemIds.map(id => id === dropId ? keepId : id))].filter(id => id !== nextSubjectId),
         placeId: nextPlaceId,
         subjectId: nextSubjectId,
         subjectName: nextSubjectId === keepId ? updatedKeep.name : e.subjectName,

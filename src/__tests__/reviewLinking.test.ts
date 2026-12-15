@@ -58,7 +58,7 @@ describe('reviewLinking', () => {
     expect(normalizeSubjectMatchKey('Sirloin   Steak')).toBe('sirloin steak');
   });
 
-  it('aligns an unlinked review with a uniquely named menu item', () => {
+  it('suggests a unique item without treating it as a saved link', () => {
     const subjects = [texasRoadhouse, panecitosTr];
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
     const eventMap = new Map<string, EventRecord>();
@@ -93,11 +93,10 @@ describe('reviewLinking', () => {
       subjectMap
     );
 
-    expect(groups).toHaveLength(1);
-    expect(groups[0].subjectId).toBe('sub-panecitos-tr');
-    expect(groups[0].emiReviews).toHaveLength(1);
-    expect(groups[0].kariReviews).toHaveLength(1);
-    expect(groups[0].unlinkedReviews.map((r) => r.id)).toEqual(['rev-kari']);
+    expect(groups).toHaveLength(2);
+    const suggestion = groups.find(group => !group.subjectId);
+    expect(suggestion?.ambiguousCandidates).toEqual([panecitosTr]);
+    expect(suggestion?.unlinkedReviews.map(r => r.id)).toEqual(['rev-kari']);
   });
 
   it('does NOT merge an unlinked review when multiple places have an item with the same name', () => {

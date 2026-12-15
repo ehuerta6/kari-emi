@@ -250,10 +250,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 const place = ev.placeId ? subjectMap.get(ev.placeId) : undefined;
                 const subject = ev.subjectId ? subjectMap.get(ev.subjectId) : undefined;
                 const linkedReviews = allReviews.filter((r) => r.eventId === ev.id);
+                const extraSubjects = [...new Set([
+                  ...(ev.itemIds ?? []),
+                  ...linkedReviews.flatMap(review => review.subjectId ?? []),
+                ])].flatMap(id => id === place?.id || id === subject?.id ? [] : subjectMap.get(id) ?? []);
                 const reviewCtx = inferEventReviewContext(ev, linkedReviews, subjectMap, currentUserId);
                 const primaryMovieSubject = [
                   subject,
-                  ...linkedReviews.map((r) => (r.subjectId ? subjectMap.get(r.subjectId) : undefined)),
+                  ...extraSubjects,
                 ]
                   .find((sub) => sub && isMovieSubject(sub, getSubjectReviewBucket));
                 const tags = resolveTags(ev.tagIds);
@@ -331,7 +335,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
                     )}
 
-                    {(subject || place) && (
+                    {(subject || place || extraSubjects.length > 0) && (
                       <div className="link-pills-row">
                         {subject && subject.id !== place?.id && (
                           <button
@@ -342,6 +346,12 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                             {formatTitleWithYear(subject.name, subject.releaseYear)}
                           </button>
                         )}
+                        {extraSubjects.map(item => (
+                          <button key={item.id} type="button" className="entity-link-pill clickable"
+                            onClick={() => onOpenSubject(item.id)}>
+                            {formatTitleWithYear(item.name, item.releaseYear)}
+                          </button>
+                        ))}
                         {place && (
                           <button
                             type="button"

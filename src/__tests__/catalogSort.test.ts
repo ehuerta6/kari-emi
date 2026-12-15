@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EventRecord, ReviewRecord, SubjectRecord } from '../types/domain';
 import {
+  getCompletedVisitCounts,
   computeReviewCompareCounts,
   computeSubjectRatingSummary,
   sortMovies,
@@ -119,4 +120,12 @@ describe('catalogSort & rating summaries', () => {
     const forEmi = computeReviewCompareCounts(reviews, 'emi');
     expect(forEmi).toEqual({ all: 3, both: 1, missing_mine: 1, waiting: 2 });
   });
+});
+
+it('counts additional stops once per completed memory', () => {
+  const counts = getCompletedVisitCounts([
+    makeEvent({ id: 'a', title: 'Day out', placeId: 'cafe', subjectId: 'cafe', itemIds: ['park'] }),
+    makeEvent({ id: 'b', title: 'Next time', itemIds: ['park'], status: 'pending' }),
+  ]);
+  expect([...counts]).toEqual([['cafe', 1], ['park', 1]]);
 });

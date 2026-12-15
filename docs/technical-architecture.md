@@ -39,6 +39,12 @@ These are domain concepts, not a final SQL schema:
 
 Every user-facing content card has an editable calendar date defaulting to the current local date. `created_at` and `updated_at` are separate system timestamps. Editing the visible date must not rewrite the audit timestamps. Timed events are stored as instants and displayed in the viewer's device timezone; all-day dates remain calendar dates without timezone conversion.
 
+## Connected memories
+
+- The main activity and venue remain on the event. Additional explicit links live in `event_items` with member-only row access. The `outing_subjects` invoker view combines these links with review subjects and removes duplicate IDs. The client loads explicit links separately so editing a memory never removes review history.
+- `save_outing_items` calls `save_outing` per item in a single transaction. Stable IDs support retries. Photo uploads follow the commit and can be retried separately. `update_outing` edits the card and removes only requested or redundant extra links.
+- Place references target a generated key available only on places. Photo paths are checked at creation and stay fixed when merging subjects. Apply `20261215045500_save_outing_items.sql` and then `20261215050000_outing_integrity.sql` before deploying this client.
+
 ## Data integrity and deletion
 
 - Every content type supports basic create, read, update, and delete operations.
@@ -67,7 +73,7 @@ Every user-facing content card has an editable calendar date defaulting to the c
 - **App shell, hooks & form subcomponents:** `App.tsx` delegates theme persistence (`src/hooks/useTheme.ts`), toast notifications (`src/hooks/useToast.ts`), and accessible header menus (`src/components/AppHeader.tsx`), while `SubjectForm.tsx` delegates TMDB title search (`src/components/modals/TmdbTitleSearchField.tsx`) and multi-location editing (`src/components/modals/PlaceLocationsEditor.tsx`).
 - **Per-entity detail views (`src/components/details/`):** `SubjectDetailView` acts as a thin dispatcher delegating to `PlaceDetailView`, `MovieDetailView`, `MenuItemDetailView`, and `GenericItemDetailView`, sharing common primitives (`DetailHeaderBanner`, `DetailReviewsSection`, `DetailPreferencesSection`, `DetailEventsSection`, `useSubjectDetailData`) from `DetailShared.tsx`.
 - **Entity-scoped hash routing (`src/utils/hashRoute.ts`):** Routes map each entity kind to its own URL namespace (`#/places/:id`, `#/movies/:id`, `#/menu-items/:id`, `#/items/:id`). Deep links using legacy routes (such as `#/places/<menuItemId>`) are reconciled via `history.replaceState` to the canonical route.
-- **Review-to-catalog linking (`src/utils/reviewLinking.ts`):** Centralizes normalized name matching, parent-place context resolution, exact-match lookup, and unambiguous grouping keys so duplicate unlinked reviews reconcile safely without merging identically named items from different venues.
+- **Review-to-catalog linking (`src/utils/reviewLinking.ts`):** Centralizes normalized name matching, parent-place context resolution, exact-match lookup, and ID-based grouping. Name matches are suggestions until confirmed.
 - **Global member theming (`src/utils/profileTheme.ts`, `src/components/MemberAvatar.tsx`, `src/components/modals/MemberSegmentedPicker.tsx`):** `getGlobalMemberVars(profiles)` injects `--member-kari-*` and `--member-emi-*` CSS custom properties on `.app-shell`, allowing avatars, review borders, pills, and segmented pickers to reflect live profile customization everywhere without duplicating style logic.
 
 ## Implementation verification

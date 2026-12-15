@@ -80,6 +80,7 @@ export interface EventRecord extends BaseCard {
   startsAt?: string;
   /** Optional link to a reusable Subject (typically kind === 'place') */
   placeId?: string;
+  itemIds?: string[];
   /** Optional featured item, independent of where the outing took place. */
   subjectId?: string;
   subjectName?: string;

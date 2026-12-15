@@ -21,3 +21,7 @@ The app is a private shared space for two people, with records and media that ma
 - Photo attachments and avatars stay in the private Storage bucket and remain available to both authorized members.
 - JSON backups include image data so they do not depend on the original Storage bucket.
 - Product and architecture changes must preserve the distinction between approved behavior and open proposals.
+
+## Connected memories
+
+Approved by the owner on 2026-12-14 following the database audit. A single outing can include several stops, dishes or activities, even without reviews. Save explicit links by ID and keep the reviewed name as a fallback after deletion. This preserves independent reviews and prevents equal names at different venues from silently linking. This supersedes implicit grouping by unique name. See [product behavior](../../docs/product-spec.md#reviews-subjects-and-duplicate-prevention) and [storage model](../../docs/technical-architecture.md#connected-memories).

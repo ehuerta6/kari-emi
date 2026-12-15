@@ -46,13 +46,14 @@ export const EventForm: React.FC<EventFormProps> = ({
     const selected = data.subjects.find((subject) => subject.id === existing?.subjectId);
     return { subjectId: selected?.id ?? '', subjectName: selected?.name ?? existing?.subjectName ?? '' };
   });
+  const [removeItems, setRemoveItems] = useState<string[]>([]);
   const [itemChanged, setItemChanged] = useState(false);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [showMore, setShowMore] = useState<boolean>(
     Boolean(
       existing && (
-        existing.placeId || existing.subjectId || existing.subjectName ||
+        existing.itemIds?.length || existing.placeId || existing.subjectId || existing.subjectName ||
         existing.notes || existing.tagIds.length > 0 || existing.startsAt
       )
     ) || Boolean(defaultPlaceId)
@@ -121,7 +122,7 @@ export const EventForm: React.FC<EventFormProps> = ({
     setSaving(true);
     try {
       const saved = existing
-        ? await updateEvent(existing.id, payload)
+        ? await updateEvent(existing.id, payload, removeItems)
         : await createEvent(payload);
       if (saved) onClose();
       else setError('Could not save this card. Check your connection and try again.');
@@ -210,10 +211,11 @@ export const EventForm: React.FC<EventFormProps> = ({
 
       {showMore && (
         <>
-          {existing && status === 'done' && (
+          {(existing || status === 'pending') && (
             <SubjectCombobox
+              explicitSelection
               id="evt-subject"
-              label="What did you do? (optional)"
+              label="Main item (optional)"
               placeholder="Search a saved item or type a name..."
               valueId={item.subjectId}
               valueName={item.subjectName}
@@ -224,6 +226,24 @@ export const EventForm: React.FC<EventFormProps> = ({
                 setItemChanged(true);
               }}
             />
+          )}
+          {!!existing?.itemIds?.length && (
+            <fieldset className="field">
+              <legend>Keep in this memory</legend>
+              {existing.itemIds.map(id => {
+                const saved = data.subjects.find(subject => subject.id === id);
+                if (!saved || id === item.subjectId) return null;
+                return (
+                  <label key={id} className="flex items-center gap-2 py-2">
+                    <input type="checkbox" checked={!removeItems.includes(id)}
+                      onChange={e => setRemoveItems(e.target.checked
+                        ? removeItems.filter(key => key !== id) : [...removeItems, id])} />
+                    {saved.name}
+                  </label>
+                );
+              })}
+              <span className="field-hint">Reviews stay with this memory even if you uncheck an item.</span>
+            </fieldset>
           )}
           <div className="field">
             <label htmlFor="evt-time">Time (optional)</label>

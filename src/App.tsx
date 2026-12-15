@@ -302,6 +302,7 @@ export const App: React.FC = () => {
         [
           event.title,
           event.notes,
+          ...(event.itemIds ?? []).map(id => subjectMap.get(id)?.name),
           event.subjectId ? subjectMap.get(event.subjectId)?.name : undefined,
           event.placeId ? subjectMap.get(event.placeId)?.name : undefined,
           ...linkedReviews.flatMap((review) => [
@@ -360,12 +361,13 @@ export const App: React.FC = () => {
       if (timelineFilter === 'all' || timelineFilter === 'events') return true;
       const linkedSubject = event.subjectId ? subjectMap.get(event.subjectId) : undefined;
       if (timelineFilter === 'places') {
-        return Boolean(event.placeId || linkedSubject?.kind === 'place');
+        return Boolean(event.placeId || linkedSubject?.kind === 'place' || event.itemIds?.some(id => subjectMap.get(id)?.kind === 'place'));
       }
       if (timelineFilter !== 'movies') return false;
 
       return (
         getSubjectReviewBucket(linkedSubject?.kind) === 'movies' ||
+        event.itemIds?.some(id => getSubjectReviewBucket(subjectMap.get(id)?.kind) === 'movies') ||
         event.tagIds.some((id) => MOVIE_TAG_NAMES.has(tagMap.get(id)?.name.toLowerCase() ?? '')) ||
         Boolean(
           reviewsByEvent.get(event.id)?.some(

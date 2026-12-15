@@ -29,6 +29,8 @@ interface SubjectComboboxProps {
   filterKind?: SubjectKind;
   defaultCreateKind?: SubjectKind;
   allowFreeText?: boolean;
+  explicitSelection?: boolean;
+  contextPlaceId?: string;
   required?: boolean;
   autoFocus?: boolean;
   hint?: string;
@@ -46,6 +48,8 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   filterKind,
   defaultCreateKind = 'place',
   allowFreeText = false,
+  explicitSelection = false,
+  contextPlaceId,
   required = false,
   autoFocus = false,
   hint,
@@ -86,17 +90,23 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       ? data.subjects.filter((s) => s.kind === filterKind)
       : data.subjects;
     const pool = sortSubjectsNewestFirst(basePool);
-    const q = valueName.trim().toLowerCase();
+    const q = normalizeSubjectMatchKey(valueName);
+    if (contextPlaceId || q) {
+      const score = (s: SubjectRecord) =>
+        Number(normalizeSubjectMatchKey(s.name) === q) * 2 +
+        Number(Boolean(contextPlaceId && (s.parentPlaceId === contextPlaceId || s.id === contextPlaceId)));
+      pool.sort((a, b) => score(b) - score(a));
+    }
     if (!q) return pool;
     return pool.filter((s) => {
       const placeContext = getSubjectPlaceContext(s, subjectMap);
       return (
-        s.name.toLowerCase().includes(q) ||
+        normalizeSubjectMatchKey(s.name).includes(q) ||
         getSubjectTypeLabel(s.kind).toLowerCase().includes(q) ||
         Boolean(placeContext && placeContext.toLowerCase().includes(q))
       );
     });
-  }, [data.subjects, filterKind, getSubjectTypeLabel, subjectMap, valueName]);
+  }, [contextPlaceId, data.subjects, filterKind, getSubjectTypeLabel, subjectMap, valueName]);
 
   const trimmed = valueName.trim();
   const exactMatches = useMemo(
@@ -113,6 +123,9 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   }, [data.subjects, effectiveCreateKind, trimmed]);
 
   const canCreate = Boolean(trimmed && !valueId && !draftSelected);
+  // The outing editor can distinguish same-name dishes by their chosen restaurant.
+  const allowAnotherVenue = Boolean(onDraftSubject && !filterKind && explicitSelection);
+  const duplicateKind = hasSameKindExactMatch && !(allowAnotherVenue && effectiveCreateKind === 'menu_item');
 
   const closePopup = (restoreFocus = false) => {
     if (restoreFocus) inputRef.current?.focus({ preventScroll: true });
@@ -175,7 +188,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
 
   const handleInputChange = (nextText: string) => {
     const matches = findExactSubjectMatches(data.subjects, nextText, filterKind);
-    if (matches.length === 1) {
+    if (!explicitSelection && matches.length === 1) {
       onChange({ subjectId: matches[0].id, subjectName: matches[0].name });
     } else {
       onChange({ subjectId: '', subjectName: nextText });
@@ -216,7 +229,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
   };
 
   const handleCreateInline = async (tmdbMatch?: TmdbSearchMatch) => {
-    if (!canCreate || hasSameKindExactMatch || creating) return;
+    if (!canCreate || duplicateKind || creating) return;
     const draft: SubjectDraft = {
       name: tmdbMatch ? tmdbMatch.title : trimmed,
       kind: effectiveCreateKind,
@@ -340,7 +353,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
       )}
       {!valueId && !draftSelected && trimmed && exactMatches.length <= 1 && allowFreeText && (
         <span className="field-hint" id={`${id}-hint`}>
-          Use this name as plain text or add a reusable item.
+          {hasExactMatch ? 'Select a match to link it, or keep this as text.' : 'Use this name as plain text or add a reusable item.'}
         </span>
       )}
       {!valueId && !draftSelected && !trimmed && hint && (
@@ -375,7 +388,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                     onClick={() => selectSubject(sub)}
                   >
                     <span className="truncate">{formatTitleWithYear(sub.name, sub.releaseYear)}</span>
-                    <span className="text-[0.72rem] text-ink-muted shrink-0">
+                    <span className="max-w-[55%] [overflow-wrap:anywhere] text-[0.72rem] text-ink-muted">
                       {[
                         getSubjectTypeLabel(sub.kind),
                         sub.parentPlaceId && placeContext
@@ -399,7 +412,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 candidates.length > 0 ? 'border-t border-border pt-2 mt-1' : ''
               }`}
             >
-              {!filterKind && !hasExactMatch && (
+              {!filterKind && (!hasExactMatch || allowAnotherVenue) && (
                 <div className="flex flex-col gap-1">
                   <span className="text-[0.72rem] font-semibold text-ink-muted px-0.5">
                     Save as reusable item:
@@ -465,7 +478,7 @@ export const SubjectCombobox: React.FC<SubjectComboboxProps> = ({
                 </div>
               )}
 
-              {hasExactMatch ? (
+              {hasExactMatch && (!allowAnotherVenue || duplicateKind) ? (
                 <span className="field-hint">
                   {exactMatches.length > 1
                     ? `${exactMatches.length} saved items match “${trimmed}” — select the right one above.`
