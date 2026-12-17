@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bookmark,
   CalendarPlus,
@@ -11,6 +11,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
+import { useStore } from '../data/store';
 import type {
   MemberId,
   MemberProfile,
@@ -18,11 +19,13 @@ import type {
   SubjectRecord,
   TagRecord,
 } from '../types/domain';
-import { formatCalendarDate } from '../utils/dates';
+import { formatCalendarDate, getTodayLocalDate } from '../utils/dates';
 import { computeSubjectRatingSummary, type MovieSortMode } from '../utils/catalogSort';
 import { formatTitleWithYear } from '../lib/tmdb';
 import { MoviePoster } from '../components/MoviePoster';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { HalfStarPicker } from '../components/HalfStarRating';
+import { Modal } from '../components/modals/Modal';
 import type { EditorState } from '../components/EntityFormModal';
 
 export type MovieTryFilter = 'all' | 'want_to_try' | 'tried';
@@ -87,6 +90,52 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
   onOpenDatePicker,
   toolbar,
 }) => {
+  const { currentUserId, createReview } = useStore();
+  const [couchMovie, setCouchMovie] = useState<SubjectRecord | null>(null);
+  const [couchMember, setCouchMember] = useState<MemberId>('emi');
+  const [couchRating, setCouchRating] = useState<number | undefined>(undefined);
+  const [couchNote, setCouchNote] = useState('');
+  const [couchSaving, setCouchSaving] = useState(false);
+  const [couchSavedMembers, setCouchSavedMembers] = useState<MemberId[]>([]);
+
+  const openCouchFlow = async (movie: SubjectRecord) => {
+    await onMarkWatched(movie);
+    setCouchMovie(movie);
+    setCouchMember(currentUserId ?? 'emi');
+    setCouchRating(undefined);
+    setCouchNote('');
+    setCouchSavedMembers([]);
+  };
+
+  const handleSaveCouchRating = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!couchMovie || couchRating === undefined) return;
+    setCouchSaving(true);
+    try {
+      await createReview({
+        authorId: couchMember,
+        subjectId: couchMovie.id,
+        subjectName: couchMovie.name,
+        rating: couchRating,
+        text: couchNote.trim() || undefined,
+        date: getTodayLocalDate(),
+        tagIds: couchMovie.tagIds,
+      });
+      const nextSaved = Array.from(new Set([...couchSavedMembers, couchMember]));
+      setCouchSavedMembers(nextSaved);
+      const partner: MemberId = couchMember === 'kari' ? 'emi' : 'kari';
+      if (nextSaved.includes(partner)) {
+        setCouchMovie(null);
+      } else {
+        setCouchMember(partner);
+        setCouchRating(undefined);
+        setCouchNote('');
+      }
+    } finally {
+      setCouchSaving(false);
+    }
+  };
+
   return (
     <div key="movies" className="tab-panel-enter">
       <div className="compact-page-bar">
@@ -319,10 +368,10 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => void onMarkWatched(movie)}
+                            onClick={() => void openCouchFlow(movie)}
                           >
                             <Check size={12} />
-                            Mark watched
+                            We watched it
                           </button>
                           <button
                             type="button"
@@ -379,6 +428,66 @@ export const MoviesView: React.FC<MoviesViewProps> = ({
             );
           })}
         </div>
+      )}
+
+      {couchMovie && (
+        <Modal
+          titleId="couch-movie-modal-title"
+          title={`Rate ${formatTitleWithYear(couchMovie.name, couchMovie.releaseYear)}`}
+          onClose={() => setCouchMovie(null)}
+        >
+          <form onSubmit={(e) => void handleSaveCouchRating(e)} className="form-stack">
+            <div className="flex items-center gap-3 p-2.5 rounded-[12px] bg-surface-tint border border-border">
+              <MoviePoster posterPath={couchMovie.posterPath} title={couchMovie.name} size="xs" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <MemberAvatar profile={profiles[couchMember]} size="xs" />
+                  <strong className="text-[0.88rem] text-ink">
+                    {profiles[couchMember].name}&apos;s rating
+                  </strong>
+                </div>
+                <p className="m-0 mt-0.5 text-[0.76rem] text-ink-muted">
+                  {couchSavedMembers.length > 0
+                    ? `Saved ${profiles[couchSavedMembers[0]].name}'s take — now pass the screen to ${profiles[couchMember].name}!`
+                    : 'Marked as watched today. Drop your quick score before passing to your partner.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Rating</label>
+              <HalfStarPicker value={couchRating} onChange={setCouchRating} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="couch-movie-note">Quick thought (optional)</label>
+              <input
+                id="couch-movie-note"
+                className="input"
+                value={couchNote}
+                onChange={(e) => setCouchNote(e.target.value)}
+                placeholder="Loved the ending, cozy vibe..."
+              />
+            </div>
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setCouchMovie(null)}>
+                {couchSavedMembers.length > 0 ? 'Done' : 'Skip for now'}
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={couchSaving || couchRating === undefined}
+              >
+                {couchSaving
+                  ? 'Saving…'
+                  : couchSavedMembers.length > 0
+                    ? `Save ${profiles[couchMember].name}'s take`
+                    : `Save & pass to ${profiles[couchMember === 'kari' ? 'emi' : 'kari'].name}`}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

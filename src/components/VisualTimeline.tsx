@@ -1,7 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownRight,
+  BookOpen,
   CalendarRange,
+  Camera,
+  Dices,
+  Film,
   History,
   MapPin,
   Pencil,
@@ -67,6 +71,8 @@ interface MonthBucket {
   monthKey: string;
   label: string;
   entries: TimelineEntry[];
+  photoCount: number;
+  movieCount: number;
 }
 
 export const VisualTimeline: React.FC<VisualTimelineProps> = ({
@@ -90,6 +96,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   onClearFilters,
 }) => {
   const { profiles, currentUserId, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
+  const [storyMode, setStoryMode] = useState(false);
+  const [selectedYear, setSelectedYear] = useState<string>('all');
+  const [activeMonthKey, setActiveMonthKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focusedEventId) return;
@@ -98,21 +107,44 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     title?.scrollIntoView({ block: 'center' });
   }, [focusedEventId]);
 
-  const entries: TimelineEntry[] = [];
-  for (const ev of events) {
-    const date = getEventCalendarDate(ev);
-    if (date) entries.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: date, event: ev });
-  }
-  for (const sub of datedSubjects) {
-    if (sub.date) entries.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
-  }
-  for (const rev of standaloneReviews) {
-    if (rev.date) {
-      entries.push({ kind: 'review', id: `rev:${rev.id}`, sortDate: rev.date, review: rev });
+  const allEntries = useMemo(() => {
+    const list: TimelineEntry[] = [];
+    for (const ev of events) {
+      const date = getEventCalendarDate(ev);
+      if (date) list.push({ kind: 'event', id: `evt:${ev.id}`, sortDate: date, event: ev });
     }
-  }
+    for (const sub of datedSubjects) {
+      if (sub.date) list.push({ kind: 'subject', id: `sub:${sub.id}`, sortDate: sub.date, subject: sub });
+    }
+    for (const rev of standaloneReviews) {
+      if (rev.date) {
+        list.push({ kind: 'review', id: `rev:${rev.id}`, sortDate: rev.date, review: rev });
+      }
+    }
+    return list;
+  }, [events, datedSubjects, standaloneReviews]);
 
-  entries.sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+  const availableYears = useMemo(() => {
+    const years = new Set<string>();
+    for (const e of allEntries) {
+      const y = e.sortDate.slice(0, 4);
+      if (/^\d{4}$/.test(y)) years.add(y);
+    }
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [allEntries]);
+
+  const effectiveYear =
+    selectedYear !== 'all' && availableYears.includes(selectedYear) ? selectedYear : 'all';
+
+  const entries = useMemo(() => {
+    const filtered =
+      effectiveYear === 'all'
+        ? allEntries
+        : allEntries.filter((e) => e.sortDate.startsWith(effectiveYear));
+    return [...filtered].sort((a, b) =>
+      storyMode ? a.sortDate.localeCompare(b.sortDate) : b.sortDate.localeCompare(a.sortDate)
+    );
+  }, [allEntries, effectiveYear, storyMode]);
 
   if (entries.length === 0) {
     const cleanQuery = searchQuery.trim();
@@ -155,23 +187,60 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   }
 
   const throwback = !hasActiveFilters ? findThrowbackMemory(events) : null;
+  const throwbackThumb = throwback?.event.photos?.[0]?.url;
 
   const buckets: MonthBucket[] = [];
   for (const entry of entries) {
     const key = getMonthYearKey(entry.sortDate);
-    const last = buckets[buckets.length - 1];
-    if (last && last.monthKey === key) {
-      last.entries.push(entry);
-    } else {
-      buckets.push({
+    let bucket = buckets[buckets.length - 1];
+    if (!bucket || bucket.monthKey !== key) {
+      bucket = {
         monthKey: key,
         label: formatMonthYearFlag(entry.sortDate),
-        entries: [entry],
-      });
+        entries: [],
+        photoCount: 0,
+        movieCount: 0,
+      };
+      buckets.push(bucket);
+    }
+    bucket.entries.push(entry);
+    if (entry.kind === 'event') {
+      bucket.photoCount += entry.event.photos?.length ?? 0;
+      const sub = entry.event.subjectId ? subjectMap.get(entry.event.subjectId) : undefined;
+      if (sub && isMovieSubject(sub, getSubjectReviewBucket)) bucket.movieCount += 1;
+    } else if (entry.kind === 'subject') {
+      bucket.photoCount += entry.subject.photos?.length ?? 0;
+      if (isMovieSubject(entry.subject, getSubjectReviewBucket)) bucket.movieCount += 1;
     }
   }
 
+  const bucketKeysSignature = buckets.map((b) => b.monthKey).join(',');
+
+  useEffect(() => {
+    if (buckets.length <= 1 || typeof IntersectionObserver === 'undefined') return;
+    const els = buckets
+      .map((b) => document.getElementById(`timeline-month-${b.monthKey}`))
+      .filter((el): el is HTMLElement => Boolean(el));
+    if (els.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]) {
+          const key = visible[0].target.id.replace('timeline-month-', '');
+          setActiveMonthKey(key);
+        }
+      },
+      { rootMargin: '-15% 0px -65% 0px', threshold: 0 }
+    );
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucketKeysSignature]);
+
   const jumpToMonth = (monthKey: string) => {
+    setActiveMonthKey(monthKey);
     const el = document.getElementById(`timeline-month-${monthKey}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -179,6 +248,15 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const jumpToEvent = (eventId: string) => {
     const el = document.getElementById(`timeline-event-${eventId}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const title = document.getElementById(`timeline-event-title-${eventId}`);
+    title?.focus({ preventScroll: true });
+  };
+
+  const jumpToRandomMemory = () => {
+    const eventEntries = entries.filter((e): e is Extract<TimelineEntry, { kind: 'event' }> => e.kind === 'event');
+    if (eventEntries.length === 0) return;
+    const pick = eventEntries[Math.floor(Math.random() * eventEntries.length)];
+    jumpToEvent(pick.event.id);
   };
 
   let runningIndex = 0;
@@ -188,12 +266,19 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
       {throwback && (
         <aside className="throwback-strip" aria-label="Memory throwback">
           <div className="throwback-main">
+            {throwbackThumb && (
+              <img
+                src={throwbackThumb}
+                alt=""
+                className="w-10 h-10 rounded-lg object-cover shrink-0 border border-border shadow-xs"
+              />
+            )}
             <span className="throwback-badge">
               <History size={12} aria-hidden="true" />
               {throwback.label}
             </span>
             <strong className="throwback-title">{throwback.event.title}</strong>
-            <span className="throwback-date">
+            <span className="throwback-date tabular-nums">
               {formatCalendarDate(getEventCalendarDate(throwback.event))}
             </span>
           </div>
@@ -202,27 +287,94 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             className="btn btn-ghost btn-sm"
             onClick={() => jumpToEvent(throwback.event.id)}
           >
-            Jump to event
+            Jump to memory
             <ArrowDownRight size={13} />
           </button>
         </aside>
       )}
 
-      {buckets.length > 1 && (
-        <div className="timeline-jump-bar" aria-label="Jump to month">
-          <span className="timeline-jump-label">Jump to:</span>
-          {buckets.map((b) => (
+      <div className="timeline-controls-bar">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented segmented-compact" role="group" aria-label="Timeline order">
             <button
-              key={b.monthKey}
               type="button"
-              className="tag-chip"
-              onClick={() => jumpToMonth(b.monthKey)}
+              className={`segmented-btn ${!storyMode ? 'active' : ''}`}
+              aria-pressed={!storyMode}
+              onClick={() => setStoryMode(false)}
             >
-              {b.label}
+              Latest
             </button>
-          ))}
+            <button
+              type="button"
+              className={`segmented-btn ${storyMode ? 'active' : ''}`}
+              aria-pressed={storyMode}
+              onClick={() => setStoryMode(true)}
+              title="Read chronologically from Day 1 to Now"
+            >
+              <BookOpen size={12} aria-hidden="true" />
+              Story mode
+            </button>
+          </div>
+
+          {availableYears.length > 1 && (
+            <div className="flex items-center gap-1" role="group" aria-label="Filter by year">
+              <button
+                type="button"
+                className={`tag-chip ${effectiveYear === 'all' ? 'active' : ''}`}
+                onClick={() => setSelectedYear('all')}
+              >
+                All years
+              </button>
+              {availableYears.map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  className={`tag-chip tabular-nums ${effectiveYear === yr ? 'active' : ''}`}
+                  onClick={() => setSelectedYear(yr)}
+                >
+                  {yr}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {events.length > 2 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={jumpToRandomMemory}
+              title="Jump to a random memory on the timeline"
+            >
+              <Dices size={13} aria-hidden="true" />
+              Random memory
+            </button>
+          )}
         </div>
-      )}
+      </div>
+
+      <div className={buckets.length > 1 ? 'vtimeline-layout' : undefined}>
+        {buckets.length > 1 && (
+          <nav className="album-rail" aria-label="Timeline months">
+            <div className="album-rail-year">
+              <p className="album-rail-year-label">Chapters</p>
+              {buckets.map((b) => {
+                const isCurrent = (activeMonthKey ?? buckets[0]?.monthKey) === b.monthKey;
+                return (
+                  <button
+                    key={b.monthKey}
+                    type="button"
+                    className={`album-rail-month ${isCurrent ? 'active' : ''}`}
+                    aria-current={isCurrent ? 'location' : undefined}
+                    onClick={() => jumpToMonth(b.monthKey)}
+                  >
+                    <span className="truncate">{b.label}</span>
+                    <span className="album-rail-count tabular-nums">{b.entries.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
 
       <div className="vtimeline" role="list" aria-label="Shared memories timeline">
         <div className="vtimeline-spine" aria-hidden="true" />
@@ -234,7 +386,27 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             className="vtimeline-group"
           >
             <div className="vtimeline-flag-row">
-              <span className="vtimeline-flag">{bucket.label}</span>
+              <div className="vtimeline-chapter-flag">
+                <span className="vtimeline-flag-title">{bucket.label}</span>
+                <span className="vtimeline-flag-meta tabular-nums">
+                  {bucket.entries.length}{' '}
+                  {bucket.entries.length === 1 ? 'entry' : 'entries'}
+                  {bucket.photoCount > 0 && (
+                    <>
+                      {' · '}
+                      <Camera size={10} className="inline -mt-0.5 mr-0.5" aria-hidden="true" />
+                      {bucket.photoCount}
+                    </>
+                  )}
+                  {bucket.movieCount > 0 && (
+                    <>
+                      {' · '}
+                      <Film size={10} className="inline -mt-0.5 mr-0.5" aria-hidden="true" />
+                      {bucket.movieCount}
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
 
             {bucket.entries.map((entry) => {
@@ -260,21 +432,31 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                   ...extraSubjects,
                 ]
                   .find((sub) => sub && isMovieSubject(sub, getSubjectReviewBucket));
+                const hasPhotos = Boolean(ev.photos && ev.photos.length > 0);
                 const tags = resolveTags(ev.tagIds);
+                const isMilestone = tags.some((t) =>
+                  ['anniversary', 'milestone', 'trip', 'birthday'].includes(t.name.toLowerCase())
+                );
                 nodeDay = formatTimelineNodeDate(ev.date, ev.startsAt);
                 nodeTime = formatInstantTimeLocal(ev.startsAt);
 
                 cardElement = (
                   <article
                     id={`timeline-event-${ev.id}`}
-                    className={`content-card vtimeline-card vtimeline-card-outing vtimeline-card-${side}`}
+                    className={`content-card vtimeline-card vtimeline-card-outing vtimeline-card-${side} ${
+                      primaryMovieSubject ? 'vtimeline-card-cinema' : ''
+                    } ${hasPhotos ? 'vtimeline-card-photo' : ''} ${
+                      isMilestone ? 'vtimeline-card-milestone' : ''
+                    }`}
                   >
-                    <div className="vtimeline-card-top">
-                      <span className="vtimeline-mobile-date">
+                    <div className="vtimeline-card-top relative z-10">
+                      <span className="vtimeline-mobile-date tabular-nums">
                         {nodeDay}
                         {nodeTime ? ` · ${nodeTime}` : ''}
                       </span>
-                      <span className="status-badge done mr-auto">Memory</span>
+                      <span className="status-badge done mr-auto">
+                        {primaryMovieSubject ? 'Movie night' : hasPhotos ? 'Photo memory' : 'Memory'}
+                      </span>
                       <div className="card-actions reveal-actions">
                         <button
                           type="button"
@@ -322,7 +504,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
-                    <div className={primaryMovieSubject ? 'flex items-start gap-3' : undefined}>
+                    <div className={`relative z-10 ${primaryMovieSubject ? 'flex items-start gap-3' : ''}`}>
                       {primaryMovieSubject && (
                         <MoviePoster
                           posterPath={primaryMovieSubject.posterPath}
@@ -330,7 +512,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                           size="xs"
                         />
                       )}
-                      <div className="min-w-0 flex-1">
+                      <div className={`min-w-0 flex-1 ${primaryMovieSubject ? 'vtimeline-ticket-body' : ''}`}>
                         <h3 className="card-title" id={`timeline-event-title-${ev.id}`} tabIndex={-1}>
                           {ev.title}
                         </h3>
@@ -338,12 +520,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                       </div>
                     </div>
 
-                    {ev.photos && ev.photos.length > 0 && (
-                      <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
+                    {hasPhotos && (
+                      <div className="relative z-10">
+                        <PhotoStrip entityType="event" entityId={ev.id} photos={ev.photos} compact />
+                      </div>
                     )}
 
                     {(subject || place || extraSubjects.length > 0) && (
-                      <div className="link-pills-row">
+                      <div className="link-pills-row relative z-10">
                         {subject && subject.id !== place?.id && (
                           <button
                             type="button"
@@ -373,7 +557,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                     )}
 
                     {linkedReviews.length > 0 && (
-                      <div className="flex flex-col gap-1.5 mt-1.5 pt-2 border-t border-border/70">
+                      <div className="relative z-10 flex flex-col gap-1.5 mt-1.5 pt-2 border-t border-border/70">
                         {linkedReviews.map((rev) => (
                           <div
                             key={rev.id}
@@ -387,7 +571,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                                 </span>
                               </span>
                               {rev.rating !== undefined && (
-                                <span className={`ml-1.5 movie-rating-pill !py-0 !px-1.5 !text-[0.72rem] member-rating-pill-${rev.authorId}`}>
+                                <span className={`ml-1.5 movie-rating-pill tabular-nums !py-0 !px-1.5 !text-[0.72rem] member-rating-pill-${rev.authorId}`}>
                                   {rev.rating}★
                                 </span>
                               )}
@@ -415,7 +599,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                     )}
 
                     {tags.length > 0 && (
-                      <div className="card-tags">
+                      <div className="card-tags relative z-10">
                         {tags.map((tag) => (
                           <button
                             key={tag.id}
@@ -445,7 +629,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 cardElement = (
                   <article className={`content-card vtimeline-card vtimeline-card-subject vtimeline-card-${side}`}>
                     <div className="vtimeline-card-top">
-                      <span className="vtimeline-mobile-date">{nodeDay}</span>
+                      <span className="vtimeline-mobile-date tabular-nums">{nodeDay}</span>
                       <span className="type-pill mr-auto">
                         {getSubjectTypeLabel(sub.kind)}
                       </span>
@@ -539,7 +723,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                           </button>
                         )}
                         {linkedReviews.map((rev) => (
-                          <span key={rev.id} className={`movie-rating-pill member-rating-pill-${rev.authorId}`}>
+                          <span key={rev.id} className={`movie-rating-pill tabular-nums member-rating-pill-${rev.authorId}`}>
                             <MemberAvatar profile={profiles[rev.authorId]} size="xs" />
                             <span>{profiles[rev.authorId].name}</span>
                             {rev.rating !== undefined ? <span>{rev.rating}★</span> : null}
@@ -580,7 +764,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                     style={{ borderLeftColor: `var(--member-${rev.authorId}-ink)` }}
                   >
                     <div className="vtimeline-card-top">
-                      <span className="vtimeline-mobile-date">{nodeDay}</span>
+                      <span className="vtimeline-mobile-date tabular-nums">{nodeDay}</span>
                       <span className="inline-flex items-center gap-1.5 mr-auto">
                         <MemberAvatar profile={profiles[rev.authorId]} size="xs" />
                         <span className="status-badge">
@@ -633,7 +817,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                             )}
                           </h3>
                           {rev.rating !== undefined && (
-                            <span className={`movie-rating-pill member-rating-pill-${rev.authorId}`}>
+                            <span className={`movie-rating-pill tabular-nums member-rating-pill-${rev.authorId}`}>
                               {rev.rating.toFixed(1)} ★
                             </span>
                           )}
@@ -643,10 +827,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
 
                         {linkedEvent && (
                           <div className="link-pills-row mt-1.5">
-                            <span className="entity-link-pill">
+                            <button
+                              type="button"
+                              className="entity-link-pill clickable"
+                              onClick={() => jumpToEvent(linkedEvent.id)}
+                            >
                               <CalendarRange size={11} />
                               {linkedEvent.title}
-                            </span>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -674,8 +862,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
                 <div
                   className={`vtimeline-date-side vtimeline-date-${side === 'left' ? 'right' : 'left'}`}
                 >
-                  <span className="vtimeline-date-day">{nodeDay}</span>
-                  {nodeTime && <span className="vtimeline-date-time">{nodeTime}</span>}
+                  <span className="vtimeline-date-day tabular-nums">{nodeDay}</span>
+                  {nodeTime && <span className="vtimeline-date-time tabular-nums">{nodeTime}</span>}
                 </div>
               );
 
@@ -697,6 +885,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
             })}
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

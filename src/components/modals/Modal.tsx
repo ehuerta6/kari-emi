@@ -1,5 +1,8 @@
 import React, { useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
+import { Drawer } from 'vaul';
 import { X } from 'lucide-react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -16,6 +19,7 @@ interface ModalProps {
   titleId: string;
   maxWidth?: number;
   dismissDisabled?: boolean;
+  mobileSheet?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -25,9 +29,13 @@ export const Modal: React.FC<ModalProps> = ({
   titleId,
   maxWidth = 530,
   dismissDisabled = false,
+  mobileSheet = true,
   onClose,
   children,
 }) => {
+  const isMobile = useMediaQuery('(max-width: 760px)');
+  const useSheet = mobileSheet && isMobile;
+
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dismiss = () => {
     if (!dismissDisabled) onClose();
@@ -39,6 +47,7 @@ export const Modal: React.FC<ModalProps> = ({
   });
 
   useEffect(() => {
+    if (useSheet) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
 
@@ -86,7 +95,46 @@ export const Modal: React.FC<ModalProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus?.();
     };
-  }, []);
+  }, [useSheet]);
+
+  if (useSheet) {
+    return (
+      <Drawer.Root
+        open
+        dismissible={!dismissDisabled}
+        onOpenChange={(open) => {
+          if (!open) dismiss();
+        }}
+      >
+        <Drawer.Portal>
+          <Drawer.Overlay className="vaul-overlay" />
+          <Drawer.Content
+            className="vaul-sheet-content"
+            aria-labelledby={titleId}
+          >
+            <div className="vaul-handle-wrap" aria-hidden="true">
+              <span className="vaul-handle" />
+            </div>
+            <div className="modal-header">
+              <Drawer.Title id={titleId} className="modal-title">
+                {title}
+              </Drawer.Title>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={dismiss}
+                aria-label="Close"
+                disabled={dismissDisabled}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="vaul-sheet-scroll">{children}</div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
 
   return (
     <div
@@ -96,23 +144,32 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={titleId}
       onClick={dismiss}
     >
-      <div
+      <motion.div
         ref={panelRef}
         tabIndex={-1}
         className="modal-panel"
         style={{ maxWidth }}
+        initial={{ opacity: 0, y: 12, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <h2 id={titleId} className="modal-title">
             {title}
           </h2>
-          <button type="button" className="icon-btn" onClick={dismiss} aria-label="Close" disabled={dismissDisabled}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={dismiss}
+            aria-label="Close"
+            disabled={dismissDisabled}
+          >
             <X size={18} />
           </button>
         </div>
         {children}
-      </div>
+      </motion.div>
     </div>
   );
 };

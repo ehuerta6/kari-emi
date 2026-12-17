@@ -61,7 +61,7 @@ import {
   type DbWishlistRow,
 } from './supabaseMappers';
 
-const STORAGE_KEY = 'kari_emi_mvp_data_en_v6';
+const STORAGE_KEY = 'kari_emi_mvp_data_en_v7';
 const SESSION_KEY = 'kari_emi_mvp_session_v1';
 
 function uid(prefix: string): string {

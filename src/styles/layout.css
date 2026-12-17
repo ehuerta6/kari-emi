@@ -509,14 +509,27 @@
 
   /* ---------- Mobile Bottom Navigation (<= 860px) ---------- */
   .mobile-bottom-nav {
-    @apply hidden max-[860px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-6 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
+    @apply hidden max-[860px]:grid fixed bottom-0 left-0 right-0 z-50 grid-cols-5 bg-surface/94 backdrop-blur-[10px] border-t border-border px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))];
   }
 
   .mobile-nav-btn {
-    @apply flex flex-col items-center justify-center gap-[3px] px-1 py-[5px] border-0 bg-transparent text-ink-muted text-[0.7rem] font-semibold;
+    @apply relative flex flex-col items-center justify-center gap-[3px] px-1 py-[5px] border-0 bg-transparent text-ink-muted text-[0.7rem] font-semibold transition-colors duration-150;
   }
 
   .mobile-nav-btn.active {
     @apply text-blue;
   }
+
+  .mobile-nav-badge {
+    @apply absolute top-0.5 right-[calc(50%-18px)] inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-blue text-on-accent text-[0.62rem] font-bold leading-none shadow-xs;
+  }
+
+  .mobile-fab-btn {
+    @apply hidden max-[860px]:inline-flex fixed right-4 bottom-[calc(70px+env(safe-area-inset-bottom))] z-40 w-12 h-12 rounded-full items-center justify-center bg-blue text-on-accent border border-blue shadow-float transition-transform duration-150 active:scale-[0.94] hover:bg-blue-hover;
+  }
+}
+
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
 }

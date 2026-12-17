@@ -274,6 +274,168 @@ export interface CoupleRecapStats {
   biggestDisagreement: CoupleRecapHighlight | null;
 }
 
+export interface TasteMatchResult {
+  score: number;
+  sharedCount: number;
+  label: string;
+}
+
+/**
+ * Computes a Beli / Spotify-Blend style Taste Compatibility % across items
+ * rated by both Kari and Emi (0.5–5.0 scale).
+ */
+export function computeTasteMatch(reviews: ReviewRecord[]): TasteMatchResult | null {
+  const bySubject = new Map<string, { kari?: number; emi?: number }>();
+  const sorted = [...reviews].sort((a, b) => compareIsoDesc(a.date, b.date));
+  for (const rev of sorted) {
+    if (rev.rating === undefined) continue;
+    const key = reviewGroupKey(rev);
+    const entry = bySubject.get(key) ?? {};
+    if (rev.authorId === 'kari' && entry.kari === undefined) entry.kari = rev.rating;
+    if (rev.authorId === 'emi' && entry.emi === undefined) entry.emi = rev.rating;
+    bySubject.set(key, entry);
+  }
+
+  let totalDiff = 0;
+  let sharedCount = 0;
+  for (const entry of bySubject.values()) {
+    if (entry.kari === undefined || entry.emi === undefined) continue;
+    totalDiff += Math.abs(entry.kari - entry.emi);
+    sharedCount += 1;
+  }
+
+  if (sharedCount === 0) return null;
+  const meanDiff = totalDiff / sharedCount;
+  const score = Math.max(0, Math.min(100, Math.round(100 - (meanDiff / 4.5) * 100)));
+  const label =
+    score >= 90
+      ? 'Same wavelength'
+      : score >= 78
+        ? 'Strong overlap'
+        : score >= 62
+          ? 'Fun debates'
+          : 'Opposites attract';
+
+  return { score, sharedCount, label };
+}
+
+export interface MemberFavoriteItem {
+  subjectKey: string;
+  subjectId?: string;
+  subjectName: string;
+  rating: number;
+  posterPath?: string;
+  photoUrl?: string;
+  kind?: string;
+}
+
+export interface MemberTasteProfile {
+  averageRating: number | null;
+  ratedCount: number;
+  archetype: string | null;
+  /** 10 buckets corresponding to 0.5, 1.0, 1.5, ..., 5.0 */
+  distribution: number[];
+  topFavorites: MemberFavoriteItem[];
+}
+
+export function computeMemberTasteProfile(
+  reviews: ReviewRecord[],
+  subjectMap: Map<string, SubjectRecord>,
+  memberId: MemberId
+): MemberTasteProfile {
+  const distribution = Array.from({ length: 10 }, () => 0);
+  const memberRated = reviews
+    .filter((r) => r.authorId === memberId && r.rating !== undefined)
+    .sort((a, b) => compareIsoDesc(a.date, b.date));
+
+  if (memberRated.length === 0) {
+    return {
+      averageRating: null,
+      ratedCount: 0,
+      archetype: null,
+      distribution,
+      topFavorites: [],
+    };
+  }
+
+  let sum = 0;
+  const bestBySubject = new Map<string, MemberFavoriteItem>();
+
+  for (const rev of memberRated) {
+    const rating = rev.rating!;
+    sum += rating;
+    const bucketIdx = Math.max(0, Math.min(9, Math.round(rating * 2) - 1));
+    distribution[bucketIdx] += 1;
+
+    const key = reviewGroupKey(rev);
+    const prev = bestBySubject.get(key);
+    if (!prev || rating > prev.rating) {
+      const sub = rev.subjectId ? subjectMap.get(rev.subjectId) : undefined;
+      bestBySubject.set(key, {
+        subjectKey: key,
+        subjectId: sub?.id ?? rev.subjectId,
+        subjectName: sub?.name ?? rev.subjectName,
+        rating,
+        posterPath: sub?.posterPath,
+        photoUrl: sub?.photos?.[0]?.url,
+        kind: sub?.kind,
+      });
+    }
+  }
+
+  const averageRating = Number((sum / memberRated.length).toFixed(2));
+  const variance =
+    memberRated.reduce((acc, r) => acc + Math.pow((r.rating ?? averageRating) - averageRating, 2), 0) /
+    memberRated.length;
+  const stdDev = Math.sqrt(variance);
+
+  const archetype =
+    memberRated.length < 3
+      ? 'Just getting started'
+      : averageRating >= 4.4
+        ? 'Generous romantic'
+        : averageRating <= 3.4
+          ? 'Tough critic'
+          : stdDev >= 0.95
+            ? 'Hot-take hunter'
+            : 'Balanced palate';
+
+  const topFavorites = Array.from(bestBySubject.values())
+    .sort((a, b) => b.rating - a.rating)
+    .slice(0, 4);
+
+  return {
+    averageRating,
+    ratedCount: memberRated.length,
+    archetype,
+    distribution,
+    topFavorites,
+  };
+}
+
+/**
+ * Returns a human-friendly birthday countdown string for a `YYYY-MM-DD` birthday,
+ * or null if missing/invalid.
+ */
+export function getBirthdayCountdown(birthday: string | undefined, now = new Date()): string | null {
+  if (!birthday) return null;
+  const match = birthday.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const todayMidday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  let next = new Date(now.getFullYear(), month, day, 12, 0, 0);
+  if (next.getTime() < todayMidday.getTime()) {
+    next = new Date(now.getFullYear() + 1, month, day, 12, 0, 0);
+  }
+  const diffDays = Math.round((next.getTime() - todayMidday.getTime()) / 86_400_000);
+  if (diffDays === 0) return 'Birthday today!';
+  if (diffDays === 1) return 'Birthday tomorrow!';
+  if (diffDays <= 60) return `Birthday in ${diffDays}d`;
+  const formatted = next.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return `${formatted} · ${diffDays}d`;
+}
+
 export function computeCoupleRecap(
   data: AppDataState,
   getReviewBucket: (slug?: string) => ReviewBucket,

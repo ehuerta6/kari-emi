@@ -1,18 +1,32 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Toaster } from 'sonner';
+import { Drawer } from 'vaul';
 import {
+  ArrowLeftRight,
+  CalendarPlus,
   CalendarRange,
+  Camera,
+  Dices,
   Film,
   Home,
   Images,
+  LayoutDashboard,
+  LogOut,
   MapPin,
+  Moon,
+  Palette,
   Plus,
   Search,
   SlidersHorizontal,
   Star,
+  Sun,
   Tag,
+  Users,
   X,
 } from 'lucide-react';
 import { useStore } from './data/store';
+import { MemberAvatar } from './components/MemberAvatar';
+import { SlidingPillBg } from './components/ui/SlidingPillBg';
 import { useAppearance } from './hooks/useAppearance';
 import { useToast } from './hooks/useToast';
 import type { EventRecord, MemberId, SubjectRecord } from './types/domain';
@@ -114,7 +128,7 @@ export const App: React.FC = () => {
     toggleSidebarCollapsed,
     resetAppearance,
   } = useAppearance(currentUserId);
-  const { toast, showToast, dismissToast } = useToast();
+  const { showToast } = useToast();
 
   const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
   const [tab, setTab] = useState<CozyTab>(initialRoute.tab);
@@ -140,12 +154,15 @@ export const App: React.FC = () => {
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
+  const [showMobileMore, setShowMobileMore] = useState(false);
+  const [showMobileCapture, setShowMobileCapture] = useState(false);
   const [pickerMode, setPickerMode] = useState<DatePickerMode | null>(null);
   const [openHeaderMenu, setOpenHeaderMenu] = useState<OpenHeaderMenu>(null);
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
 
   const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const gChordUntilRef = useRef<number>(0);
 
   // Browser Back/Forward sync via URL hash
   useEffect(() => {
@@ -188,6 +205,35 @@ export const App: React.FC = () => {
       ) {
         return;
       }
+      const keyLower = e.key.toLowerCase();
+      const now = Date.now();
+      if (gChordUntilRef.current > now && !e.repeat) {
+        const chordMap: Record<string, CozyTab> = {
+          h: 'home',
+          t: 'timeline',
+          a: 'photos',
+          p: 'places',
+          m: 'movies',
+          r: 'reviews',
+          k: 'profiles',
+        };
+        const dest = chordMap[keyLower];
+        gChordUntilRef.current = 0;
+        if (dest) {
+          e.preventDefault();
+          setSelectedSubjectId(null);
+          setTab(dest);
+          setOpenHeaderMenu(null);
+          const nextHash = buildHashRoute(dest, null);
+          if (window.location.hash !== nextHash) window.location.hash = nextHash;
+          window.scrollTo(0, 0);
+          return;
+        }
+      }
+      if (keyLower === 'g' && !e.shiftKey && !e.repeat) {
+        gChordUntilRef.current = now + 700;
+        return;
+      }
       if (e.key === '/') {
         setOpenHeaderMenu(null);
         if (searchInputRef.current) {
@@ -200,7 +246,7 @@ export const App: React.FC = () => {
       } else if (e.key === '[' && !e.repeat) {
         e.preventDefault();
         toggleSidebarCollapsed();
-      } else if (e.key.toLowerCase() === 'n' && !e.shiftKey && !e.repeat) {
+      } else if (keyLower === 'n' && !e.shiftKey && !e.repeat) {
         e.preventDefault();
         setOpenHeaderMenu((prev) => {
           const next = prev === 'add' ? null : 'add';
@@ -411,14 +457,21 @@ export const App: React.FC = () => {
   ]);
 
   const { reviewCategoryCounts, filteredReviews } = useMemo(() => {
-    const base = data.reviews.filter((r) =>
-      matchesTagAndSearch(r.tagIds, [
+    const base = data.reviews.filter((r) => {
+      const linkedSub = r.subjectId ? subjectMap.get(r.subjectId) : undefined;
+      const linkedEvent = r.eventId ? eventMap.get(r.eventId) : undefined;
+      const inheritedTagIds = [
+        ...r.tagIds,
+        ...(linkedSub?.tagIds ?? []),
+        ...(linkedEvent?.tagIds ?? []),
+      ];
+      return matchesTagAndSearch(inheritedTagIds, [
         r.subjectName,
         r.text,
         profiles[r.authorId].name,
-        r.eventId ? eventMap.get(r.eventId)?.title : undefined,
-      ])
-    );
+        linkedEvent?.title,
+      ]);
+    });
     const counts: Record<ReviewCategoryFilter, number> = {
       all: base.length,
       food: 0,
@@ -870,6 +923,8 @@ export const App: React.FC = () => {
                 currentMember={currentMember}
                 currentMemberName={currentMember.name}
                 pendingEvents={pendingEvents}
+                doneEvents={doneEvents}
+                allReviews={data.reviews}
                 filteredReviews={filteredReviews}
                 missingMyReviewCount={missingMyReviewCount}
                 subjectMap={subjectMap}
@@ -893,6 +948,7 @@ export const App: React.FC = () => {
                 onClearFilters={clearFilters}
                 onOpenSubject={openSubjectDetail}
                 onOpenEvent={openTimelineEvent}
+                onOpenProfiles={() => navigateTo('profiles')}
                 onOpenEditor={setEditor}
                 onRequestDelete={setDeletePrompt}
                 onDeleteEvent={deleteEvent}
@@ -938,11 +994,12 @@ export const App: React.FC = () => {
                       <button
                         key={key}
                         type="button"
-                        className={`segmented-btn ${timelineFilter === key ? 'active' : ''}`}
+                        className={`segmented-btn has-motion-pill ${timelineFilter === key ? 'active' : ''}`}
                         aria-pressed={timelineFilter === key}
                         onClick={() => setTimelineFilter(key)}
                       >
-                        {label}
+                        {timelineFilter === key && <SlidingPillBg layoutId="timeline-filter-pill" />}
+                        <span className="segmented-btn-label">{label}</span>
                       </button>
                     ))}
                   </div>
@@ -995,7 +1052,10 @@ export const App: React.FC = () => {
                 subjects={data.subjects}
                 onOpenEvent={openTimelineEvent}
                 onOpenSubject={openSubjectDetail}
-                onLogMemory={(defaultDate) => setEditor({ kind: 'outing', defaultDate })}
+                onLogMemory={(defaultDate, defaultFiles) =>
+                  setEditor({ kind: 'outing', defaultDate, defaultFiles })
+                }
+                onAddPhotosToEvent={(ev) => setEditor({ kind: 'outing', existingEvent: ev })}
               />
             ) : tab === 'places' ? (
               <PlacesView
@@ -1108,49 +1168,29 @@ export const App: React.FC = () => {
       </main>
       </div>
 
-      {/* Accessible Toast with optional chained action & Undo */}
-      {toast && (
-        <div key={toast.id} className="cozy-toast" role="status" aria-live="polite">
-          <span>{toast.message}</span>
-          <div className="cozy-toast-actions">
-            {toast.action && (
-              <button
-                type="button"
-                className="cozy-toast-undo"
-                onClick={() => {
-                  toast.action?.onClick();
-                  dismissToast();
-                }}
-              >
-                {toast.action.label}
-              </button>
-            )}
-            {toast.onUndo && (
-              <button
-                type="button"
-                className="cozy-toast-undo"
-                onClick={async () => {
-                  if (await toast.onUndo?.()) {
-                    dismissToast(toast.id);
-                  }
-                }}
-              >
-                Undo
-              </button>
-            )}
-            <button
-              type="button"
-              className="cozy-toast-close"
-              aria-label="Dismiss notification"
-              onClick={() => dismissToast()}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Stackable, swipeable Sonner toasts with optional action & Undo */}
+      <Toaster
+        position="bottom-center"
+        theme={appearance.theme}
+        offset={24}
+        mobileOffset={82}
+        visibleToasts={3}
+        toastOptions={{
+          unstyled: true,
+        }}
+      />
 
-      {/* Mobile Bottom Navigation (6 content tabs) */}
+      {/* Mobile Thumb-Zone Quick Capture FAB */}
+      <button
+        type="button"
+        className="mobile-fab-btn"
+        aria-label="Quick add"
+        onClick={() => setShowMobileCapture(true)}
+      >
+        <Plus size={22} aria-hidden="true" />
+      </button>
+
+      {/* Mobile Bottom Navigation (5 ergonomic slots: Home, Timeline, Album, Reviews, More) */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
@@ -1181,32 +1221,228 @@ export const App: React.FC = () => {
         </button>
         <button
           type="button"
-          className={`mobile-nav-btn ${tab === 'places' ? 'active' : ''}`}
-          aria-current={tab === 'places' ? 'page' : undefined}
-          onClick={() => navigateTo('places')}
-        >
-          <MapPin size={18} aria-hidden="true" />
-          <span>Places</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${tab === 'movies' ? 'active' : ''}`}
-          aria-current={tab === 'movies' ? 'page' : undefined}
-          onClick={() => navigateTo('movies')}
-        >
-          <Film size={18} aria-hidden="true" />
-          <span>Movies</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${tab === 'reviews' ? 'active' : ''}`}
+          className={`mobile-nav-btn relative ${tab === 'reviews' ? 'active' : ''}`}
           aria-current={tab === 'reviews' ? 'page' : undefined}
           onClick={() => navigateTo('reviews')}
         >
-          <Star size={18} aria-hidden="true" />
+          <span className="relative inline-flex">
+            <Star size={18} aria-hidden="true" />
+            {missingMyReviewCount > 0 && (
+              <span className="mobile-nav-badge tabular-nums" aria-hidden="true">
+                {missingMyReviewCount}
+              </span>
+            )}
+          </span>
           <span>Reviews</span>
         </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${['places', 'movies', 'profiles', 'manage'].includes(tab) || showMobileMore ? 'active' : ''}`}
+          aria-expanded={showMobileMore}
+          onClick={() => setShowMobileMore(true)}
+        >
+          <MemberAvatar profile={currentMember} size="xs" />
+          <span>More</span>
+        </button>
       </nav>
+
+      {/* Mobile More Sheet (Vaul) */}
+      <Drawer.Root open={showMobileMore} onOpenChange={setShowMobileMore}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="vaul-overlay" />
+          <Drawer.Content className="vaul-sheet-content" aria-label="More navigation and settings">
+            <div className="vaul-handle-wrap" aria-hidden="true"><div className="vaul-handle" /></div>
+            <div className="px-4 pb-5 pt-1 flex flex-col gap-1">
+              <Drawer.Title className="font-display text-[1.02rem] font-bold text-ink px-2 pb-2">
+                Explore &amp; Settings
+              </Drawer.Title>
+              <button
+                type="button"
+                className={`account-menu-item ${tab === 'places' ? 'active' : ''}`}
+                onClick={() => {
+                  setShowMobileMore(false);
+                  navigateTo('places');
+                }}
+              >
+                <MapPin size={16} aria-hidden="true" />
+                Places
+              </button>
+              <button
+                type="button"
+                className={`account-menu-item ${tab === 'movies' ? 'active' : ''}`}
+                onClick={() => {
+                  setShowMobileMore(false);
+                  navigateTo('movies');
+                }}
+              >
+                <Film size={16} aria-hidden="true" />
+                Movies &amp; Shows
+              </button>
+              <button
+                type="button"
+                className={`account-menu-item ${tab === 'profiles' ? 'active' : ''}`}
+                onClick={() => {
+                  setShowMobileMore(false);
+                  navigateTo('profiles');
+                }}
+              >
+                <Users size={16} aria-hidden="true" />
+                {profiles.kari.name} &amp; {profiles.emi.name}
+              </button>
+              <button
+                type="button"
+                className={`account-menu-item ${tab === 'manage' ? 'active' : ''}`}
+                onClick={() => {
+                  setShowMobileMore(false);
+                  navigateTo('manage');
+                }}
+              >
+                <LayoutDashboard size={16} aria-hidden="true" />
+                Manage
+              </button>
+              <div className="my-1 h-px bg-border/80" />
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileMore(false);
+                  setShowGlobalSearch(true);
+                }}
+              >
+                <Search size={16} aria-hidden="true" />
+                Search everything
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileMore(false);
+                  setShowAppearance(true);
+                }}
+              >
+                <Palette size={16} aria-hidden="true" />
+                Appearance
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  toggleTheme();
+                  setShowMobileMore(false);
+                }}
+              >
+                {appearance.theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+                {appearance.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              </button>
+              {isLocalDemo && (
+                <button
+                  type="button"
+                  className="account-menu-item"
+                  onClick={() => {
+                    switchMember(otherMemberId);
+                    setShowMobileMore(false);
+                  }}
+                >
+                  <ArrowLeftRight size={16} aria-hidden="true" />
+                  Switch to {profiles[otherMemberId].name}
+                </button>
+              )}
+              <button
+                type="button"
+                className="account-menu-item danger"
+                onClick={() => {
+                  setShowMobileMore(false);
+                  void logout();
+                }}
+              >
+                <LogOut size={16} aria-hidden="true" />
+                Sign out
+              </button>
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+
+      {/* Mobile Quick Capture Sheet (Vaul) */}
+      <Drawer.Root open={showMobileCapture} onOpenChange={setShowMobileCapture}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="vaul-overlay" />
+          <Drawer.Content className="vaul-sheet-content" aria-label="Quick capture">
+            <div className="vaul-handle-wrap" aria-hidden="true"><div className="vaul-handle" /></div>
+            <div className="px-4 pb-5 pt-1 flex flex-col gap-1">
+              <Drawer.Title className="font-display text-[1.02rem] font-bold text-ink px-2 pb-2">
+                Quick add
+              </Drawer.Title>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setEditor({ kind: 'outing' });
+                }}
+              >
+                <Camera size={16} aria-hidden="true" />
+                Log memory (photos + reviews)
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setEditor({ kind: 'event', defaultStatus: 'pending' });
+                }}
+              >
+                <CalendarPlus size={16} aria-hidden="true" />
+                New plan / idea
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setEditor({ kind: 'review' });
+                }}
+              >
+                <Star size={16} aria-hidden="true" />
+                Write review
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setEditor({ kind: 'subject', defaultKind: 'place', lockKind: true });
+                }}
+              >
+                <MapPin size={16} aria-hidden="true" />
+                Add place
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setEditor({ kind: 'subject', defaultKind: 'movie', lockKind: true });
+                }}
+              >
+                <Film size={16} aria-hidden="true" />
+                Add movie / show
+              </button>
+              <button
+                type="button"
+                className="account-menu-item"
+                onClick={() => {
+                  setShowMobileCapture(false);
+                  setPickerMode('all');
+                }}
+              >
+                <Dices size={16} aria-hidden="true" />
+                Pick a random idea
+              </button>
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
 
       {/* Lazy-loaded Modals */}
       <Suspense fallback={null}>
@@ -1228,6 +1464,9 @@ export const App: React.FC = () => {
             onNavigate={(next) => navigateTo(next)}
             onOpenDatePicker={() => setPickerMode('all')}
             onOpenAppearance={() => setShowAppearance(true)}
+            onToggleTheme={toggleTheme}
+            theme={appearance.theme}
+            onSwitchMember={isLocalDemo ? () => switchMember(otherMemberId) : undefined}
           />
         )}
         {pickerMode && (

@@ -77,6 +77,7 @@ export const EntityFormModal: React.FC<EntityFormModalProps> = ({
           defaultPlaceId={editor.defaultPlaceId}
           defaultTitle={editor.defaultTitle}
           defaultDate={editor.defaultDate}
+          defaultFiles={editor.defaultFiles}
           onClose={onClose}
           onSavingChange={setSavingOuting}
         />

@@ -38,12 +38,34 @@ export const MoviePoster: React.FC<MoviePosterProps> = ({
   }, [posterPath]);
 
   if (!src || failed) {
+    const cleanTitle = title.replace(/\s*\(\d{4}\)\s*$/, '').trim() || title;
+    const yearMatch = title.match(/\((\d{4})\)/);
+    const initials = cleanTitle
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('');
     return (
       <div
-        className={`shrink-0 flex items-center justify-center bg-blue-soft/75 border border-blue-border/80 text-blue/80 ${SIZE_CLASSES[size]} ${className}`}
+        className={`shrink-0 relative overflow-hidden flex flex-col items-center justify-between p-1.5 text-center bg-gradient-to-br from-blue-soft via-surface-tint to-brown-soft/75 border border-blue-border/80 text-ink ${SIZE_CLASSES[size]} ${className}`}
         aria-hidden="true"
       >
-        <Film size={ICON_SIZES[size]} />
+        <Film size={ICON_SIZES[size] - 2} className="text-blue/70 shrink-0" />
+        <span
+          className={`font-display font-bold tracking-[-0.03em] leading-none text-ink/90 ${
+            size === 'xs' ? 'text-[0.68rem]' : size === 'sm' ? 'text-[0.78rem]' : size === 'md' ? 'text-[0.95rem]' : 'text-[1.18rem]'
+          }`}
+        >
+          {initials || '•'}
+        </span>
+        {yearMatch && size !== 'xs' ? (
+          <span className="text-[0.58rem] font-semibold text-ink-muted leading-none">
+            {yearMatch[1]}
+          </span>
+        ) : (
+          <span className="h-[3px] w-4 rounded-full bg-blue/30" />
+        )}
       </div>
     );
   }

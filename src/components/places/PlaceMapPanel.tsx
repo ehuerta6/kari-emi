@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronRight, MapPin, Star, X } from 'lucide-react';
+import { Bookmark, CalendarPlus, Check, ChevronRight, MapPin, Star, X } from 'lucide-react';
 import { useStore } from '../../data/store';
 import type { MemberId, ReviewRecord, SubjectRecord, TagRecord } from '../../types/domain';
 import { computeSubjectRatingSummary } from '../../utils/catalogSort';
@@ -170,16 +170,33 @@ export const PlaceMapPanel: React.FC<PlaceMapPanelProps> = ({
                 );
               })}
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm mt-2"
-              onClick={() =>
-                onOpenEditor({ kind: 'review', defaultSubjectId: place.id, defaultSubjectName: place.name })
-              }
-            >
-              {isWantToTry ? <Check size={12} /> : <Star size={12} />}
-              {isWantToTry ? 'Mark visited' : reviews.length > 0 ? 'Add review' : 'Rate'}
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  onOpenEditor({ kind: 'review', defaultSubjectId: place.id, defaultSubjectName: place.name })
+                }
+              >
+                {isWantToTry ? <Check size={12} /> : <Star size={12} />}
+                {isWantToTry ? 'Mark visited' : reviews.length > 0 ? 'Add review' : 'Rate'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() =>
+                  onOpenEditor({
+                    kind: 'event',
+                    defaultStatus: 'pending',
+                    defaultPlaceId: place.id,
+                    defaultTitle: place.name,
+                  })
+                }
+              >
+                <CalendarPlus size={12} />
+                Plan date here
+              </button>
+            </div>
           </section>
 
           {menuItems.length > 0 && (

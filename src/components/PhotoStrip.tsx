@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, ImageOff, Loader2, Trash2, X } from 'lucide-react';
 import { useStore } from '../data/store';
 import { MAX_ENTITY_PHOTOS } from '../lib/storage';
 import type { PhotoEntityType, PhotoRecord } from '../types/domain';
+import { PhotoLightbox, type LightboxSlideItem } from './ui/PhotoLightbox';
 
 interface PhotoStripProps {
   entityType: PhotoEntityType;
@@ -22,17 +22,31 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
 }) => {
   const { addEntityPhoto, deleteEntityPhoto } = useStore();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const [pendingDeletion, setPendingDeletion] = useState<PhotoRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const viewablePhotos = useMemo(
+    () => photos.filter((p) => Boolean(p.url)),
+    [photos]
+  );
+
+  const lightboxSlides = useMemo<LightboxSlideItem[]>(
+    () =>
+      viewablePhotos.map((p) => ({
+        id: p.id,
+        src: p.url!,
+        alt: p.caption || 'Expanded memory',
+        description: p.caption,
+      })),
+    [viewablePhotos]
+  );
+
   const closePreview = () => {
-    setPreviewUrl(null);
+    setPreviewIdx(null);
     const trigger = triggerRef.current;
     window.requestAnimationFrame(() => {
       if (trigger && document.contains(trigger)) {
@@ -41,59 +55,24 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
     });
   };
 
-  useEffect(() => {
-    if (!previewUrl) return;
-    closeBtnRef.current?.focus();
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        closePreview();
-        return;
-      }
-      if (e.key === 'Tab') {
-        const container = dialogRef.current;
-        if (!container) return;
-        const focusable = Array.from(
-          container.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          )
-        );
-        if (focusable.length === 0) {
-          e.preventDefault();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        } else if (!container.contains(document.activeElement)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [previewUrl]);
-
   if (!editable && photos.length === 0) return null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file || uploading) return;
+    if (picked.length === 0 || uploading) return;
+    const remaining = Math.max(0, MAX_ENTITY_PHOTOS - photos.length);
+    const batch = picked.slice(0, remaining);
+    if (batch.length === 0) return;
     setError(null);
     setUploading(true);
     try {
-      const res = await addEntityPhoto(entityType, entityId, file);
-      if (!res.ok && res.error) {
-        setError(res.error);
+      for (const file of batch) {
+        const res = await addEntityPhoto(entityType, entityId, file);
+        if (!res.ok && res.error) {
+          setError(res.error);
+          break;
+        }
       }
     } finally {
       setUploading(false);
@@ -122,39 +101,44 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
   return (
     <div className={compact ? 'photo-strip-wrap compact' : 'photo-strip-wrap'}>
       <div className="photo-strip">
-        {photos.map((photo) => (
-          <div key={photo.id} className="photo-thumb">
-            <button
-              type="button"
-              className="photo-thumb-btn"
-              disabled={!photo.url}
-              onClick={(e) => {
-                triggerRef.current = e.currentTarget;
-                setPreviewUrl(photo.url ?? null);
-              }}
-              aria-label={photo.url ? photo.caption || 'View photo' : 'Photo temporarily unavailable'}
-            >
-              {photo.url ? (
-                <img src={photo.url} alt={photo.caption || 'Shared memory photo'} loading="lazy" />
-              ) : <ImageOff size={20} aria-hidden="true" />}
-            </button>
-            {editable && (
+        {photos.map((photo) => {
+          const viewIdx = viewablePhotos.findIndex((p) => p.id === photo.id);
+          return (
+            <div key={photo.id} className="photo-thumb">
               <button
                 type="button"
-                className="photo-thumb-remove"
-                aria-label="Remove photo"
-                title="Remove photo"
-                disabled={deleting}
-                onClick={() => {
-                  setError(null);
-                  setPendingDeletion(photo);
+                className="photo-thumb-btn"
+                disabled={!photo.url}
+                onClick={(e) => {
+                  triggerRef.current = e.currentTarget;
+                  if (viewIdx >= 0) setPreviewIdx(viewIdx);
                 }}
+                aria-label={photo.url ? photo.caption || 'View photo' : 'Photo temporarily unavailable'}
               >
-                <Trash2 size={11} />
+                {photo.url ? (
+                  <img src={photo.url} alt={photo.caption || 'Shared memory photo'} loading="lazy" />
+                ) : (
+                  <ImageOff size={20} aria-hidden="true" />
+                )}
               </button>
-            )}
-          </div>
-        ))}
+              {editable && (
+                <button
+                  type="button"
+                  className="photo-thumb-remove"
+                  aria-label="Remove photo"
+                  title="Remove photo"
+                  disabled={deleting}
+                  onClick={() => {
+                    setError(null);
+                    setPendingDeletion(photo);
+                  }}
+                >
+                  <Trash2 size={11} />
+                </button>
+              )}
+            </div>
+          );
+        })}
 
         {canUploadMore && (
           <>
@@ -162,6 +146,7 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
               ref={inputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
+              multiple
               className="sr-only"
               onChange={(e) => void handleFileChange(e)}
             />
@@ -187,12 +172,20 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
       {pendingDeletion && (
         <div className="flex items-center gap-2 mt-2" role="group" aria-label="Confirm photo deletion">
           <span>Delete this photo?</span>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={deleting}
-            onClick={() => setPendingDeletion(null)}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={deleting}
+            onClick={() => setPendingDeletion(null)}
+          >
             Cancel
           </button>
-          <button type="button" className="btn btn-danger btn-sm" disabled={deleting}
-            onClick={() => void confirmPhotoDeletion()}>
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            disabled={deleting}
+            onClick={() => void confirmPhotoDeletion()}
+          >
             Yes, delete photo
           </button>
         </div>
@@ -204,39 +197,14 @@ export const PhotoStrip: React.FC<PhotoStripProps> = ({
         </p>
       )}
 
-      {previewUrl &&
-        createPortal(
-          <div
-            className="modal-backdrop"
-            style={{ zIndex: 130 }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Photo preview"
-            onClick={closePreview}
-          >
-            <div
-              ref={dialogRef}
-              className="relative max-w-[90vw] max-h-[85vh] rounded-2xl overflow-hidden bg-surface shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                ref={closeBtnRef}
-                type="button"
-                className="icon-btn absolute top-2.5 right-2.5 bg-surface/90"
-                onClick={closePreview}
-                aria-label="Close photo preview"
-              >
-                <X size={16} />
-              </button>
-              <img
-                src={previewUrl}
-                alt="Expanded memory"
-                className="block max-w-[90vw] max-h-[85vh] object-contain"
-              />
-            </div>
-          </div>,
-          document.body
-        )}
+      <PhotoLightbox
+        open={previewIdx !== null}
+        index={previewIdx ?? 0}
+        slides={lightboxSlides}
+        onClose={closePreview}
+        onIndexChange={setPreviewIdx}
+        showThumbnails={viewablePhotos.length > 1}
+      />
     </div>
   );
 };

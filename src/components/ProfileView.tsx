@@ -1,9 +1,16 @@
 import React, { useMemo, useState } from 'react';
+import NumberFlow from '@number-flow/react';
+import { SlidingPillBg } from './ui/SlidingPillBg';
 import {
   ArrowRight,
+  Cake,
   CalendarRange,
   Check,
+  Copy,
+  Eye,
+  EyeOff,
   ExternalLink,
+  Film,
   Gift,
   Heart,
   LayoutDashboard,
@@ -29,11 +36,19 @@ import {
   resolveProfileAccentHex,
   resolveProfileBannerHex,
 } from '../utils/profileTheme';
-import { computeCoupleRecap, getVisibleWishlistStatus } from '../utils/subjects';
+import {
+  computeCoupleRecap,
+  computeMemberTasteProfile,
+  computeTasteMatch,
+  getBirthdayCountdown,
+  getVisibleWishlistStatus,
+} from '../utils/subjects';
+import { getTmdbPosterUrl } from '../lib/tmdb';
 import { HalfStarDisplay } from './HalfStarRating';
 import { MemberAvatar } from './MemberAvatar';
 import { MoviePoster } from './MoviePoster';
 import { EditProfileModal } from './EditProfileModal';
+import { Modal } from './modals/Modal';
 import type { EditorState } from './EntityFormModal';
 
 interface ProfileViewProps {
@@ -84,9 +99,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editingProfileId, setEditingProfileId] = useState<MemberId | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileSectionTab>('likes');
   const [personFocus, setPersonFocus] = useState<PersonFocus>('both');
+  const [showTasteModal, setShowTasteModal] = useState(false);
+  const [discreetWishlist, setDiscreetWishlist] = useState(true);
   const [quickPrefDrafts, setQuickPrefDrafts] = useState<Record<MemberId, string>>({
     kari: '',
     emi: '',
+  });
+  const [quickPrefCats, setQuickPrefCats] = useState<Record<MemberId, string>>({
+    kari: 'other',
+    emi: 'other',
   });
   const [quickWishDrafts, setQuickWishDrafts] = useState<Record<MemberId, string>>({
     kari: '',
@@ -100,9 +121,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   );
   const pendingEventsCount = data.events.filter((e) => e.status === 'pending').length;
   const recap = computeCoupleRecap(data, getSubjectReviewBucket);
+  const tasteMatch = useMemo(() => computeTasteMatch(data.reviews), [data.reviews]);
 
-  const visibleMembers: MemberId[] =
-    personFocus === 'both' ? ['kari', 'emi'] : [personFocus];
+  const visibleMembers: MemberId[] = useMemo(() => {
+    if (personFocus !== 'both') return [personFocus];
+    if (activeTab === 'likes' && currentUserId) {
+      return currentUserId === 'emi' ? ['kari', 'emi'] : ['emi', 'kari'];
+    }
+    return ['kari', 'emi'];
+  }, [personFocus, activeTab, currentUserId]);
+
+  const tasteBreakdown = useMemo(() => {
+    const bySubject = new Map<string, { subjectId?: string; subjectName: string; kari?: number; emi?: number }>();
+    for (const r of data.reviews) {
+      if (typeof r.rating !== 'number') continue;
+      const key = r.subjectId || r.subjectName.trim().toLowerCase();
+      const entry = bySubject.get(key) ?? { subjectId: r.subjectId, subjectName: r.subjectName };
+      if (r.authorId === 'kari') entry.kari = r.rating;
+      if (r.authorId === 'emi') entry.emi = r.rating;
+      bySubject.set(key, entry);
+    }
+    const shared = Array.from(bySubject.values()).filter(
+      (e): e is { subjectId?: string; subjectName: string; kari: number; emi: number } =>
+        typeof e.kari === 'number' && typeof e.emi === 'number'
+    );
+    const soulmates = shared
+      .filter((e) => Math.abs(e.kari - e.emi) <= 0.5 && e.kari >= 4.5 && e.emi >= 4.5)
+      .sort((a, b) => (b.kari + b.emi) - (a.kari + a.emi));
+    const splits = shared
+      .filter((e) => Math.abs(e.kari - e.emi) >= 1.5)
+      .sort((a, b) => Math.abs(b.kari - b.emi) - Math.abs(a.kari - a.emi));
+    const kariRated = data.reviews.filter((r) => r.authorId === 'kari' && typeof r.rating === 'number');
+    const emiRated = data.reviews.filter((r) => r.authorId === 'emi' && typeof r.rating === 'number');
+    const avg = (arr: typeof kariRated) =>
+      arr.length ? Number((arr.reduce((s, r) => s + (r.rating ?? 0), 0) / arr.length).toFixed(2)) : null;
+    return {
+      sharedCount: shared.length,
+      soulmates,
+      splits,
+      kariAvg: avg(kariRated),
+      emiAvg: avg(emiRated),
+    };
+  }, [data.reviews]);
 
   const tabCounts = useMemo(() => {
     const memberSet = new Set<MemberId>(visibleMembers);
@@ -170,7 +230,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const created = await createPreference({
         personId,
         title,
-        category: 'other',
+        category: quickPrefCats[personId] || 'other',
         note: '',
         tagIds: [],
       });
@@ -257,6 +317,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </span>
             )}
           </div>
+          {member.shortBio && <p className="profile-bio">{member.shortBio}</p>}
+          {(() => {
+            const bdayLabel = getBirthdayCountdown(member.birthday);
+            return bdayLabel ? (
+              <span className="profile-bday-pill">
+                <Cake size={11} aria-hidden="true" />
+                {bdayLabel}
+              </span>
+            ) : null;
+          })()}
         </div>
       </article>
     );
@@ -319,6 +389,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             placeholder={`Quick note for ${member.name} (order, size, favorite)...`}
             aria-label={`Quick add preference for ${member.name}`}
           />
+          <select
+            className="select compact-select !w-auto !max-w-[116px] !min-h-[28px] !py-0.5 text-[0.75rem]"
+            aria-label={`Category for ${member.name}'s note`}
+            value={quickPrefCats[personId]}
+            onChange={(e) =>
+              setQuickPrefCats((prev) => ({ ...prev, [personId]: e.target.value }))
+            }
+          >
+            {preferenceCategories.map((cat) => (
+              <option key={cat.slug} value={cat.slug}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
           <button
             type="submit"
             className="btn btn-secondary btn-sm shrink-0"
@@ -387,6 +471,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             )}
                           </div>
                           <div className="card-actions reveal-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => {
+                                const text = pref.note ? `${pref.title} — ${pref.note}` : pref.title;
+                                void navigator.clipboard?.writeText(text);
+                                onToast?.(`Copied “${pref.title}”`);
+                              }}
+                              aria-label={`Copy ${pref.title}`}
+                              title="Copy"
+                            >
+                              <Copy size={12} />
+                            </button>
                             <button
                               type="button"
                               className="icon-btn"
@@ -512,7 +609,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {personWishlist.map((item) => {
               const visibleStatus = getVisibleWishlistStatus(item, currentUserId);
               const isAcquired = visibleStatus === 'acquired';
-              const isReserved = visibleStatus === 'reserved';
+              const isReserved = !discreetWishlist && visibleStatus === 'reserved';
               const safeUrl = normalizeExternalUrl(item.url);
 
               return (
@@ -649,6 +746,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       .filter((r) => r.authorId === personId)
       .sort((a, b) => b.date.localeCompare(a.date));
     const shownReviews = allPersonReviews.slice(0, MAX_RECENT_REVIEWS_PER_PERSON);
+    const tasteProfile = computeMemberTasteProfile(data.reviews, subjectMap, personId);
+    const maxDist = Math.max(1, ...tasteProfile.distribution);
 
     return (
       <section
@@ -672,6 +771,78 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
           )}
         </div>
+
+        {tasteProfile.ratedCount > 0 && (
+          <div className="taste-shelf-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[0.74rem] font-bold uppercase tracking-[0.04em] text-ink-muted">
+                  Top favorites
+                </span>
+                {tasteProfile.archetype && (
+                  <span className="type-pill">{tasteProfile.archetype}</span>
+                )}
+              </div>
+              {tasteProfile.averageRating !== null && (
+                <span className="text-[0.76rem] font-semibold text-ink-secondary tabular-nums">
+                  Avg {tasteProfile.averageRating}★ ({tasteProfile.ratedCount})
+                </span>
+              )}
+            </div>
+
+            {tasteProfile.topFavorites.length > 0 && (
+              <div className="top-favorites-grid">
+                {tasteProfile.topFavorites.map((fav) => {
+                  const imgUrl = fav.posterPath
+                    ? getTmdbPosterUrl(fav.posterPath, 'w185')
+                    : fav.photoUrl;
+                  return (
+                    <button
+                      key={fav.subjectKey}
+                      type="button"
+                      className="top-favorite-tile"
+                      disabled={!fav.subjectId}
+                      onClick={() => fav.subjectId && onOpenSubject(fav.subjectId)}
+                    >
+                      <div className="top-favorite-art">
+                        {imgUrl ? (
+                          <img src={imgUrl} alt="" loading="lazy" />
+                        ) : (
+                          <Film size={16} aria-hidden="true" />
+                        )}
+                      </div>
+                      <span className="text-[0.74rem] font-semibold text-ink truncate w-full">
+                        {fav.subjectName}
+                      </span>
+                      <span className="text-[0.7rem] font-bold text-brown tabular-nums">
+                        {fav.rating}★
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="rating-sparkbar" aria-label={`${member.name}'s rating distribution`}>
+              {tasteProfile.distribution.map((count, i) => {
+                const starVal = ((i + 1) * 0.5).toFixed(1);
+                const heightPct = count === 0 ? 6 : Math.max(16, Math.round((count / maxDist) * 100));
+                return (
+                  <div
+                    key={starVal}
+                    className="rating-sparkbar-col"
+                    title={`${starVal}★: ${count}`}
+                  >
+                    <span
+                      className="rating-sparkbar-fill"
+                      style={{ height: `${heightPct}%`, opacity: count === 0 ? 0.2 : 0.85 }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {shownReviews.length === 0 ? (
           <div className="empty-state" aria-live="polite">
@@ -841,22 +1012,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </h1>
             <p className="couple-hero-stats">
               <span>
-                <strong>{recap.completedEventsCount}</strong>{' '}
+                <strong><NumberFlow value={recap.completedEventsCount} /></strong>{' '}
                 {recap.completedEventsCount === 1 ? 'memory' : 'memories'}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <strong>{recap.newPlacesCount}</strong>{' '}
+                <strong><NumberFlow value={recap.newPlacesCount} /></strong>{' '}
                 {recap.newPlacesCount === 1 ? 'place' : 'places'}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <strong>{recap.moviesWatchedCount}</strong>{' '}
+                <strong><NumberFlow value={recap.moviesWatchedCount} /></strong>{' '}
                 {recap.moviesWatchedCount === 1 ? 'movie' : 'movies'}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <strong>{pendingEventsCount}</strong>{' '}
+                <strong><NumberFlow value={pendingEventsCount} /></strong>{' '}
                 {pendingEventsCount === 1 ? 'plan' : 'plans'}
               </span>
             </p>
@@ -864,6 +1035,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         <div className="couple-hero-highlights">
+          {tasteMatch && (
+            <button
+              type="button"
+              className="couple-highlight-chip blue text-left cursor-pointer transition-colors hover:border-blue"
+              onClick={() => setShowTasteModal(true)}
+              title="See taste match breakdown"
+            >
+              <span className="couple-highlight-label">Taste match</span>
+              <span className="couple-highlight-value tabular-nums">
+                <NumberFlow value={tasteMatch.score} suffix="%" />
+                <span className="couple-highlight-score">{tasteMatch.label}</span>
+              </span>
+            </button>
+          )}
           {recap.topRatedTogether && (
             <div className="couple-highlight-chip warm">
               <span className="couple-highlight-label">Top together</span>
@@ -942,30 +1127,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="segmented" role="group" aria-label="Show profile content for">
-            <button
-              type="button"
-              className={`segmented-btn ${personFocus === 'both' ? 'active' : ''}`}
-              aria-pressed={personFocus === 'both'}
-              onClick={() => setPersonFocus('both')}
-            >
-              Both
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${personFocus === 'kari' ? 'active' : ''}`}
-              aria-pressed={personFocus === 'kari'}
-              onClick={() => setPersonFocus('kari')}
-            >
-              {profiles.kari.name}
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${personFocus === 'emi' ? 'active' : ''}`}
-              aria-pressed={personFocus === 'emi'}
-              onClick={() => setPersonFocus('emi')}
-            >
-              {profiles.emi.name}
-            </button>
+            {([
+              ['both', 'Both'],
+              ['kari', profiles.kari.name],
+              ['emi', profiles.emi.name],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`segmented-btn has-motion-pill ${personFocus === key ? 'active' : ''}`}
+                aria-pressed={personFocus === key}
+                onClick={() => setPersonFocus(key)}
+              >
+                {personFocus === key && <SlidingPillBg layoutId="profile-focus-pill" />}
+                <span className="segmented-btn-label">{label}</span>
+              </button>
+            ))}
           </div>
 
           <div className="profile-section-tabs" role="tablist" aria-label="Profile sections">
@@ -994,16 +1171,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
 
-        {focusedMember && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleSinglePersonAdd}
-          >
-            <Plus size={14} aria-hidden="true" />
-            {singlePersonAddLabel}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {activeTab === 'wishlist' && (
+            <button
+              type="button"
+              className={`tag-chip ${discreetWishlist ? 'active' : ''}`}
+              aria-pressed={discreetWishlist}
+              onClick={() => setDiscreetWishlist((v) => !v)}
+              title="Hide gift reservations while browsing together on one screen"
+            >
+              {discreetWishlist ? <EyeOff size={12} /> : <Eye size={12} />}
+              {discreetWishlist ? 'Discreet mode' : 'Showing surprises'}
+            </button>
+          )}
+          {focusedMember && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleSinglePersonAdd}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {singlePersonAddLabel}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Focused Section Content */}
@@ -1028,6 +1219,106 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           onClose={() => setEditingProfileId(null)}
           onSaved={(savedName) => onToast?.(`Updated ${savedName}'s profile`)}
         />
+      )}
+
+      {showTasteModal && tasteMatch && (
+        <Modal titleId="taste-match-modal-title" title="Taste match breakdown" onClose={() => setShowTasteModal(false)}>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-[14px] bg-blue-soft/65 border border-blue-border">
+              <div>
+                <div className="text-[0.72rem] font-bold uppercase tracking-[0.06em] text-ink-muted">
+                  Overall compatibility
+                </div>
+                <div className="font-display text-[1.5rem] font-bold text-ink tabular-nums">
+                  {tasteMatch.score}% · {tasteMatch.label}
+                </div>
+                <div className="text-[0.78rem] text-ink-secondary">
+                  Based on {tasteBreakdown.sharedCount} shared rated picks
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {tasteBreakdown.kariAvg !== null && (
+                  <span className="movie-rating-pill member-rating-pill-kari tabular-nums">
+                    {profiles.kari.name} avg {tasteBreakdown.kariAvg}★
+                  </span>
+                )}
+                {tasteBreakdown.emiAvg !== null && (
+                  <span className="movie-rating-pill member-rating-pill-emi tabular-nums">
+                    {profiles.emi.name} avg {tasteBreakdown.emiAvg}★
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {tasteBreakdown.soulmates.length > 0 && (
+              <div>
+                <h4 className="m-0 mb-2 font-display text-[0.92rem] font-bold text-ink">
+                  Both loved it (≤ 0.5★ apart)
+                </h4>
+                <div className="flex flex-col gap-1.5">
+                  {tasteBreakdown.soulmates.slice(0, 6).map((item) => (
+                    <div
+                      key={item.subjectName}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-surface-tint border border-border text-[0.83rem]"
+                    >
+                      {item.subjectId ? (
+                        <button
+                          type="button"
+                          className="card-title-btn font-semibold text-ink truncate"
+                          onClick={() => {
+                            setShowTasteModal(false);
+                            onOpenSubject(item.subjectId!);
+                          }}
+                        >
+                          {item.subjectName}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-ink truncate">{item.subjectName}</span>
+                      )}
+                      <span className="text-[0.76rem] text-ink-secondary shrink-0 tabular-nums">
+                        {profiles.kari.name[0]} {item.kari}★ · {profiles.emi.name[0]} {item.emi}★
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {tasteBreakdown.splits.length > 0 && (
+              <div>
+                <h4 className="m-0 mb-2 font-display text-[0.92rem] font-bold text-ink">
+                  Biggest splits (≥ 1.5★ apart)
+                </h4>
+                <div className="flex flex-col gap-1.5">
+                  {tasteBreakdown.splits.slice(0, 5).map((item) => (
+                    <div
+                      key={item.subjectName}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-surface-tint border border-border text-[0.83rem]"
+                    >
+                      {item.subjectId ? (
+                        <button
+                          type="button"
+                          className="card-title-btn font-semibold text-ink truncate"
+                          onClick={() => {
+                            setShowTasteModal(false);
+                            onOpenSubject(item.subjectId!);
+                          }}
+                        >
+                          {item.subjectName}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-ink truncate">{item.subjectName}</span>
+                      )}
+                      <span className="text-[0.76rem] text-brown font-semibold shrink-0 tabular-nums">
+                        {profiles.kari.name[0]} {item.kari}★ vs {profiles.emi.name[0]} {item.emi}★
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   );

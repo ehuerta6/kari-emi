@@ -199,7 +199,7 @@
 
   /* ---------- Buttons ---------- */
   .btn {
-    @apply inline-flex items-center justify-center gap-[5px] min-h-[34px] px-3.5 py-1.5 rounded-full border border-transparent text-[0.84rem] font-semibold whitespace-nowrap transition-colors duration-150;
+    @apply inline-flex items-center justify-center gap-[5px] min-h-[34px] px-3.5 py-1.5 rounded-full border border-transparent text-[0.84rem] font-semibold whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97];
   }
 
   .btn-primary {
@@ -227,7 +227,7 @@
   }
 
   .icon-btn {
-    @apply inline-flex items-center justify-center w-7 h-7 rounded-full border border-transparent bg-transparent text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink;
+    @apply inline-flex items-center justify-center w-7 h-7 rounded-full border border-transparent bg-transparent text-ink-muted transition-[color,background-color,transform] duration-150 active:scale-[0.94] hover:bg-surface-hover hover:text-ink;
   }
 
   .icon-btn.danger {
@@ -621,7 +621,7 @@
   }
 
   .sbs-col-empty {
-    @apply justify-center items-start bg-surface-tint/65 border border-dashed border-border-strong rounded-[12px] px-3.5 py-2.5 self-stretch;
+    @apply justify-center items-start bg-surface-tint/55 border border-border/75 rounded-[12px] px-3.5 py-2.5 self-stretch;
   }
 
   .sbs-col-empty.sbs-col-emi {
@@ -629,7 +629,19 @@
   }
 
   .sbs-col-empty.sbs-col-kari {
-    @apply mr-3.5 border-r border-border-strong max-[700px]:mr-0 max-[700px]:mb-2.5;
+    @apply mr-3.5 border-r border-border/75 max-[700px]:mr-0 max-[700px]:mb-2.5;
+  }
+
+  .sbs-inline-star-strip {
+    @apply inline-flex items-center gap-0.5;
+  }
+
+  .sbs-inline-star-btn {
+    @apply inline-flex items-center justify-center w-6 h-6 rounded-full border-0 bg-transparent text-ink-muted transition-transform duration-150 hover:scale-110 hover:text-brown active:scale-95;
+  }
+
+  .sbs-blind-veil {
+    @apply flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] bg-surface-tint/85 border border-border/80 text-[0.76rem] text-ink-secondary mt-1;
   }
 
   .sbs-col-header {
@@ -705,11 +717,11 @@
   }
 
   .segmented-btn {
-    @apply px-3 py-[5px] rounded-full border-0 bg-transparent text-ink-secondary text-[0.81rem] font-semibold transition-colors duration-150;
+    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-[5px] rounded-full border-0 bg-transparent text-ink-secondary text-[0.81rem] font-semibold transition-colors duration-150;
   }
 
   .segmented-compact .segmented-btn {
-    @apply px-2.5 py-[3px] text-[0.76rem];
+    @apply px-2.5 py-[4px] text-[0.76rem];
   }
 
   .segmented-btn.active {
@@ -1397,8 +1409,8 @@
   }
 
   .photo-cal-day.has-photo .photo-cal-num {
-    @apply font-semibold text-[1.25rem] max-[520px]:text-[1rem];
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+    @apply absolute top-1 left-1 px-1.5 py-0.5 rounded-[6px] bg-black/55 backdrop-blur-[2px] text-white text-[0.72rem] leading-none font-semibold;
+    text-shadow: none;
   }
 
   .photo-cal-day.is-today {
@@ -1530,7 +1542,7 @@
 
   /* Home Up-Next Spotlight */
   .home-up-next-card {
-    @apply flex flex-wrap items-center justify-between gap-3 bg-surface border border-blue-border rounded-[18px] px-4 py-3.5 shadow-soft;
+    @apply flex flex-wrap items-center justify-between gap-3 bg-surface border border-blue-border rounded-[18px] px-4 py-3.5 shadow-soft max-[640px]:flex-col max-[640px]:items-stretch;
     background: linear-gradient(
       135deg,
       color-mix(in srgb, var(--color-blue-soft) 55%, var(--color-surface)) 0%,
@@ -1553,6 +1565,344 @@
 
   .sbs-quick-star-btn.selected {
     @apply bg-brown border-brown text-white hover:bg-brown;
+  }
+
+  .sbs-visit-rows {
+    @apply flex flex-col gap-2.5;
+  }
+
+  .sbs-visit-row.is-multi {
+    @apply pt-2.5 border-t border-surface-tint first:pt-0 first:border-t-0;
+  }
+
+  .sbs-visit-strip {
+    @apply flex flex-wrap items-center gap-1.5 mb-1.5 text-[0.75rem];
+  }
+
+  .sbs-summary-pills {
+    @apply inline-flex flex-wrap items-center gap-1;
+  }
+
+  .sbs-expand-visits-btn {
+    @apply text-blue text-[0.76rem] !px-2;
+  }
+
+  /* ---------- Editorial Timeline Controls & Chapter Flags ---------- */
+  .timeline-controls-bar {
+    @apply flex flex-col gap-2.5 mb-5 p-2.5 rounded-[14px] bg-surface border border-border shadow-soft;
+  }
+
+  .vtimeline-chapter-flag {
+    @apply inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface border border-border-strong shadow-soft;
+  }
+
+  .vtimeline-flag-title {
+    @apply font-display text-[0.84rem] font-bold tracking-tight text-ink;
+  }
+
+  .vtimeline-flag-meta {
+    @apply text-[0.72rem] font-medium text-ink-muted;
+  }
+
+  .vtimeline-card-cinema {
+    border-left: 3px solid var(--color-brown);
+  }
+
+  .vtimeline-ticket-body {
+    @apply pl-2.5 border-l border-dashed border-border-strong;
+  }
+
+  /* ---------- Album: Polaroid Print Wall ---------- */
+  .album-wall-section {
+    @apply mb-7;
+  }
+
+  .polaroid-wall-grid {
+    @apply grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mt-3;
+  }
+
+  .polaroid-card {
+    @apply flex flex-col text-left bg-surface border border-border rounded-[10px] p-2 pb-3 shadow-soft cursor-pointer;
+    transform: rotate(var(--polaroid-tilt, 0deg));
+    transition: transform 220ms var(--ease-spring-snappy, ease), box-shadow 220ms ease, border-color 180ms ease;
+  }
+
+  .polaroid-card:hover,
+  .polaroid-card:focus-visible {
+    transform: rotate(0deg) translateY(-4px) scale(1.015);
+    box-shadow: var(--shadow-float);
+    @apply border-border-strong z-10;
+  }
+
+  .polaroid-frame {
+    @apply relative w-full aspect-[4/3] rounded-[6px] overflow-hidden bg-surface-tint;
+  }
+
+  .polaroid-frame img {
+    @apply w-full h-full object-cover block;
+  }
+
+  .quartz-date-stamp {
+    position: absolute;
+    right: 7px;
+    bottom: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #ff9c47;
+    text-shadow: 0 0 6px rgba(255, 120, 28, 0.72), 0 1px 2px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .polaroid-caption-row {
+    @apply mt-2 px-0.5 flex flex-col gap-0.5 min-w-0;
+  }
+
+  .polaroid-caption-title {
+    @apply text-[0.8rem] font-semibold text-ink truncate;
+  }
+
+  .polaroid-caption-sub {
+    @apply text-[0.7rem] text-ink-muted truncate;
+  }
+
+  /* ---------- Album: 35mm Film Roll ---------- */
+  .film-roll-section {
+    @apply mb-7 rounded-[16px] overflow-hidden border border-border-strong shadow-soft;
+    background: #181614;
+    color: #f3ece2;
+  }
+
+  .film-roll-header {
+    @apply flex items-end justify-between gap-3 px-4 pt-3.5 pb-2.5;
+  }
+
+  .film-roll-stock {
+    @apply block font-mono text-[0.65rem] tracking-[0.16em] uppercase;
+    color: #e6a856;
+  }
+
+  .film-roll-title {
+    @apply m-0 font-display text-[1rem] font-bold text-[#f7f1e7];
+  }
+
+  .film-roll-count {
+    @apply font-mono text-[0.72rem] tracking-[0.12em] text-[#b9aa97];
+  }
+
+  .film-sprockets {
+    height: 14px;
+    background-image: repeating-linear-gradient(
+      90deg,
+      transparent 0 12px,
+      rgba(255, 248, 236, 0.16) 12px 24px,
+      transparent 24px 36px
+    );
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .film-strip-track {
+    @apply flex gap-3.5 overflow-x-auto px-4 py-3.5;
+    scroll-snap-type: x proximity;
+  }
+
+  .film-frame-card {
+    @apply flex flex-col shrink-0 w-[228px] text-left bg-[#221f1c] border border-white/10 rounded-[10px] p-2 cursor-pointer transition-transform duration-150 hover:-translate-y-1;
+    scroll-snap-align: start;
+  }
+
+  .film-frame-meta-top {
+    @apply flex items-center justify-between font-mono text-[0.66rem] text-[#e6a856] mb-1.5 px-0.5;
+  }
+
+  .film-frame-date {
+    @apply text-[#b4a796];
+  }
+
+  .film-frame-photo {
+    @apply relative w-full aspect-[3/2] rounded-[6px] overflow-hidden bg-black/50;
+  }
+
+  .film-frame-photo img {
+    @apply w-full h-full object-cover block;
+  }
+
+  .film-frame-caption {
+    @apply mt-2 text-[0.76rem] text-[#efe8dc] truncate px-0.5;
+  }
+
+  /* ---------- Album Calendar Stack & Add Hint ---------- */
+  .photo-cal-day.has-stack {
+    box-shadow: 0 2px 0 -1px var(--color-surface), 0 3px 0 0 var(--color-border-strong);
+  }
+
+  .photo-cal-add-hint {
+    @apply opacity-0 transition-opacity duration-150 text-ink-muted;
+  }
+
+  .photo-cal-day.is-empty:hover .photo-cal-add-hint,
+  .photo-cal-day.is-empty:focus-visible .photo-cal-add-hint {
+    @apply opacity-80;
+  }
+
+  /* ---------- Lightbox Pill & Bottom Filmstrip Scrubber ---------- */
+  .photo-lightbox-pill {
+    @apply inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[0.76rem] font-semibold border border-white/20 transition-colors;
+  }
+
+  .photo-lightbox-filmstrip {
+    @apply flex items-center gap-1.5 max-w-[92vw] overflow-x-auto px-2.5 py-2 rounded-full bg-black/55 border border-white/15 backdrop-blur-md;
+  }
+
+  .photo-lightbox-thumb {
+    @apply w-11 h-11 rounded-[8px] overflow-hidden shrink-0 border-2 border-transparent opacity-60 hover:opacity-95 transition-all p-0 bg-transparent;
+  }
+
+  .photo-lightbox-thumb.active {
+    @apply border-white opacity-100 scale-105;
+  }
+
+  .photo-lightbox-thumb img {
+    @apply w-full h-full object-cover block;
+  }
+
+  .photo-lightbox-thumb-add {
+    @apply w-11 h-11 rounded-[8px] shrink-0 border border-dashed border-white/35 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors;
+  }
+
+  /* ---------- DateNightPicker Rolling & Confetti-Lite ---------- */
+  .picker-result-card.is-rolling {
+    animation: pickerRollPulse 0.16s ease-in-out infinite alternate;
+  }
+
+  .confetti-burst {
+    position: absolute;
+    left: 50%;
+    top: 32%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .confetti-dot {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    animation: confettiBurst 720ms var(--ease-spring-snappy, ease-out) forwards;
+    animation-delay: var(--confetti-delay, 0ms);
+    opacity: 0;
+  }
+
+  /* ---------- Taste Match Pill, Home Throwback & Profile Delight ---------- */
+  .taste-match-pill {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.76rem] font-semibold bg-blue-soft text-blue border border-blue-border transition-colors hover:bg-surface-hover;
+  }
+
+  .home-throwback-card {
+    @apply flex items-center justify-between gap-3 bg-surface border border-border rounded-[16px] px-3.5 py-3 shadow-soft mb-5;
+  }
+
+  .profile-bio {
+    @apply m-0 mt-1 text-[0.82rem] text-ink-secondary leading-snug;
+  }
+
+  .profile-bday-pill {
+    @apply inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full text-[0.72rem] font-semibold bg-surface-tint text-ink-secondary border border-border;
+  }
+
+  .taste-shelf-card {
+    @apply bg-surface border border-border rounded-[16px] p-3.5 shadow-soft mb-4;
+  }
+
+  .top-favorites-grid {
+    @apply grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-2.5;
+  }
+
+  .top-favorite-tile {
+    @apply flex flex-col gap-1.5 p-2 rounded-[12px] bg-surface-tint border border-border hover:border-border-strong text-left transition-colors;
+  }
+
+  .top-favorite-art {
+    @apply w-full aspect-[3/4] rounded-[8px] overflow-hidden bg-bg-soft flex items-center justify-center text-ink-muted;
+  }
+
+  .top-favorite-art img {
+    @apply w-full h-full object-cover block;
+  }
+
+  .rating-sparkbar {
+    @apply flex items-end gap-1 h-10 mt-2;
+  }
+
+  .rating-sparkbar-col {
+    @apply flex-1 flex flex-col items-center justify-end h-full gap-0.5;
+  }
+
+  .rating-sparkbar-fill {
+    @apply w-full rounded-t-[3px] min-h-[2px] transition-all duration-300;
+    background: var(--profile-accent, var(--color-blue));
+    opacity: 0.85;
+  }
+
+  @keyframes pickerRollPulse {
+    from {
+      transform: scale(0.992);
+    }
+    to {
+      transform: scale(1.008);
+    }
+  }
+
+  @keyframes confettiBurst {
+    0% {
+      opacity: 1;
+      transform: translate(0, 0) scale(0.6) rotate(0deg);
+    }
+    70% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--confetti-dx, 0px), var(--confetti-dy, -40px)) scale(1.1) rotate(220deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .polaroid-card,
+    .picker-result-card.is-rolling,
+    .confetti-dot {
+      animation: none !important;
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+
+  /* ---------- Album Drag & Drop Overlay ---------- */
+  .album-drop-overlay {
+    @apply fixed inset-0 z-[90] bg-ink/35 backdrop-blur-[3px] flex items-center justify-center p-4 pointer-events-none;
+  }
+
+  .album-drop-card {
+    @apply flex flex-col items-center gap-1.5 px-7 py-6 rounded-[22px] bg-surface border-2 border-dashed border-blue text-ink shadow-float text-center;
+  }
+
+  /* ---------- Timeline Layout & Milestone Accent ---------- */
+  .vtimeline-layout {
+    @apply grid grid-cols-[minmax(0,1fr)_148px] items-start gap-6 max-[960px]:grid-cols-1 max-[960px]:gap-3;
+  }
+
+  .vtimeline-card-milestone {
+    @apply border-brown-border;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--color-brown-soft) 50%, var(--color-surface)) 0%,
+      var(--color-surface) 60%
+    );
   }
 
   @media (pointer: coarse) {

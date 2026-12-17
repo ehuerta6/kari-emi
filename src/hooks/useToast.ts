@@ -1,33 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback } from 'react';
+import { toast as sonnerToast } from 'sonner';
+import { X } from 'lucide-react';
 
 export interface ToastAction {
   label: string;
   onClick: () => void;
 }
 
-export interface ToastState {
-  id: number;
-  message: string;
-  action?: ToastAction;
-  onUndo?: () => Promise<boolean>;
-}
-
 const DEFAULT_TOAST_DURATION_MS = 6500;
 
 export function useToast() {
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  const dismissToast = useCallback((expectedId?: number) => {
-    if (expectedId !== undefined) {
-      setToast((current) => (current?.id === expectedId ? null : current));
-      return;
-    }
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setToast(null);
+  const dismissToast = useCallback((toastId?: string | number) => {
+    sonnerToast.dismiss(toastId);
   }, []);
 
   const showToast = useCallback(
@@ -36,23 +20,63 @@ export function useToast() {
       onUndo?: () => Promise<boolean>,
       action?: ToastAction
     ) => {
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
-      }
-      setToast({ id: Date.now(), message, onUndo, action });
-      timerRef.current = window.setTimeout(() => {
-        setToast(null);
-        timerRef.current = null;
-      }, DEFAULT_TOAST_DURATION_MS);
+      sonnerToast.custom(
+        (id) =>
+          React.createElement(
+            'div',
+            { className: 'cozy-sonner-toast', role: 'status', 'aria-live': 'polite' },
+            React.createElement('span', { className: 'cozy-sonner-msg' }, message),
+            React.createElement(
+              'div',
+              { className: 'cozy-toast-actions' },
+              action
+                ? React.createElement(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'cozy-toast-undo',
+                      onClick: () => {
+                        action.onClick();
+                        sonnerToast.dismiss(id);
+                      },
+                    },
+                    action.label
+                  )
+                : null,
+              onUndo
+                ? React.createElement(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'cozy-toast-undo',
+                      onClick: async () => {
+                        if (await onUndo()) {
+                          sonnerToast.dismiss(id);
+                        }
+                      },
+                    },
+                    'Undo'
+                  )
+                : null,
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: 'cozy-toast-close',
+                  'aria-label': 'Dismiss notification',
+                  onClick: () => sonnerToast.dismiss(id),
+                },
+                React.createElement(X, { size: 14 })
+              )
+            )
+          ),
+        {
+          duration: DEFAULT_TOAST_DURATION_MS,
+        }
+      );
     },
     []
   );
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  return { toast, showToast, dismissToast };
+  return { showToast, dismissToast };
 }

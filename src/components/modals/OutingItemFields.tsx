@@ -42,7 +42,7 @@ export const OutingItemFields: React.FC<Props> = ({
 }) => {
   const { profiles, data, getSubjectTypeLabel, getSubjectReviewBucket } = useStore();
   const { subjectName, subjectId, draft, reviews } = item;
-  const [open, setOpen] = useState(index === 0);
+  const [open, setOpen] = useState(Boolean(existingEvent || (index === 0 && (subjectId || subjectName))));
   const catalogSubject = subjectMap.get(subjectId);
   const selectedSubject = draft ?? catalogSubject;
   const isMovie = Boolean(selectedSubject && isMovieSubject(selectedSubject, getSubjectReviewBucket));

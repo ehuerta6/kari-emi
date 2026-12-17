@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Images, Plus, X } from 'lucide-react';
+import {
+  CalendarDays,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Film,
+  Images,
+  LayoutGrid,
+  Plus,
+  Upload,
+} from 'lucide-react';
 import type { EventRecord, SubjectRecord } from '../types/domain';
+import { extractEarliestPhotoDate } from '../lib/exif';
 import { getTodayLocalDate } from '../utils/dates';
 import {
   buildMonthGrid,
@@ -13,8 +25,19 @@ import {
   type MonthCursor,
 } from '../utils/photoCalendar';
 import { Modal } from '../components/modals/Modal';
+import { FilmRollCarousel } from '../components/ui/FilmRollCarousel';
+import { PhotoLightbox, type LightboxSlideItem } from '../components/ui/PhotoLightbox';
+import { SlidingPillBg } from '../components/ui/SlidingPillBg';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const POLAROID_TILTS = ['-1.1deg', '0.8deg', '-0.55deg', '1.05deg', '-0.85deg', '0.6deg'];
+
+type AlbumViewMode = 'calendar' | 'wall' | 'filmroll';
+
+interface RollPhotoItem extends DayPhoto {
+  date: string;
+  monthKey: string;
+}
 
 const monthLabel = (cursor: MonthCursor) =>
   new Date(cursor.year, cursor.month, 1).toLocaleDateString(undefined, {
@@ -35,12 +58,20 @@ const dayLabel = (date: string) =>
     year: 'numeric',
   });
 
+/** Formats YYYY-MM-DD as a warm Huji/35mm quartz date stamp: '26 10 16 */
+const formatQuartzDate = (isoDate: string) => {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate;
+  return `'${m[1].slice(2)} ${m[2]} ${m[3]}`;
+};
+
 interface PhotosViewProps {
   events: EventRecord[];
   subjects?: SubjectRecord[];
   onOpenEvent: (eventId: string) => void;
   onOpenSubject?: (subjectId: string) => void;
-  onLogMemory: (defaultDate?: string) => void;
+  onLogMemory: (defaultDate?: string, defaultFiles?: File[]) => void;
+  onAddPhotosToEvent?: (ev: EventRecord) => void;
 }
 
 export const PhotosView: React.FC<PhotosViewProps> = ({
@@ -49,6 +80,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
   onOpenEvent,
   onOpenSubject,
   onLogMemory,
+  onAddPhotosToEvent,
 }) => {
   const today = getTodayLocalDate();
   const photosByDate = useMemo(() => groupPhotosByDate(events, subjects), [events, subjects]);
@@ -62,27 +94,53 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     [photosByDate, memoriesByDate]
   );
 
+  const [viewMode, setViewMode] = useState<AlbumViewMode>('calendar');
+  const [showDateStamps, setShowDateStamps] = useState(true);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleQuickPhotoFiles = async (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
+    const imageFiles = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+    const extracted = await extractEarliestPhotoDate(imageFiles);
+    onLogMemory(extracted?.date, imageFiles);
+  };
+
   const todayMonthKey = today.slice(0, 7);
   const months = useMemo(() => {
     const now = new Date();
     const current = parseMonthKey(todayMonthKey) ?? { year: now.getFullYear(), month: now.getMonth() };
     return getAlbumMonths(photosByDate, memoriesByDate, current);
   }, [photosByDate, memoriesByDate, todayMonthKey]);
+
   const monthSections = useMemo(
     () =>
       months.map((cursor) => {
+        const key = monthKey(cursor);
         const grid = buildMonthGrid(cursor, photosByDate);
         let photoCount = 0;
         let memoryCount = 0;
+        const monthPhotos: RollPhotoItem[] = [];
         for (const cell of grid) {
           if (!cell) continue;
           photoCount += cell.photos.length;
           memoryCount += memoriesByDate.get(cell.date)?.length ?? 0;
+          for (const item of cell.photos) {
+            monthPhotos.push({ ...item, date: cell.date, monthKey: key });
+          }
         }
-        return { cursor, key: monthKey(cursor), grid, photoCount, memoryCount };
+        monthPhotos.sort((a, b) => b.date.localeCompare(a.date));
+        return { cursor, key, grid, photoCount, memoryCount, photos: monthPhotos };
       }),
     [months, photosByDate, memoriesByDate]
   );
+
+  const allAlbumPhotos = useMemo(
+    () => monthSections.flatMap((s) => s.photos).filter((item) => Boolean(item.photo.url)),
+    [monthSections]
+  );
+
   const railYears = useMemo(() => {
     const years: Array<{ year: number; months: typeof monthSections }> = [];
     for (const section of monthSections) {
@@ -94,6 +152,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
   }, [monthSections]);
 
   const [openDate, setOpenDate] = useState<string | null>(null);
+  const [lightboxScope, setLightboxScope] = useState<'day' | 'album'>('day');
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [activeMonthKey, setActiveMonthKey] = useState<string | null>(null);
   const sectionRefs = useRef(new Map<string, HTMLElement>());
@@ -119,7 +178,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     );
     sectionRefs.current.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [monthSections]);
+  }, [monthSections, viewMode]);
 
   // Keep the active month chip in view on the horizontal phone rail.
   useEffect(() => {
@@ -140,13 +199,34 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     () => (openDate ? memoriesByDate.get(openDate) ?? [] : []),
     [openDate, memoriesByDate]
   );
-  const openPhotos: DayPhoto[] = useMemo(
-    () => (openDate ? photosByDate.get(openDate) ?? [] : []),
+  const openPhotos: RollPhotoItem[] = useMemo(
+    () =>
+      openDate
+        ? (photosByDate.get(openDate) ?? []).map((item) => ({
+            ...item,
+            date: openDate,
+            monthKey: openDate.slice(0, 7),
+          }))
+        : [],
     [openDate, photosByDate]
   );
-  const viewablePhotos = useMemo(
+  const dayViewablePhotos = useMemo(
     () => openPhotos.filter((item) => Boolean(item.photo.url)),
     [openPhotos]
+  );
+
+  const lightboxPhotos = lightboxScope === 'album' ? allAlbumPhotos : dayViewablePhotos;
+
+  const lightboxSlides = useMemo<LightboxSlideItem[]>(
+    () =>
+      lightboxPhotos.map((item) => ({
+        id: item.photo.id,
+        src: item.photo.url!,
+        alt: item.photo.caption ?? item.sourceTitle,
+        title: `${item.sourceTitle} · ${dayLabel(item.date)}`,
+        description: item.photo.caption,
+      })),
+    [lightboxPhotos]
   );
 
   const goToDay = (date: string | undefined) => {
@@ -155,29 +235,12 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     setLightboxIdx(null);
   };
 
-  // Keyboard navigation for in-app lightbox
-  useEffect(() => {
-    if (lightboxIdx === null || viewablePhotos.length === 0) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setLightboxIdx(null);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setLightboxIdx((prev) =>
-          prev === null ? null : (prev + 1) % viewablePhotos.length
-        );
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setLightboxIdx((prev) =>
-          prev === null ? null : (prev - 1 + viewablePhotos.length) % viewablePhotos.length
-        );
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [lightboxIdx, viewablePhotos.length]);
+  const openPhotoInAlbumLightbox = (photoId: string) => {
+    const idx = allAlbumPhotos.findIndex((p) => p.photo.id === photoId);
+    if (idx < 0) return;
+    setLightboxScope('album');
+    setLightboxIdx(idx);
+  };
 
   // Group the open day's photos by memory/subject so each title shows once.
   const openGroups = useMemo(() => {
@@ -187,7 +250,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
       title: string;
       eventId?: string;
       subjectId?: string;
-      photos: DayPhoto[];
+      photos: RollPhotoItem[];
     }> = [];
     for (const item of openPhotos) {
       const last = groups[groups.length - 1];
@@ -208,19 +271,163 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
   }, [openPhotos]);
 
   const activeLightboxItem =
-    lightboxIdx !== null ? viewablePhotos[lightboxIdx] ?? null : null;
+    lightboxIdx !== null ? lightboxPhotos[lightboxIdx] ?? null : null;
+
+  const visibleSections =
+    viewMode === 'calendar'
+      ? monthSections
+      : monthSections.filter((s) => s.photos.length > 0);
+
+  const lightboxToolbarButtons = useMemo<React.ReactNode[]>(() => {
+    if (!activeLightboxItem) return [];
+    const buttons: React.ReactNode[] = [];
+    if (activeLightboxItem.event) {
+      const eventId = activeLightboxItem.event.id;
+      buttons.push(
+        <button
+          key="open-memory"
+          type="button"
+          className="photo-lightbox-pill"
+          onClick={() => {
+            setLightboxIdx(null);
+            setOpenDate(null);
+            onOpenEvent(eventId);
+          }}
+        >
+          Open memory
+        </button>
+      );
+    }
+    if (activeLightboxItem.subject && onOpenSubject) {
+      const subjectId = activeLightboxItem.subject.id;
+      buttons.push(
+        <button
+          key="open-place"
+          type="button"
+          className="photo-lightbox-pill"
+          onClick={() => {
+            setLightboxIdx(null);
+            setOpenDate(null);
+            onOpenSubject(subjectId);
+          }}
+        >
+          Open place
+        </button>
+      );
+    }
+    if (activeLightboxItem.photo.url) {
+      buttons.push(
+        <a
+          key="open-original"
+          href={activeLightboxItem.photo.url}
+          target="_blank"
+          rel="noreferrer"
+          className="photo-lightbox-btn"
+          title="Open original in new tab"
+          aria-label="Open original in new tab"
+        >
+          <ExternalLink size={16} />
+        </a>
+      );
+    }
+    return buttons;
+  }, [activeLightboxItem, onOpenEvent, onOpenSubject]);
 
   return (
-    <div key="album" className="tab-panel-enter">
+    <div
+      key="album"
+      className="tab-panel-enter relative"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setIsDraggingFiles(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setIsDraggingFiles(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingFiles(false);
+        void handleQuickPhotoFiles(e.dataTransfer.files);
+      }}
+    >
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        aria-label="Add photos to album"
+        onChange={(e) => {
+          void handleQuickPhotoFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {isDraggingFiles && (
+        <div className="album-drop-overlay" aria-live="polite">
+          <div className="album-drop-card">
+            <Upload size={22} className="text-blue" />
+            <strong>Drop photos to log a memory</strong>
+            <span>We&apos;ll auto-detect the capture date from EXIF</span>
+          </div>
+        </div>
+      )}
+
       <div className="compact-page-bar">
         <div className="compact-page-title-wrap">
           <h1 className="page-title">Album</h1>
-          <span className="section-count">{plural(totalPhotos, 'photo', 'photos')}</span>
+          <span className="section-count tabular-nums">{plural(totalPhotos, 'photo', 'photos')}</span>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => onLogMemory()}>
-          <Plus size={14} />
-          Log memory
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented segmented-compact" role="group" aria-label="Album layout">
+            {(
+              [
+                ['calendar', 'Calendar', CalendarDays],
+                ['wall', 'Wall', LayoutGrid],
+                ['filmroll', 'Film Roll', Film],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                className={`segmented-btn has-motion-pill ${viewMode === key ? 'active' : ''}`}
+                aria-pressed={viewMode === key}
+                onClick={() => setViewMode(key)}
+              >
+                {viewMode === key && <SlidingPillBg layoutId="album-view-pill" />}
+                <span className="segmented-btn-label">
+                  <Icon size={13} aria-hidden="true" />
+                  {label}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {viewMode !== 'calendar' && totalPhotos > 0 && (
+            <button
+              type="button"
+              className={`tag-chip ${showDateStamps ? 'active' : ''}`}
+              aria-pressed={showDateStamps}
+              onClick={() => setShowDateStamps((prev) => !prev)}
+              title="Toggle 35mm quartz date stamp"
+            >
+              &apos;26 Stamp
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => quickPhotoInputRef.current?.click()}
+          >
+            <Camera size={14} />
+            Add photos
+          </button>
+        </div>
       </div>
 
       {totalPhotos === 0 && memoriesByDate.size === 0 ? (
@@ -229,8 +436,25 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
             <Images size={18} />
           </div>
           <h3>No photos yet</h3>
-          <p>Add photos to a memory or place and they'll show up here on the day it happened.</p>
+          <p>Add photos to a memory or place and they&apos;ll show up here on the day it happened.</p>
           <div className="empty-state-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onLogMemory()}>
+              <Plus size={12} />
+              Log a memory
+            </button>
+          </div>
+        </div>
+      ) : viewMode !== 'calendar' && totalPhotos === 0 ? (
+        <div className="empty-state" aria-live="polite">
+          <div className="empty-state-icon" aria-hidden="true">
+            <Film size={18} />
+          </div>
+          <h3>Your film roll is empty</h3>
+          <p>Attach photos to any memory to see them printed on the Wall and 35mm Film Roll.</p>
+          <div className="empty-state-actions">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewMode('calendar')}>
+              Back to Calendar
+            </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onLogMemory()}>
               <Plus size={12} />
               Log a memory
@@ -242,7 +466,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
           <nav className="album-rail" aria-label="Jump to month" ref={railRef}>
             {railYears.map(({ year, months: yearMonths }) => (
               <div key={year} className="album-rail-year">
-                <h2 className="album-rail-year-label">{year}</h2>
+                <h2 className="album-rail-year-label tabular-nums">{year}</h2>
                 {yearMonths.map((section) => {
                   const isActive = section.key === currentActiveKey;
                   return (
@@ -257,7 +481,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
                     >
                       <span>{shortMonthLabel(section.cursor)}</span>
                       {section.photoCount > 0 && (
-                        <span className="album-rail-count" aria-hidden="true">
+                        <span className="album-rail-count tabular-nums" aria-hidden="true">
                           {section.photoCount}
                         </span>
                       )}
@@ -269,131 +493,247 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
           </nav>
 
           <div className="album-months">
-            {monthSections.map((section) => (
-              <section
-                key={section.key}
-                id={`album-${section.key}`}
-                data-month={section.key}
-                ref={(el) => {
-                  if (el) sectionRefs.current.set(section.key, el);
-                  else sectionRefs.current.delete(section.key);
-                }}
-                className="photo-cal album-month"
-                aria-labelledby={`album-${section.key}-title`}
-              >
-                <header className="photo-cal-header">
-                  <h2 id={`album-${section.key}-title`} className="photo-cal-title">
-                    {monthLabel(section.cursor)}
-                  </h2>
-                  <span className="album-month-meta">
-                    {section.photoCount === 0 && section.memoryCount === 0
-                      ? 'Nothing yet this month'
-                      : [
-                          section.photoCount > 0 ? plural(section.photoCount, 'photo', 'photos') : '',
-                          section.memoryCount > 0
-                            ? plural(section.memoryCount, 'memory without photos', 'memories without photos')
-                            : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                  </span>
-                </header>
+            {viewMode === 'calendar' &&
+              monthSections.map((section) => (
+                <section
+                  key={section.key}
+                  id={`album-${section.key}`}
+                  data-month={section.key}
+                  ref={(el) => {
+                    if (el) sectionRefs.current.set(section.key, el);
+                    else sectionRefs.current.delete(section.key);
+                  }}
+                  className="photo-cal album-month"
+                  aria-labelledby={`album-${section.key}-title`}
+                >
+                  <header className="photo-cal-header">
+                    <h2 id={`album-${section.key}-title`} className="photo-cal-title">
+                      {monthLabel(section.cursor)}
+                    </h2>
+                    <span className="album-month-meta tabular-nums">
+                      {section.photoCount === 0 && section.memoryCount === 0
+                        ? 'Nothing yet this month'
+                        : [
+                            section.photoCount > 0 ? plural(section.photoCount, 'photo', 'photos') : '',
+                            section.memoryCount > 0
+                              ? plural(section.memoryCount, 'memory without photos', 'memories without photos')
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </span>
+                  </header>
 
-                <div className="photo-cal-weekdays" aria-hidden="true">
-                  {WEEKDAYS.map((d) => (
-                    <span key={d}>{d}</span>
-                  ))}
-                </div>
+                  <div className="photo-cal-weekdays" aria-hidden="true">
+                    {WEEKDAYS.map((d) => (
+                      <span key={d}>{d}</span>
+                    ))}
+                  </div>
 
-                <div className="photo-cal-grid">
-                  {section.grid.map((cell, i) => {
-                    if (!cell) {
-                      return <span key={`blank-${i}`} className="photo-cal-blank" aria-hidden="true" />;
-                    }
-                    const cover = cell.photos[0];
-                    const memories = memoriesByDate.get(cell.date) ?? [];
-                    const isToday = cell.date === today;
-                    const isFuture = cell.date > today;
-                    const classes = [
-                      'photo-cal-day',
-                      cover ? 'has-photo' : memories.length ? 'has-memory' : 'is-empty',
-                      isToday ? 'is-today' : '',
-                      isFuture ? 'is-future' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ');
+                  <div className="photo-cal-grid">
+                    {section.grid.map((cell, i) => {
+                      if (!cell) {
+                        return <span key={`blank-${i}`} className="photo-cal-blank" aria-hidden="true" />;
+                      }
+                      const cover = cell.photos[0];
+                      const memories = memoriesByDate.get(cell.date) ?? [];
+                      const isToday = cell.date === today;
+                      const isFuture = cell.date > today;
+                      const classes = [
+                        'photo-cal-day',
+                        cover ? 'has-photo' : memories.length ? 'has-memory' : 'is-empty',
+                        cell.photos.length > 1 ? 'has-stack' : '',
+                        isToday ? 'is-today' : '',
+                        isFuture ? 'is-future' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
 
-                    if (cover) {
+                      if (cover) {
+                        return (
+                          <button
+                            key={cell.date}
+                            type="button"
+                            className={classes}
+                            aria-current={isToday ? 'date' : undefined}
+                            onClick={() => goToDay(cell.date)}
+                            aria-label={`${dayLabel(cell.date)}: ${plural(cell.photos.length, 'photo', 'photos')} from ${cover.sourceTitle}`}
+                          >
+                            {cover.photo.url ? (
+                              <img src={cover.photo.url} alt="" loading="lazy" decoding="async" />
+                            ) : (
+                              <span className="photo-cal-missing" aria-hidden="true">
+                                <Images size={16} />
+                              </span>
+                            )}
+                            <span className="photo-cal-num tabular-nums">{cell.day}</span>
+                            {cell.photos.length > 1 && (
+                              <span className="photo-cal-count tabular-nums" aria-hidden="true">
+                                +{cell.photos.length - 1}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      }
+
+                      if (memories.length) {
+                        return (
+                          <button
+                            key={cell.date}
+                            type="button"
+                            className={classes}
+                            aria-current={isToday ? 'date' : undefined}
+                            onClick={() => goToDay(cell.date)}
+                            aria-label={`${dayLabel(cell.date)}: ${memories.map((m) => m.title).join(', ')} (no photos)`}
+                            title={memories.map((m) => m.title).join(', ')}
+                          >
+                            <span className="photo-cal-num tabular-nums">{cell.day}</span>
+                            <span className="photo-cal-memory-dot" aria-hidden="true" />
+                          </button>
+                        );
+                      }
+
                       return (
                         <button
                           key={cell.date}
                           type="button"
                           className={classes}
                           aria-current={isToday ? 'date' : undefined}
-                          onClick={() => goToDay(cell.date)}
-                          aria-label={`${dayLabel(cell.date)}: ${plural(cell.photos.length, 'photo', 'photos')} from ${cover.sourceTitle}`}
+                          aria-label={`Log memory on ${dayLabel(cell.date)}`}
+                          title="Log a memory on this day"
+                          onClick={() => onLogMemory(cell.date)}
                         >
-                          {cover.photo.url ? (
-                            <img src={cover.photo.url} alt="" loading="lazy" decoding="async" />
-                          ) : (
-                            <span className="photo-cal-missing" aria-hidden="true">
-                              <Images size={16} />
-                            </span>
-                          )}
-                          <span className="photo-cal-num">{cell.day}</span>
-                          {cell.photos.length > 1 && (
-                            <span className="photo-cal-count" aria-hidden="true">
-                              {cell.photos.length}
-                            </span>
-                          )}
+                          <span className="photo-cal-num tabular-nums">{cell.day}</span>
                         </button>
                       );
-                    }
+                    })}
+                  </div>
+                </section>
+              ))}
 
-                    if (memories.length) {
+            {viewMode === 'wall' &&
+              visibleSections.map((section) => (
+                <section
+                  key={section.key}
+                  id={`album-${section.key}`}
+                  data-month={section.key}
+                  ref={(el) => {
+                    if (el) sectionRefs.current.set(section.key, el);
+                    else sectionRefs.current.delete(section.key);
+                  }}
+                  className="album-wall-section album-month"
+                  aria-labelledby={`album-${section.key}-title`}
+                >
+                  <header className="photo-cal-header">
+                    <h2 id={`album-${section.key}-title`} className="photo-cal-title">
+                      {monthLabel(section.cursor)}
+                    </h2>
+                    <span className="album-month-meta tabular-nums">
+                      {plural(section.photoCount, 'print', 'prints')}
+                    </span>
+                  </header>
+
+                  <div className="polaroid-wall-grid">
+                    {section.photos.map((item, idx) => {
+                      const tilt = POLAROID_TILTS[idx % POLAROID_TILTS.length];
                       return (
                         <button
-                          key={cell.date}
+                          key={item.photo.id}
                           type="button"
-                          className={classes}
-                          aria-current={isToday ? 'date' : undefined}
-                          onClick={() => goToDay(cell.date)}
-                          aria-label={`${dayLabel(cell.date)}: ${memories.map((m) => m.title).join(', ')} (no photos)`}
-                          title={memories.map((m) => m.title).join(', ')}
+                          className="polaroid-card"
+                          style={{ '--polaroid-tilt': tilt } as React.CSSProperties}
+                          onClick={() => openPhotoInAlbumLightbox(item.photo.id)}
+                          aria-label={`View photo from ${item.sourceTitle} on ${dayLabel(item.date)}`}
                         >
-                          <span className="photo-cal-num">{cell.day}</span>
-                          <span className="photo-cal-memory-dot" aria-hidden="true" />
+                          <div className="polaroid-frame">
+                            {item.photo.url ? (
+                              <img
+                                src={item.photo.url}
+                                alt={item.photo.caption ?? item.sourceTitle}
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            ) : (
+                              <span className="photo-cal-missing" aria-hidden="true">
+                                <Images size={20} />
+                              </span>
+                            )}
+                            {showDateStamps && (
+                              <span className="quartz-date-stamp" aria-hidden="true">
+                                {formatQuartzDate(item.date)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="polaroid-caption-row">
+                            <span className="polaroid-caption-title">
+                              {item.photo.caption || item.sourceTitle}
+                            </span>
+                            <span className="polaroid-caption-sub">
+                              {item.sourceTitle}
+                            </span>
+                          </div>
                         </button>
                       );
-                    }
+                    })}
+                  </div>
+                </section>
+              ))}
 
-                    return (
-                      <button
-                        key={cell.date}
-                        type="button"
-                        className={classes}
-                        aria-current={isToday ? 'date' : undefined}
-                        aria-label={`Log memory on ${dayLabel(cell.date)}`}
-                        title="Log a memory on this day"
-                        onClick={() => onLogMemory(cell.date)}
-                      >
-                        <span className="photo-cal-num">{cell.day}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-            <p className="photo-cal-foot">
-              Tap a day to see its photos, or an empty day to log a memory.
-              {memoriesByDate.size > 0 && (
-                <>
-                  {' '}
-                  <span className="photo-cal-memory-dot inline-dot" aria-hidden="true" /> marks a memory without
-                  photos.
-                </>
-              )}
-            </p>
+            {viewMode === 'filmroll' &&
+              visibleSections.map((section) => (
+                <section
+                  key={section.key}
+                  id={`album-${section.key}`}
+                  data-month={section.key}
+                  ref={(el) => {
+                    if (el) sectionRefs.current.set(section.key, el);
+                    else sectionRefs.current.delete(section.key);
+                  }}
+                  className="film-roll-section album-month"
+                  aria-labelledby={`album-${section.key}-title`}
+                >
+                  <header className="film-roll-header">
+                    <div>
+                      <span className="film-roll-stock">KARI + EMI · 400</span>
+                      <h2 id={`album-${section.key}-title`} className="film-roll-title">
+                        {monthLabel(section.cursor)}
+                      </h2>
+                    </div>
+                    <span className="film-roll-count tabular-nums">
+                      {plural(section.photos.length, 'EXP', 'EXP')}
+                    </span>
+                  </header>
+
+                  <div className="film-sprockets" aria-hidden="true" />
+                  <FilmRollCarousel
+                    slides={section.photos.map((item, idx) => ({
+                      id: item.photo.id,
+                      frameCode: `${String(idx + 1).padStart(2, '0')}A`,
+                      date: item.date,
+                      quartzDate: formatQuartzDate(item.date),
+                      url: item.photo.url,
+                      caption: item.photo.caption,
+                      sourceTitle: item.sourceTitle,
+                    }))}
+                    showDateStamps={showDateStamps}
+                    onSelectPhoto={openPhotoInAlbumLightbox}
+                  />
+                  <div className="film-sprockets" aria-hidden="true" />
+                </section>
+              ))}
+
+            {viewMode === 'calendar' && (
+              <p className="photo-cal-foot">
+                Tap a day to see its photos, or an empty day to log a memory.
+                {memoriesByDate.size > 0 && (
+                  <>
+                    {' '}
+                    <span className="photo-cal-memory-dot inline-dot" aria-hidden="true" /> marks a memory without
+                    photos.
+                  </>
+                )}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -443,14 +783,17 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
                 <div className="photo-day-grid">
                   {group.photos.map((item) => {
                     const { photo } = item;
-                    const vIdx = viewablePhotos.findIndex((p) => p.photo.id === photo.id);
+                    const vIdx = dayViewablePhotos.findIndex((p) => p.photo.id === photo.id);
                     return photo.url ? (
                       <button
                         key={photo.id}
                         type="button"
                         className="photo-day-img border-0 p-0 cursor-pointer"
                         aria-label={photo.caption ? `View photo: ${photo.caption}` : 'View full-size photo'}
-                        onClick={() => setLightboxIdx(vIdx >= 0 ? vIdx : 0)}
+                        onClick={() => {
+                          setLightboxScope('day');
+                          setLightboxIdx(vIdx >= 0 ? vIdx : 0);
+                        }}
                       >
                         <img src={photo.url} alt={photo.caption ?? ''} loading="lazy" />
                       </button>
@@ -470,16 +813,31 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
                   {openMemories.map((memory) => (
                     <li key={memory.id}>
                       <span>{memory.title}</span>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                          setOpenDate(null);
-                          onOpenEvent(memory.id);
-                        }}
-                      >
-                        Open memory
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {onAddPhotosToEvent && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setOpenDate(null);
+                              onAddPhotosToEvent(memory);
+                            }}
+                          >
+                            <Camera size={12} />
+                            Add photos
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setOpenDate(null);
+                            onOpenEvent(memory.id);
+                          }}
+                        >
+                          Open
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -521,91 +879,15 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
         </Modal>
       )}
 
-      {/* In-app Lightbox Overlay */}
-      {activeLightboxItem && activeLightboxItem.photo.url && (
-        <div
-          className="photo-lightbox-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo viewer"
-          onClick={() => setLightboxIdx(null)}
-        >
-          <div className="photo-lightbox-top" onClick={(e) => e.stopPropagation()}>
-            <div className="text-[0.84rem] font-semibold text-white/90 truncate">
-              {activeLightboxItem.sourceTitle}
-              {viewablePhotos.length > 1 && (
-                <span className="ml-2 text-white/65 font-normal">
-                  {(lightboxIdx ?? 0) + 1} / {viewablePhotos.length}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={activeLightboxItem.photo.url}
-                target="_blank"
-                rel="noreferrer"
-                className="photo-lightbox-btn"
-                title="Open original in new tab"
-                aria-label="Open original in new tab"
-              >
-                <ExternalLink size={16} />
-              </a>
-              <button
-                type="button"
-                className="photo-lightbox-btn"
-                onClick={() => setLightboxIdx(null)}
-                aria-label="Close photo viewer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="photo-lightbox-stage" onClick={(e) => e.stopPropagation()}>
-            {viewablePhotos.length > 1 && (
-              <button
-                type="button"
-                className="photo-lightbox-nav prev"
-                aria-label="Previous photo"
-                onClick={() =>
-                  setLightboxIdx((prev) =>
-                    prev === null ? null : (prev - 1 + viewablePhotos.length) % viewablePhotos.length
-                  )
-                }
-              >
-                <ChevronLeft size={22} />
-              </button>
-            )}
-
-            <img
-              src={activeLightboxItem.photo.url}
-              alt={activeLightboxItem.photo.caption ?? activeLightboxItem.sourceTitle}
-              className="photo-lightbox-img"
-            />
-
-            {viewablePhotos.length > 1 && (
-              <button
-                type="button"
-                className="photo-lightbox-nav next"
-                aria-label="Next photo"
-                onClick={() =>
-                  setLightboxIdx((prev) =>
-                    prev === null ? null : (prev + 1) % viewablePhotos.length
-                  )
-                }
-              >
-                <ChevronRight size={22} />
-              </button>
-            )}
-          </div>
-
-          {activeLightboxItem.photo.caption && (
-            <p className="photo-lightbox-caption" onClick={(e) => e.stopPropagation()}>
-              {activeLightboxItem.photo.caption}
-            </p>
-          )}
-        </div>
-      )}
+      <PhotoLightbox
+        open={lightboxIdx !== null}
+        index={lightboxIdx ?? 0}
+        slides={lightboxSlides}
+        onClose={() => setLightboxIdx(null)}
+        onIndexChange={setLightboxIdx}
+        toolbarButtons={lightboxToolbarButtons}
+        showThumbnails={lightboxSlides.length > 1}
+      />
     </div>
   );
 };
