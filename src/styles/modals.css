@@ -120,4 +120,121 @@
   .cozy-toast-close {
     @apply border-0 bg-transparent text-bg/70 inline-flex items-center justify-center w-6 h-6 rounded-full hover:text-bg hover:bg-bg/14;
   }
+
+  /* ---------- Sonner Custom Editorial Toast ---------- */
+  .cozy-sonner-toast {
+    @apply flex items-center gap-3.5 max-w-[min(520px,calc(100vw-32px))] py-2.5 pr-3.5 pl-[18px] rounded-full bg-ink text-bg text-[0.85rem] font-medium shadow-float border border-white/10;
+  }
+
+  .cozy-sonner-msg {
+    @apply leading-snug;
+  }
+
+  /* ---------- Vaul Responsive Bottom Sheets & Side Drawer ---------- */
+  .vaul-overlay {
+    @apply fixed inset-0 bg-black/42 backdrop-blur-[4px] z-[110];
+  }
+
+  .vaul-sheet-content {
+    @apply fixed inset-x-0 bottom-0 z-[115] flex flex-col max-h-[90dvh] rounded-t-[24px] bg-surface border-t border-border px-5 pt-2.5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-float outline-none;
+  }
+
+  .vaul-handle-wrap {
+    @apply flex justify-center pb-2.5 pt-0.5;
+  }
+
+  .vaul-handle {
+    @apply w-10 h-1 rounded-full bg-border-strong;
+  }
+
+  .vaul-sheet-scroll {
+    @apply overflow-y-auto flex-1 min-h-0 -mx-1 px-1;
+  }
+
+  .vaul-right-drawer {
+    @apply fixed top-0 right-0 bottom-0 z-[115] outline-none;
+  }
+
+  .appearance-vaul-mobile {
+    @apply px-0 pb-0 overflow-hidden;
+  }
+
+  /* ---------- Motion Sliding Pill (Segmented Controls & Tabs) ---------- */
+  .segmented-btn.has-motion-pill,
+  .seg-btn.has-motion-pill {
+    @apply relative overflow-visible;
+  }
+
+  .segmented-btn.has-motion-pill.active {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .seg-btn.has-motion-pill.active {
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+
+  .sliding-pill-bg {
+    @apply absolute inset-0 rounded-full bg-surface shadow-sm z-0 pointer-events-none;
+  }
+
+  .sliding-pill-bg.is-accent {
+    @apply bg-blue shadow-none;
+  }
+
+  .segmented-btn-label {
+    @apply relative z-[1] inline-flex items-center gap-1.5;
+  }
+
+  /* ---------- cmdk Command Palette ---------- */
+  .cmdk-root {
+    @apply flex flex-col;
+  }
+
+  .cmdk-list {
+    @apply max-h-[58vh] overflow-y-auto flex flex-col gap-3.5 pr-0.5;
+  }
+
+  .cmdk-group [cmdk-group-heading] {
+    @apply text-[0.76rem] font-semibold text-ink-muted mb-1.5 px-0.5;
+  }
+
+  .cmdk-group [cmdk-group-items] {
+    @apply flex flex-col gap-1.5;
+  }
+
+  .cmdk-item {
+    @apply w-full text-left cursor-pointer;
+  }
+
+  .cmdk-item[data-selected="true"] {
+    @apply bg-blue-soft/65 border-blue-border;
+  }
+
+  /* ---------- Embla Film Roll Carousel ---------- */
+  .film-embla-wrap {
+    @apply relative;
+  }
+
+  .film-embla-viewport {
+    @apply overflow-hidden cursor-grab active:cursor-grabbing;
+  }
+
+  .film-embla-container {
+    @apply flex;
+    overflow-x: visible !important;
+  }
+
+  .film-embla-nav {
+    @apply absolute top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full border border-white/15 bg-black/70 text-white inline-flex items-center justify-center backdrop-blur-sm transition-opacity duration-150 hover:bg-black/90 cursor-pointer;
+  }
+
+  .film-embla-nav.prev {
+    @apply left-2;
+  }
+
+  .film-embla-nav.next {
+    @apply right-2;
+  }
 }

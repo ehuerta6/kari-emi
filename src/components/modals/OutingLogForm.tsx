@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { useStore } from '../../data/store';
+import { extractEarliestPhotoDate } from '../../lib/exif';
 import { MAX_ENTITY_PHOTOS, validatePhotoFile } from '../../lib/storage';
 import { findExactSubjectMatches, normalizeSubjectMatchKey } from '../../utils/reviewLinking';
 import type { EventRecord } from '../../types/domain';
@@ -26,6 +27,7 @@ interface OutingLogFormProps {
   defaultPlaceId?: string;
   defaultTitle?: string;
   defaultDate?: string;
+  defaultFiles?: File[];
   onClose: () => void;
   onSavingChange: (saving: boolean) => void;
 }
@@ -37,6 +39,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   defaultPlaceId,
   defaultTitle = '',
   defaultDate,
+  defaultFiles,
   onClose,
   onSavingChange,
 }) => {
@@ -64,11 +67,13 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
   const [date, setDate] = useState(
     (existingEvent ? getEventCalendarDate(existingEvent) : '') || defaultDate || getTodayLocalDate()
   );
+  const [dateManuallyEdited, setDateManuallyEdited] = useState(Boolean(existingEvent || defaultDate));
+  const [autoDatedFromPhoto, setAutoDatedFromPhoto] = useState(false);
   const [time, setTime] = useState('');
   const [chosenPlace, setChosenPlace] = useState<{ subjectId: string; subjectName: string }>();
   const [notes, setNotes] = useState('');
   const [tagIds, setTagIds] = useState(existingEvent?.tagIds ?? initialSubject?.tagIds ?? []);
-  const [photos, setPhotos] = useState<File[]>([]);
+  const [photos, setPhotos] = useState<File[]>(() => defaultFiles?.slice(0, MAX_ENTITY_PHOTOS) ?? []);
   const [photoEventId, setPhotoEventId] = useState<string>();
   const [showMore, setShowMore] = useState(Boolean(defaultPlaceId && !existingEvent));
   const [error, setError] = useState<string>();
@@ -106,6 +111,54 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
       return item;
     }));
     setError(undefined);
+  };
+
+  const applyExifDateFromFiles = useCallback(
+    async (files: File[]) => {
+      if (dateManuallyEdited || existingEvent || files.length === 0) return;
+      const extracted = await extractEarliestPhotoDate(files);
+      if (extracted?.date) {
+        setDate((current) => {
+          if (extracted.date !== current) {
+            setAutoDatedFromPhoto(true);
+            return extracted.date;
+          }
+          return current;
+        });
+      }
+    },
+    [dateManuallyEdited, existingEvent]
+  );
+
+  const handlePhotoSelection = useCallback(
+    (nextFiles: File[]) => {
+      setPhotos(nextFiles);
+      void applyExifDateFromFiles(nextFiles);
+    },
+    [applyExifDateFromFiles]
+  );
+
+  useEffect(() => {
+    if (defaultFiles && defaultFiles.length > 0 && !defaultDate && !existingEvent) {
+      void applyExifDateFromFiles(defaultFiles);
+    }
+  }, [applyExifDateFromFiles, defaultDate, defaultFiles, existingEvent]);
+
+  const handleFormPaste = (event: React.ClipboardEvent<HTMLFormElement>) => {
+    if (availablePhotoSlots <= 0) return;
+    const itemsList = event.clipboardData?.items;
+    if (!itemsList) return;
+    const pastedImages: File[] = [];
+    for (const item of Array.from(itemsList)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length === 0) return;
+    event.preventDefault();
+    const merged = [...photos, ...pastedImages].slice(0, availablePhotoSlots);
+    handlePhotoSelection(merged);
   };
 
   const makeInput = (): OutingSaveInput | undefined => {
@@ -280,6 +333,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
     <form
       className="form-grid"
       onSubmit={handleSubmit}
+      onPaste={handleFormPaste}
       onKeyDown={(event) => {
         if (!event.defaultPrevented && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
           event.preventDefault();
@@ -292,8 +346,36 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
         disabled={saving || Boolean(unconfirmedSave)}
         inert={saving || Boolean(unconfirmedSave)}
       >
+        {availablePhotoSlots > 0 && !existingEvent && (
+          <div className="field">
+            <div className="flex items-center justify-between gap-2">
+              <label>Photos (optional)</label>
+              {autoDatedFromPhoto && (
+                <span className="text-[0.72rem] font-medium text-blue">
+                  Date matched from photo
+                </span>
+              )}
+            </div>
+            <PendingPhotoPicker
+              files={photos}
+              onChange={handlePhotoSelection}
+              maxFiles={availablePhotoSlots}
+            />
+          </div>
+        )}
+
         {!existingEvent && (
-          <DateFieldWithQuickPicks id="outing-date" label="Date *" value={date} onChange={setDate} presetMode="past" />
+          <DateFieldWithQuickPicks
+            id="outing-date"
+            label="Date *"
+            value={date}
+            onChange={(nextDate) => {
+              setDate(nextDate);
+              setDateManuallyEdited(true);
+              setAutoDatedFromPhoto(false);
+            }}
+            presetMode="past"
+          />
         )}
 
         {items.map((item, index) => (
@@ -314,7 +396,7 @@ export const OutingLogForm: React.FC<OutingLogFormProps> = ({
           </button>
         </div>
 
-        {availablePhotoSlots > 0 && (
+        {availablePhotoSlots > 0 && existingEvent && (
           <div className="field">
             <label>Photos (optional)</label>
             <PendingPhotoPicker files={photos} onChange={setPhotos} maxFiles={availablePhotoSlots} />

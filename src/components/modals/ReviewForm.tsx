@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Link2, Pencil, Plus } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Link2, Pencil, Plus } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { MAX_ENTITY_PHOTOS, validatePhotoFile } from '../../lib/storage';
 import type { MemberId, ReviewRecord } from '../../types/domain';
@@ -23,7 +23,6 @@ import { PendingPhotoPicker } from '../PhotoStrip';
 import { DateFieldWithQuickPicks } from './DateFieldWithQuickPicks';
 import { MemberSegmentedPicker } from './MemberSegmentedPicker';
 import { SubjectCombobox } from './SubjectCombobox';
-import { TagsPickerField } from './TagsPickerField';
 
 interface ReviewFormProps {
   existing?: ReviewRecord;
@@ -96,12 +95,15 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
   const [alsoSaveMemory, setAlsoSaveMemory] = useState(false);
   const [memoryTitle, setMemoryTitle] = useState('');
   const [memoryPhotos, setMemoryPhotos] = useState<File[]>([]);
-  const [tagIds, setTagIds] = useState<string[]>(existing?.tagIds ?? []);
   const [showMore, setShowMore] = useState<boolean>(
-    Boolean(existing && (existing.eventId || existing.tagIds.length > 0)) || Boolean(defaultEventId)
+    Boolean(existing?.eventId) || Boolean(defaultEventId)
   );
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Reviews inherit tags from their linked Subject/Event; preserve any legacy tags on edit silently
+  const preservedTagIds = existing?.tagIds ?? [];
 
   const partnerId: MemberId = authorId === 'kari' ? 'emi' : 'kari';
   const selectedSubject = subjectId
@@ -126,12 +128,15 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
 
   const duplicateReview = useMemo(() => {
     if (existing) return undefined;
-    return findDuplicateAuthorReview(data.reviews, authorId, subjectId, subjectName);
-  }, [existing, data.reviews, authorId, subjectId, subjectName]);
+    const effectiveId =
+      subjectId || (unlinkedExactMatches.length === 1 ? unlinkedExactMatches[0].id : '');
+    return findDuplicateAuthorReview(data.reviews, authorId, effectiveId, subjectName);
+  }, [existing, data.reviews, authorId, subjectId, unlinkedExactMatches, subjectName]);
 
   const handleSubjectChange = (next: { subjectId: string; subjectName: string }) => {
     setSubjectId(next.subjectId);
     setSubjectName(next.subjectName);
+    setSavedBanner(null);
     if (!existing && !dateManuallyEdited) {
       const matchedSubject = next.subjectId
         ? data.subjects.find((s) => s.id === next.subjectId)
@@ -171,12 +176,13 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
     setDateManuallyEdited(true);
   };
 
-  const notifyPromotedIfNeeded = () => {
-    if (!isWantToTry || !selectedSubject) return;
-    const statusLabel = isMovie ? 'watched' : 'visited';
+  const notifyPromotedIfNeeded = (targetSubject = selectedSubject) => {
+    if (existing || !targetSubject || targetSubject.tryStatus !== 'want_to_try') return;
+    const targetIsMovie = isMovieSubject(targetSubject, getSubjectReviewBucket);
+    const statusLabel = targetIsMovie ? 'watched' : 'visited';
     onToast?.(
-      `Marked “${selectedSubject.name}” as ${statusLabel}`,
-      () => updateSubject(selectedSubject.id, { tryStatus: 'want_to_try' })
+      `Marked “${targetSubject.name}” as ${statusLabel}`,
+      () => updateSubject(targetSubject.id, { tryStatus: 'want_to_try' })
     );
   };
 
@@ -187,7 +193,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
     try {
       const ok = await updateSubject(selectedSubject.id, { tryStatus: 'tried' });
       if (ok) {
-        notifyPromotedIfNeeded();
+        notifyPromotedIfNeeded(selectedSubject);
         onClose();
       } else {
         setError('Could not update status. Check your connection and try again.');
@@ -197,18 +203,38 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
     }
   };
 
-  const submit = async () => {
+  const resetForNextReview = (savedName: string) => {
+    setSubjectId('');
+    setSubjectName('');
+    setRating(undefined);
+    setText('');
+    setPartnerRating(undefined);
+    setPartnerText('');
+    setSavedBanner(`Saved “${savedName}” — ready for the next one (same date${eventId ? ' & memory' : ''}).`);
+    window.requestAnimationFrame(() => {
+      document.getElementById('rev-subject')?.focus();
+    });
+  };
+
+  const submit = async (addAnother = false) => {
     if (saving) return;
     setError(null);
     if (!date) {
       setError('Date is required.');
       return;
     }
-    const finalSubjectName = subjectName.trim();
-    if (!finalSubjectName) {
+    const trimmedName = subjectName.trim();
+    if (!trimmedName) {
       setError('Name what you are reviewing (a place, menu item, movie, or anything else).');
       return;
     }
+
+    // Auto-link silently on unique exact catalog match so users never create duplicate orphan cards
+    const autoMatchedSubject =
+      !subjectId && unlinkedExactMatches.length === 1 ? unlinkedExactMatches[0] : undefined;
+    const resolvedSubjectId = subjectId || autoMatchedSubject?.id || undefined;
+    const resolvedSubject = resolvedSubjectId ? subjectMap.get(resolvedSubjectId) : undefined;
+    const finalSubjectName = resolvedSubject?.name ?? trimmedName;
 
     if (!existing && alsoSaveMemory) {
       for (const file of memoryPhotos) {
@@ -232,22 +258,22 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         emi: emiDraft,
         date,
         eventId: newEventId,
-        subjectId: subjectId || undefined,
+        subjectId: resolvedSubjectId,
         subjectName: finalSubjectName,
-        tagIds,
+        tagIds: [],
       }).map((rev) => ({ ...rev, id: 'rev-' + crypto.randomUUID() }));
 
       if (builtReviews.length === 0) {
         builtReviews.push({
           id: 'rev-' + crypto.randomUUID(),
           authorId,
-          subjectId: subjectId || undefined,
+          subjectId: resolvedSubjectId,
           subjectName: finalSubjectName,
           eventId: newEventId,
           rating,
           text: text.trim() || undefined,
           date,
-          tagIds,
+          tagIds: [],
         });
       }
 
@@ -258,10 +284,13 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
           event: {
             title: finalTitle,
             date,
-            placeId: selectedSubject?.kind === 'place' ? selectedSubject.id : selectedSubject?.parentPlaceId,
-            subjectId: subjectId || undefined,
+            placeId:
+              resolvedSubject?.kind === 'place'
+                ? resolvedSubject.id
+                : resolvedSubject?.parentPlaceId,
+            subjectId: resolvedSubjectId,
             subjectName: finalSubjectName,
-            tagIds,
+            tagIds: [],
           },
           reviews: builtReviews,
         });
@@ -272,7 +301,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         for (const file of memoryPhotos) {
           await addEntityPhoto('event', newEventId, file);
         }
-        notifyPromotedIfNeeded();
+        notifyPromotedIfNeeded(resolvedSubject);
         onClose();
       } finally {
         setSaving(false);
@@ -283,12 +312,12 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
     const payload = {
       authorId,
       subjectName: finalSubjectName,
-      subjectId: subjectId || undefined,
+      subjectId: resolvedSubjectId,
       eventId: eventId || undefined,
       rating,
       text: text.trim() || undefined,
       date,
-      tagIds,
+      tagIds: preservedTagIds,
     };
     setSaving(true);
     try {
@@ -304,17 +333,21 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         await createReview({
           authorId: partnerId,
           subjectName: finalSubjectName,
-          subjectId: subjectId || undefined,
+          subjectId: resolvedSubjectId,
           eventId: eventId || undefined,
           rating: partnerRating,
           text: partnerText.trim() || undefined,
           date,
-          tagIds,
+          tagIds: [],
         });
       }
 
-      notifyPromotedIfNeeded();
-      onClose();
+      notifyPromotedIfNeeded(resolvedSubject);
+      if (addAnother && !existing) {
+        resetForNextReview(finalSubjectName);
+      } else {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
@@ -327,15 +360,26 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
       className="form-grid"
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        void submit(false);
       }}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
-          void submit();
+          void submit(Boolean(e.shiftKey && !existing && !alsoSaveMemory));
         }
       }}
     >
+      {savedBanner && (
+        <div
+          className="rounded-[12px] border border-blue-border bg-blue-soft/60 px-3 py-2 text-[0.82rem] text-ink flex items-center gap-2"
+          role="status"
+          aria-live="polite"
+        >
+          <Check size={14} className="shrink-0 text-blue" aria-hidden="true" />
+          <span>{savedBanner}</span>
+        </div>
+      )}
+
       <div className="field">
         <label>Who is reviewing?</label>
         <MemberSegmentedPicker
@@ -347,21 +391,21 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
 
       <SubjectCombobox
         id="rev-subject"
-        explicitSelection
+        explicitSelection={false}
         contextPlaceId={alsoSaveMemory ? undefined : data.events.find((event) => event.id === eventId)?.placeId}
         label="What are you reviewing? *"
-        placeholder="Search, create, or type any place, dish, or movie..."
+        placeholder="Search or create a place, dish, or movie..."
         valueId={subjectId}
         valueName={subjectName}
         defaultCreateKind="place"
         allowFreeText
         required
         autoFocus
-        hint="Pick a saved place, movie, or menu item, create one inline, or just type any name."
+        hint="Exact matches link automatically. Tags are inherited from the place or movie."
         onChange={handleSubjectChange}
       />
 
-      {unlinkedExactMatches.length > 0 && (
+      {unlinkedExactMatches.length > 1 && (
         <div
           className="rounded-[12px] border border-blue-border bg-blue-soft/45 px-3 py-2 text-[0.82rem] text-ink flex flex-col gap-1.5"
           role="status"
@@ -369,11 +413,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         >
           <div className="flex items-center gap-1.5 font-medium">
             <Link2 size={14} className="shrink-0 text-blue" aria-hidden="true" />
-            <span>
-              {unlinkedExactMatches.length === 1
-                ? 'This matches a saved catalog item — link it so partner reviews stay aligned:'
-                : 'Multiple saved items share this name — pick the right one to link:'}
-            </span>
+            <span>Multiple saved items share this name — pick the right one to link:</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {unlinkedExactMatches.map((match) => {
@@ -388,7 +428,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
                   }
                 >
                   <Link2 size={12} />
-                  Link to “{match.name}” · {getSubjectTypeLabel(match.kind)}
+                  {match.name} · {getSubjectTypeLabel(match.kind)}
                   {placeCtx ? ` · ${placeCtx}` : ''}
                 </button>
               );
@@ -414,7 +454,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
                 {formatCalendarDate(duplicateReview.date)}).
               </p>
               <p className="m-0 mt-0.5 text-[0.78rem] text-amber-900/85">
-                You can edit that review instead, or still save a new one (for a rewatch or revisit).
+                Edit that review, or save a new one to log a revisit, rewatch, or another day.
               </p>
             </div>
           </div>
@@ -460,7 +500,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
                 onClick={() => setIncludePartner(true)}
               >
                 <Plus size={13} />
-                Add {profiles[partnerId].name}&apos;s rating
+                Add {profiles[partnerId].name}&apos;s rating too
               </button>
             </div>
           ) : (
@@ -507,7 +547,7 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
               checked={alsoSaveMemory}
               onChange={(e) => setAlsoSaveMemory(e.target.checked)}
             />
-            <span>Also save as a Memory</span>
+            <span>Also save as a Memory on Timeline</span>
           </label>
           {alsoSaveMemory && (
             <div className="flex flex-col gap-2.5 pt-1">
@@ -534,49 +574,46 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
         </div>
       )}
 
-      <div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          style={{ paddingLeft: 4 }}
-          onClick={() => setShowMore((prev) => !prev)}
-          aria-expanded={showMore}
-        >
-          {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          {showMore ? 'Hide details' : 'More details (linked event, tags)'}
-        </button>
-      </div>
-
-      {showMore && (
+      {!alsoSaveMemory && (
         <>
-          {!alsoSaveMemory && (
+          <div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ paddingLeft: 4 }}
+              onClick={() => setShowMore((prev) => !prev)}
+              aria-expanded={showMore}
+            >
+              {showMore ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {showMore
+                ? 'Hide linked memory'
+                : eventId
+                  ? 'Linked memory (1)'
+                  : 'Link to a memory / outing (optional)'}
+            </button>
+          </div>
+
+          {showMore && (
             <div className="field">
-              <label htmlFor="rev-event">Link to an event (optional)</label>
+              <label htmlFor="rev-event">Memory / outing (optional)</label>
               <select
                 id="rev-event"
                 className="select"
                 value={eventId}
                 onChange={(e) => handleEventChange(e.target.value)}
               >
-                <option value="">No linked event</option>
+                <option value="">Not linked to an outing</option>
                 {sortedEvents.map((ev) => (
                   <option key={ev.id} value={ev.id}>
                     {ev.title} ({formatEventDateTime(ev.date, ev.startsAt)})
                   </option>
                 ))}
               </select>
+              <span className="field-hint">
+                Linking reviews to the same memory keeps multi-day trips &amp; visits paired side-by-side.
+              </span>
             </div>
           )}
-
-          <TagsPickerField
-            tagIds={tagIds}
-            onChange={setTagIds}
-            existingAudit={
-              existing
-                ? { createdAt: existing.createdAt, createdBy: existing.createdBy }
-                : undefined
-            }
-          />
         </>
       )}
 
@@ -601,10 +638,21 @@ export const ReviewForm: React.FC<ReviewFormProps> = ({
             ⌘/Ctrl + Enter to save
           </span>
         )}
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            {savedBanner ? 'Done' : 'Cancel'}
           </button>
+          {!existing && !alsoSaveMemory && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={() => void submit(true)}
+              title="Save and keep date & memory for the next review (⌘⇧↵)"
+            >
+              Save &amp; add another
+            </button>
+          )}
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {existing ? 'Save changes' : duplicateReview ? 'Save anyway' : 'Save review'}
           </button>

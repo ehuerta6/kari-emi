@@ -56,11 +56,27 @@ export function useAppearance(userId: MemberId | null) {
   // Apply data attributes to <html> and persist per-user in localStorage
   useEffect(() => {
     const root = document.documentElement;
+    const isThemeOrPaletteChange =
+      (root.dataset.theme && root.dataset.theme !== appearance.theme) ||
+      (root.dataset.palette && root.dataset.palette !== appearance.palette);
+
+    if (isThemeOrPaletteChange) {
+      root.classList.add('theme-switching');
+    }
+
     root.dataset.theme = appearance.theme;
     root.dataset.palette = appearance.palette;
     root.dataset.font = appearance.font;
     root.dataset.surface = appearance.surface;
     root.dataset.density = appearance.density;
+
+    if (isThemeOrPaletteChange) {
+      // Force style flush and remove transition lock on next animation frame
+      void root.offsetWidth;
+      requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    }
 
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {

@@ -22,6 +22,7 @@ import { buildPlacesHashRoute, getPlacesViewMode, type PlacesViewMode } from '..
 import { PlaceMapPanel } from '../components/places/PlaceMapPanel';
 import { ContentCard } from '../components/ContentCard';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { SlidingPillBg } from '../components/ui/SlidingPillBg';
 import type { EditorState } from '../components/EntityFormModal';
 
 export type PlaceTryFilter = 'all' | 'want_to_try' | 'tried';
@@ -271,21 +272,27 @@ export const PlacesView: React.FC<PlacesViewProps> = ({
           <div className="segmented segmented-compact places-view-toggle" role="group" aria-label="Places view">
             <button
               type="button"
-              className={`segmented-btn ${viewMode === 'list' ? 'active' : ''}`}
+              className={`segmented-btn has-motion-pill ${viewMode === 'list' ? 'active' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => changeViewMode('list')}
             >
-              <LayoutGrid size={12} />
-              List
+              {viewMode === 'list' && <SlidingPillBg layoutId="places-view-mode-pill" />}
+              <span className="segmented-btn-label">
+                <LayoutGrid size={12} />
+                List
+              </span>
             </button>
             <button
               type="button"
-              className={`segmented-btn ${viewMode === 'map' ? 'active' : ''}`}
+              className={`segmented-btn has-motion-pill ${viewMode === 'map' ? 'active' : ''}`}
               aria-pressed={viewMode === 'map'}
               onClick={() => changeViewMode('map')}
             >
-              <MapIcon size={12} />
-              Map
+              {viewMode === 'map' && <SlidingPillBg layoutId="places-view-mode-pill" />}
+              <span className="segmented-btn-label">
+                <MapIcon size={12} />
+                Map
+              </span>
             </button>
           </div>
         </div>

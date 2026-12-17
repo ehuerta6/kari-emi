@@ -1,4 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
+import NumberFlow from '@number-flow/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   CalendarPlus,
@@ -6,10 +8,13 @@ import {
   Check,
   Dices,
   ExternalLink,
+  Heart,
+  History,
   MapPin,
   Pencil,
   Plus,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Star,
   Trash2,
@@ -17,13 +22,14 @@ import {
 } from 'lucide-react';
 import type { EventRecord, MemberId, MemberProfile, ReviewRecord, SubjectRecord, TagRecord } from '../types/domain';
 import {
+  formatCalendarDate,
   formatEventDateTime,
   getEventCalendarDate,
   getOffsetLocalDate,
   getTodayLocalDate,
 } from '../utils/dates';
 import { getLocationHref } from '../utils/links';
-import { getPlaceLocations, splitPendingEvents } from '../utils/subjects';
+import { computeTasteMatch, getPlaceLocations, splitPendingEvents } from '../utils/subjects';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { SideBySideReviews } from '../components/SideBySideReviews';
 import type { EditorState } from '../components/EntityFormModal';
@@ -39,6 +45,8 @@ interface HomeViewProps {
   currentMember: MemberProfile;
   currentMemberName: string;
   pendingEvents: EventRecord[];
+  doneEvents?: EventRecord[];
+  allReviews?: ReviewRecord[];
   filteredReviews: ReviewRecord[];
   missingMyReviewCount: number;
   subjectMap: Map<string, SubjectRecord>;
@@ -62,6 +70,7 @@ interface HomeViewProps {
   onClearFilters: () => void;
   onOpenSubject: (subjectId: string) => void;
   onOpenEvent: (eventId: string) => void;
+  onOpenProfiles?: () => void;
   onOpenEditor: (editor: EditorState) => void;
   onRequestDelete: (prompt: DeletePrompt) => void;
   onDeleteEvent: (id: string) => Promise<boolean>;
@@ -69,6 +78,13 @@ interface HomeViewProps {
   onNavigateReviews: (openMissingMine?: boolean) => void;
   onOpenDatePicker: () => void;
   toolbar: React.ReactNode;
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
 }
 
 function getCountdownLabel(dateStr: string, todayStr: string): string | null {
@@ -87,6 +103,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   currentMember,
   currentMemberName,
   pendingEvents,
+  doneEvents = [],
+  allReviews,
   filteredReviews,
   missingMyReviewCount,
   subjectMap,
@@ -110,6 +128,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onClearFilters,
   onOpenSubject,
   onOpenEvent,
+  onOpenProfiles,
   onOpenEditor,
   onRequestDelete,
   onDeleteEvent,
@@ -134,11 +153,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [schedulingIdeaId, setSchedulingIdeaId] = useState<string | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
   const [schedulingBusy, setSchedulingBusy] = useState(false);
+  const [throwbackOffset, setThrowbackOffset] = useState(0);
   const scheduleBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const today = getTodayLocalDate();
+  const tasteMatch = useMemo(() => computeTasteMatch(allReviews ?? filteredReviews), [allReviews, filteredReviews]);
+  const throwbackMemory = useMemo(() => {
+    if (doneEvents.length === 0) return null;
+    const daySeed = Number(today.replace(/-/g, '')) || 0;
+    const idx = (daySeed + throwbackOffset) % doneEvents.length;
+    return doneEvents[idx] ?? null;
+  }, [doneEvents, today, throwbackOffset]);
   const nextUpPlan = !hasActiveFilters ? scheduledPlans[0] : undefined;
+  const remainingScheduledPlans = nextUpPlan ? scheduledPlans.slice(1) : scheduledPlans;
   const nextUpPlace = nextUpPlan?.placeId ? subjectMap.get(nextUpPlan.placeId) : undefined;
+  const nextUpTags = nextUpPlan ? resolveTags(nextUpPlan.tagIds) : [];
   const nextUpMapHref = nextUpPlace
     ? getPlaceLocations(nextUpPlace)
         .map((loc) => getLocationHref(loc.address))
@@ -337,33 +366,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div className="compact-page-bar">
         <div className="compact-page-title-wrap">
           <MemberAvatar profile={currentMember} size="md" />
-          <h1 className="page-title">Hey, {currentMemberName}</h1>
+          <h1 className="page-title">{getTimeGreeting()}, {currentMemberName}</h1>
+          {tasteMatch && (
+            <button
+              type="button"
+              className="taste-match-pill tabular-nums"
+              title={`${tasteMatch.label} across ${tasteMatch.sharedCount} shared ratings`}
+              onClick={() => onOpenProfiles?.()}
+            >
+              <Heart size={11} aria-hidden="true" />
+              <NumberFlow value={tasteMatch.score} suffix="% match" />
+            </button>
+          )}
         </div>
 
         <div className="quick-create-bar">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={onOpenDatePicker}
-          >
-            <Dices size={13} />
-            Pick an idea
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onOpenEditor({ kind: 'outing' })}
-          >
-            <Camera size={13} />
-            Log memory
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
             onClick={() => onOpenEditor({ kind: 'event', defaultStatus: 'pending' })}
           >
             <Plus size={14} />
             New plan
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => onOpenEditor({ kind: 'outing' })}
+          >
+            <Camera size={13} />
+            Log memory
           </button>
         </div>
       </div>
@@ -397,6 +429,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
               </div>
             )}
+            {nextUpPlan.notes && (
+              <p className="compact-row-sub mt-1">{nextUpPlan.notes}</p>
+            )}
+            {nextUpTags.length > 0 && (
+              <div className="card-tags mt-1.5">
+                {nextUpTags.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    className={`tag-chip ${selectedTagId === tag.id ? 'active' : ''}`}
+                    onClick={() => onTagClick(tag.id)}
+                  >
+                    #{tag.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {nextUpMapHref && (
@@ -418,6 +467,74 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <Check size={13} />
               Mark done
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => onOpenEditor({ kind: 'event', existing: nextUpPlan })}
+              aria-label={`Edit ${nextUpPlan.title}`}
+              title="Edit"
+            >
+              <Pencil size={13} />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {!hasActiveFilters && throwbackMemory && (
+        <section className="home-throwback-card" aria-label="Memory box throwback">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={throwbackMemory.id}
+              className="flex items-center gap-3 min-w-0 flex-1"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              {throwbackMemory.photos?.[0]?.url ? (
+                <img
+                  src={throwbackMemory.photos[0].url}
+                  alt=""
+                  className="w-11 h-11 rounded-[10px] object-cover shrink-0 border border-border"
+                />
+              ) : (
+                <span className="w-10 h-10 rounded-[10px] bg-brown-soft text-brown inline-flex items-center justify-center shrink-0">
+                  <History size={16} aria-hidden="true" />
+                </span>
+              )}
+              <div className="min-w-0">
+                <div className="text-[0.71rem] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                  From the memory box · {formatCalendarDate(getEventCalendarDate(throwbackMemory))}
+                </div>
+                <button
+                  type="button"
+                  className="card-title-btn font-display text-[0.96rem] font-semibold text-ink truncate block max-w-full"
+                  onClick={() => onOpenEvent(throwbackMemory.id)}
+                >
+                  {throwbackMemory.title}
+                </button>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {doneEvents.length > 1 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                title="Show another memory"
+                onClick={() => setThrowbackOffset((prev) => prev + 1)}
+              >
+                <Shuffle size={12} aria-hidden="true" />
+                Shuffle
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenEvent(throwbackMemory.id)}
+            >
+              Open
             </button>
           </div>
         </section>
@@ -502,76 +619,86 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </form>
 
-          <section aria-label="Scheduled plans">
-            <div className="section-header">
-              <h2 className="section-title">
-                Plans
-                <span className="section-count">{scheduledPlans.length}</span>
-              </h2>
-            </div>
+          {(pendingEvents.length === 0 || remainingScheduledPlans.length > 0 || !nextUpPlan) && (
+            <section aria-label="Scheduled plans">
+              <div className="section-header">
+                <h2 className="section-title">
+                  {nextUpPlan ? 'Coming up after' : 'Plans'}
+                  <span className="section-count">{remainingScheduledPlans.length}</span>
+                </h2>
+              </div>
 
-            {pendingEvents.length === 0 ? (
-              <div
-                className={`empty-state ${!hasActiveFilters ? 'empty-state-celebrate' : ''}`}
-                aria-live="polite"
-              >
-                <div className="empty-state-icon" aria-hidden="true">
-                  <Sparkles size={18} />
-                </div>
-                <h3>{hasActiveFilters ? 'No matching plans or ideas' : 'All caught up'}</h3>
-                <p>
-                  {searchQuery.trim()
-                    ? `Nothing matched “${searchQuery.trim()}”.`
-                    : hasActiveFilters
-                      ? 'No plans or ideas match this tag.'
-                      : 'Nothing on the calendar right now. Type above to add a plan or idea.'}
-                </p>
-                <div className="empty-state-actions">
-                  {hasActiveFilters && (
+              {pendingEvents.length === 0 ? (
+                <div
+                  className={`empty-state ${!hasActiveFilters ? 'empty-state-celebrate' : ''}`}
+                  aria-live="polite"
+                >
+                  <div className="empty-state-icon" aria-hidden="true">
+                    <Sparkles size={18} />
+                  </div>
+                  <h3>{hasActiveFilters ? 'No matching plans or ideas' : 'All caught up'}</h3>
+                  <p>
+                    {searchQuery.trim()
+                      ? `Nothing matched “${searchQuery.trim()}”.`
+                      : hasActiveFilters
+                        ? 'No plans or ideas match this tag.'
+                        : 'Nothing on the calendar right now. Type above to add a plan or idea.'}
+                  </p>
+                  <div className="empty-state-actions">
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={onClearFilters}
+                      >
+                        <RotateCcw size={12} />
+                        Clear filters
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={onClearFilters}
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        onOpenEditor({
+                          kind: 'event',
+                          defaultStatus: 'pending',
+                          defaultTitle: searchQuery.trim() || undefined,
+                        })
+                      }
                     >
-                      <RotateCcw size={12} />
-                      Clear filters
+                      <Plus size={12} />
+                      {searchQuery.trim()
+                        ? `Add “${searchQuery.trim()}” as a plan`
+                        : 'New plan'}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() =>
-                      onOpenEditor({
-                        kind: 'event',
-                        defaultStatus: 'pending',
-                        defaultTitle: searchQuery.trim() || undefined,
-                      })
-                    }
-                  >
-                    <Plus size={12} />
-                    {searchQuery.trim()
-                      ? `Add “${searchQuery.trim()}” as a plan`
-                      : 'New plan'}
-                  </button>
+                  </div>
                 </div>
-              </div>
-            ) : scheduledPlans.length === 0 ? (
-              <div className="empty-state" aria-live="polite">
-                <p>No scheduled dates yet. Type above with a date, or set a date on an idea below.</p>
-              </div>
-            ) : (
-              <div className="compact-list">
-                {scheduledPlans.map((ev) => renderEventRow(ev, false))}
-              </div>
-            )}
-          </section>
+              ) : remainingScheduledPlans.length === 0 ? (
+                <div className="empty-state" aria-live="polite">
+                  <p>No scheduled dates yet. Type above with a date, or set a date on an idea below.</p>
+                </div>
+              ) : (
+                <div className="compact-list">
+                  {remainingScheduledPlans.map((ev) => renderEventRow(ev, false))}
+                </div>
+              )}
+            </section>
+          )}
 
-          <section className="mt-7" aria-label="Ideas for someday">
+          <section className={pendingEvents.length === 0 || remainingScheduledPlans.length > 0 || !nextUpPlan ? 'mt-7' : ''} aria-label="Ideas for someday">
             <div className="section-header">
               <h2 className="section-title">
                 Ideas
                 <span className="section-count">{ideaEvents.length}</span>
               </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={onOpenDatePicker}
+              >
+                <Dices size={13} />
+                Pick an idea
+              </button>
             </div>
 
             {ideaEvents.length === 0 ? (

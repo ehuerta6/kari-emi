@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import '@fontsource/bricolage-grotesque/latin-600.css';
 import '@fontsource/bricolage-grotesque/latin-700.css';
 import '@fontsource/dm-sans/latin-400.css';
@@ -35,9 +36,11 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, { failed
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <StoreProvider>
-        <App />
-      </StoreProvider>
+      <MotionConfig reducedMotion="user">
+        <StoreProvider>
+          <App />
+        </StoreProvider>
+      </MotionConfig>
     </AppErrorBoundary>
   </React.StrictMode>
 );

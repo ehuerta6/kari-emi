@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { EventRecord, ReviewRecord, SubjectRecord } from '../types/domain';
 import {
   findExactSubjectMatches,
+  getMemberAverageRating,
   groupSideBySideReviews,
   normalizeSubjectMatchKey,
+  pairGroupVisitRows,
   resolveUnambiguousSubjectMatch,
 } from '../utils/reviewLinking';
 
@@ -164,5 +166,88 @@ describe('reviewLinking', () => {
     const resolved = resolveUnambiguousSubjectMatch(kariReviewAtBakery, subjects, eventMap);
     expect(resolved?.id).toBe('sub-panecitos-bakery');
     expect(findExactSubjectMatches(subjects, 'panecitos')).toHaveLength(2);
+  });
+
+  it('pairs multi-day reviews horizontally by eventId, inherits subject tags, and averages ratings', () => {
+    const nyc: SubjectRecord = {
+      id: 'sub-nyc',
+      name: 'New York City',
+      kind: 'place',
+      tryStatus: 'tried',
+      tagIds: ['tag-nyc'],
+      ...audit,
+    };
+    const day1: EventRecord = {
+      id: 'evt-day1',
+      title: 'NYC Day 1',
+      status: 'done',
+      date: '2026-10-15',
+      placeId: 'sub-nyc',
+      tagIds: [],
+      ...audit,
+    };
+    const day2: EventRecord = {
+      id: 'evt-day2',
+      title: 'NYC Day 2',
+      status: 'done',
+      date: '2026-10-16',
+      placeId: 'sub-nyc',
+      tagIds: [],
+      ...audit,
+    };
+    const reviews: ReviewRecord[] = [
+      {
+        id: 'r1',
+        authorId: 'kari',
+        subjectId: 'sub-nyc',
+        subjectName: 'New York City',
+        eventId: 'evt-day1',
+        rating: 5,
+        date: '2026-10-15',
+        tagIds: [],
+        ...audit,
+      },
+      {
+        id: 'r2',
+        authorId: 'emi',
+        subjectId: 'sub-nyc',
+        subjectName: 'New York City',
+        eventId: 'evt-day1',
+        rating: 4.5,
+        date: '2026-10-15',
+        tagIds: [],
+        ...audit,
+      },
+      {
+        id: 'r3',
+        authorId: 'kari',
+        subjectId: 'sub-nyc',
+        subjectName: 'New York City',
+        eventId: 'evt-day2',
+        rating: 4,
+        date: '2026-10-16',
+        tagIds: [],
+        ...audit,
+      },
+    ];
+    const subjectMap = new Map([[nyc.id, nyc]]);
+    const eventMap = new Map([
+      [day1.id, day1],
+      [day2.id, day2],
+    ]);
+
+    const [group] = groupSideBySideReviews(reviews, [nyc], eventMap, subjectMap);
+    expect(group.tagIds).toEqual(['tag-nyc']);
+    expect(getMemberAverageRating(group.kariReviews)).toBe(4.5);
+    expect(getMemberAverageRating(group.emiReviews)).toBe(4.5);
+
+    const rows = pairGroupVisitRows(group, eventMap);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].eventId).toBe('evt-day2');
+    expect(rows[0].kariReviews).toHaveLength(1);
+    expect(rows[0].emiReviews).toHaveLength(0);
+    expect(rows[1].eventId).toBe('evt-day1');
+    expect(rows[1].kariReviews).toHaveLength(1);
+    expect(rows[1].emiReviews).toHaveLength(1);
   });
 });

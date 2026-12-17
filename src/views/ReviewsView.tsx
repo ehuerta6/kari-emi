@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, Check, Plus, Star } from 'lucide-react';
+import { Bookmark, Check, Eye, EyeOff, Plus, Sparkles, Star, X } from 'lucide-react';
 import type {
   EventRecord,
   MemberId,
@@ -98,11 +98,33 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
   toolbar,
 }) => {
   const [onlyWantToTry, setOnlyWantToTry] = useState(false);
+  const [catchUpMode, setCatchUpMode] = useState(false);
+  const [blindMode, setBlindMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('kari_emi_blind_rating') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleBlindMode = () => {
+    setBlindMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('kari_emi_blind_rating', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
 
   const compareCounts = useMemo(
     () => computeReviewCompareCounts(filteredReviews, currentUserId),
     [filteredReviews, currentUserId]
   );
+
+  const effectiveCatchUp = catchUpMode && compareCounts.missing_mine > 0;
 
   const wantToTryItemsCount = unreviewedCatalogItems.filter(
     (item) => item.tryStatus === 'want_to_try'
@@ -121,6 +143,35 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         </div>
 
         <div className="quick-create-bar">
+          <button
+            type="button"
+            className={`btn btn-sm ${blindMode ? 'btn-filter-active' : 'btn-secondary'}`}
+            aria-pressed={blindMode}
+            title="Hide your partner's rating until you submit yours"
+            onClick={toggleBlindMode}
+          >
+            {blindMode ? <EyeOff size={13} /> : <Eye size={13} />}
+            Blind mode
+          </button>
+          {compareCounts.missing_mine > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${effectiveCatchUp ? 'btn-warm' : 'btn-secondary'}`}
+              onClick={() => {
+                if (effectiveCatchUp) {
+                  setCatchUpMode(false);
+                } else {
+                  onReviewCompareFilterChange('missing_mine');
+                  setCatchUpMode(true);
+                }
+              }}
+            >
+              {effectiveCatchUp ? <X size={13} /> : <Sparkles size={13} />}
+              {effectiveCatchUp
+                ? 'Exit catch-up'
+                : `Catch up (${compareCounts.missing_mine})`}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -154,7 +205,11 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
             className="select compact-select"
             aria-label="Filter reviews by comparison"
             value={reviewCompareFilter}
-            onChange={(e) => onReviewCompareFilterChange(e.target.value as ReviewCompareFilter)}
+            onChange={(e) => {
+              const next = e.target.value as ReviewCompareFilter;
+              onReviewCompareFilterChange(next);
+              if (next !== 'missing_mine') setCatchUpMode(false);
+            }}
           >
             <option value="all">Everyone ({compareCounts.all})</option>
             <option value="both">Both reviewed ({compareCounts.both})</option>
@@ -178,6 +233,9 @@ export const ReviewsView: React.FC<ReviewsViewProps> = ({
         reviews={filteredReviews}
         compareFilter={reviewCompareFilter}
         sortMode={reviewSortMode}
+        catchUpMode={effectiveCatchUp}
+        blindMode={blindMode}
+        onExitCatchUp={() => setCatchUpMode(false)}
         subjectMap={subjectMap}
         eventMap={eventMap}
         resolveTags={resolveTags}

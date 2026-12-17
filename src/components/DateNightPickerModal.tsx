@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
@@ -18,6 +18,7 @@ import {
   type DatePickerMode,
 } from '../utils/subjects';
 import { Modal } from './modals/Modal';
+import { SlidingPillBg } from './ui/SlidingPillBg';
 import type { EditorState } from './EntityFormModal';
 
 interface DateNightPickerModalProps {
@@ -34,6 +35,19 @@ const MODE_OPTIONS: Array<{ value: DatePickerMode; label: string }> = [
   { value: 'want_to_try', label: 'Want to try' },
   { value: 'movies', label: 'Movies' },
   { value: 'plans', label: 'Plans' },
+];
+
+const CONFETTI_SPECS = [
+  { tx: '-68px', ty: '-44px', rot: '-35deg', color: 'var(--member-kari-ink, #9a5b3e)' },
+  { tx: '72px', ty: '-40px', rot: '42deg', color: 'var(--member-emi-ink, #426278)' },
+  { tx: '-42px', ty: '-66px', rot: '-60deg', color: '#d49a3a' },
+  { tx: '48px', ty: '-62px', rot: '55deg', color: 'var(--member-kari-ink, #9a5b3e)' },
+  { tx: '-82px', ty: '12px', rot: '-25deg', color: 'var(--member-emi-ink, #426278)' },
+  { tx: '84px', ty: '16px', rot: '30deg', color: '#d49a3a' },
+  { tx: '-18px', ty: '-74px', rot: '-18deg', color: 'var(--member-emi-ink, #426278)' },
+  { tx: '22px', ty: '-72px', rot: '22deg', color: 'var(--member-kari-ink, #9a5b3e)' },
+  { tx: '-54px', ty: '34px', rot: '-40deg', color: '#d49a3a' },
+  { tx: '58px', ty: '32px', rot: '48deg', color: 'var(--member-kari-ink, #9a5b3e)' },
 ];
 
 export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
@@ -53,9 +67,19 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
         getReviewBucket: getSubjectReviewBucket,
       })?.id ?? null
   );
+  const [vetoedIds, setVetoedIds] = useState<string[]>([]);
+  const [rolling, setRolling] = useState(false);
+  const [burstKey, setBurstKey] = useState(0);
   const [showSchedule, setShowSchedule] = useState(false);
   const [scheduleDate, setScheduleDate] = useState<string>(getTodayLocalDate);
   const [schedulingBusy, setSchedulingBusy] = useState(false);
+  const rollTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const t of rollTimersRef.current) window.clearTimeout(t);
+    };
+  }, []);
 
   const candidates = useMemo(
     () =>
@@ -84,15 +108,52 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
       .find(Boolean);
   }, [pickedSubject]);
 
-  const roll = (nextMode = mode, nextTagId = tagId, excludeId?: string) => {
-    const next = pickRandomDateIdea(data, {
+  const roll = (nextMode = mode, nextTagId = tagId, excludeId?: string, animate = false) => {
+    for (const t of rollTimersRef.current) window.clearTimeout(t);
+    rollTimersRef.current = [];
+    setShowSchedule(false);
+
+    const nextCandidates = getDateIdeaCandidates(data, {
       mode: nextMode,
       tagId: nextTagId || undefined,
-      excludeId,
       getReviewBucket: getSubjectReviewBucket,
     });
-    setPickedId(next?.id ?? null);
-    setShowSchedule(false);
+    if (nextCandidates.length === 0) {
+      setPickedId(null);
+      setRolling(false);
+      return;
+    }
+
+    const nextVetoed = excludeId ? [...new Set([...vetoedIds, excludeId])] : [];
+    const remainingPool = nextCandidates.filter((c) => !nextVetoed.includes(c.id));
+    const effectivePool = remainingPool.length > 0 ? remainingPool : nextCandidates;
+    if (remainingPool.length === 0) setVetoedIds([]);
+    else setVetoedIds(nextVetoed);
+
+    const winner =
+      effectivePool[Math.floor(Math.random() * effectivePool.length)] ?? nextCandidates[0];
+
+    if (!animate || nextCandidates.length <= 1) {
+      setPickedId(winner.id);
+      setRolling(false);
+      return;
+    }
+
+    setRolling(true);
+    const delays = [55, 115, 195, 295, 420, 560];
+    delays.forEach((delay, idx) => {
+      const id = window.setTimeout(() => {
+        if (idx === delays.length - 1) {
+          setPickedId(winner.id);
+          setRolling(false);
+          setBurstKey((k) => k + 1);
+        } else {
+          const preview = nextCandidates[Math.floor(Math.random() * nextCandidates.length)];
+          if (preview) setPickedId(preview.id);
+        }
+      }, delay);
+      rollTimersRef.current.push(id);
+    });
   };
 
   const handleOpenPicked = () => {
@@ -166,13 +227,15 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
               type="button"
               role="tab"
               aria-selected={mode === opt.value}
-              className={`seg-btn ${mode === opt.value ? 'active' : ''}`}
+              className={`seg-btn has-motion-pill ${mode === opt.value ? 'active' : ''}`}
               onClick={() => {
                 setMode(opt.value);
-                roll(opt.value, tagId);
+                setVetoedIds([]);
+                roll(opt.value, tagId, undefined, false);
               }}
             >
-              {opt.label}
+              {mode === opt.value && <SlidingPillBg layoutId="picker-mode-pill" className="is-accent" />}
+              <span className="segmented-btn-label">{opt.label}</span>
             </button>
           ))}
         </div>
@@ -186,7 +249,8 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
               value={tagId}
               onChange={(e) => {
                 setTagId(e.target.value);
-                roll(mode, e.target.value);
+                setVetoedIds([]);
+                roll(mode, e.target.value, undefined, false);
               }}
             >
               <option value="">Any tag ({candidates.length} options)</option>
@@ -200,15 +264,36 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
         )}
 
         {picked ? (
-          <div className="picker-result-card">
+          <div className={`picker-result-card relative overflow-visible ${rolling ? 'is-rolling' : ''}`}>
+            {burstKey > 0 && !rolling && (
+              <div key={burstKey} className="confetti-burst" aria-hidden="true">
+                {CONFETTI_SPECS.map((dot, idx) => (
+                  <span
+                    key={idx}
+                    className="confetti-dot"
+                    style={
+                      {
+                        '--tx': dot.tx,
+                        '--ty': dot.ty,
+                        '--rot': dot.rot,
+                        backgroundColor: dot.color,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center gap-2 text-[0.76rem] font-semibold uppercase tracking-wide text-ink-muted">
               <Sparkles size={13} aria-hidden="true" />
-              {picked.tryStatus === 'want_to_try'
-                ? 'Want to try'
-                : picked.kind === 'event'
-                  ? 'Pending plan'
-                  : 'Saved pick'}
-              <span className="ml-auto font-normal normal-case">
+              {rolling
+                ? 'Shuffling picks…'
+                : picked.tryStatus === 'want_to_try'
+                  ? 'Want to try'
+                  : picked.kind === 'event'
+                    ? 'Pending plan'
+                    : 'Saved pick'}
+              <span className="ml-auto font-normal normal-case tabular-nums">
                 1 of {candidates.length}
               </span>
             </div>
@@ -221,6 +306,7 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                disabled={rolling}
                 onClick={() => setShowSchedule((prev) => !prev)}
                 aria-expanded={showSchedule}
               >
@@ -230,15 +316,16 @@ export const DateNightPickerModal: React.FC<DateNightPickerModalProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => roll(mode, tagId, picked.id)}
-                disabled={candidates.length <= 1}
+                onClick={() => roll(mode, tagId, picked.id, true)}
+                disabled={candidates.length <= 1 || rolling}
               >
-                <RefreshCw size={13} />
-                Pick another
+                <RefreshCw size={13} className={rolling ? 'animate-spin' : undefined} />
+                {rolling ? 'Spinning…' : 'Spin again'}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
+                disabled={rolling}
                 onClick={handleOpenPicked}
               >
                 Open card
